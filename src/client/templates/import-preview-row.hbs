@@ -1,0 +1,14 @@
+<tr>
+  <td>{{this.record}}</td>
+  <td><span class="badge bg-{{this.statusClass}}">{{this.status}}</span></td>
+  <td>{{#if this.occurredOn}}{{this.occurredOn}}{{else}}<span class="text-muted">&mdash;</span>{{/if}}</td>
+  <td>{{#if this.title}}{{this.title}}{{else}}<span class="text-muted">&mdash;</span>{{/if}}</td>
+  <td class="text-end">{{#if this.amountDisplay}}{{this.amountDisplay}}{{else}}<span class="text-muted">&mdash;</span>{{/if}}</td>
+  <td>
+    {{#each this.tags}}<span class="badge bg-info-subtle text-info-emphasis me-1">{{this}}</span>{{/each}}
+  </td>
+  <td class="import-raw">
+    {{#each this.raw}}<span>|{{this}}</span>{{/each}}
+    {{> row-errors}}
+  </td>
+</tr>

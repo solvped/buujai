@@ -1,0 +1,12 @@
+{
+  "name": "buujai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal budgeting web app: CSV transaction import and yearly expense reports.",
+  "scripts": {
+    "dev": "bun src/server/index.js",
+    "start": "bun src/server/index.js",
+    "test": "bun test"
+  }
+}

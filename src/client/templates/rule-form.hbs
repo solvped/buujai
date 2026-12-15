@@ -1,0 +1,63 @@
+<div class="modal fade" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">{{title}}</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="rule-form-alert"></div>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label" for="rule-tag">Tag</label>
+            <select class="form-select" id="rule-tag">
+              <option value="">Choose a tag&hellip;</option>
+              {{#each tags}}
+                <option value="{{this.id}}" {{#if this.selected}}selected{{/if}}>{{this.name}}</option>
+              {{/each}}
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="rule-match">Match</label>
+            <select class="form-select" id="rule-match">
+              {{#each matches}}
+                <option value="{{this.value}}" {{#if this.selected}}selected{{/if}}>{{this.label}}</option>
+              {{/each}}
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="rule-pattern">Pattern</label>
+            <input class="form-control" id="rule-pattern" value="{{pattern}}" />
+          </div>
+          <div class="col-md-6" id="rule-flags-group">
+            <label class="form-label" for="rule-flags">Regex flags</label>
+            <input class="form-control" id="rule-flags" value="{{flags}}" placeholder="i" />
+            <div class="form-text">Allowed: i, m, s, u. Leave empty for case-sensitive.</div>
+          </div>
+          <div class="col-md-6" id="rule-case-group">
+            <div class="form-check form-switch mt-4">
+              <input class="form-check-input" type="checkbox" id="rule-case" {{#if caseSensitive}}checked{{/if}} />
+              <label class="form-check-label" for="rule-case">Case sensitive</label>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="rule-priority">Priority (advanced)</label>
+            <input class="form-control" type="number" id="rule-priority" value="{{priority}}" />
+          </div>
+          <div class="col-md-6">
+            <div class="form-check form-switch mt-4">
+              <input class="form-check-input" type="checkbox" id="rule-enabled" {{#if enabled}}checked{{/if}} />
+              <label class="form-check-label" for="rule-enabled">Enabled</label>
+            </div>
+          </div>
+        </div>
+        <hr />
+        <div id="rule-simulate"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="rule-save">Save</button>
+      </div>
+    </div>
+  </div>
+</div>

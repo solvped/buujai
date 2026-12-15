@@ -1,0 +1,27 @@
+<div class="row row-cols-1 row-cols-md-3 g-3 mb-2">
+  <div class="col">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="text-body-secondary text-uppercase small">Expenses</div>
+        <div class="display-6 text-danger">{{totals.expenseDisplay}}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="text-body-secondary text-uppercase small">Income</div>
+        <div class="display-6 text-success">{{totals.incomeDisplay}}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="text-body-secondary text-uppercase small">Net</div>
+        <div class="display-6">{{totals.netDisplay}}</div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="text-body-secondary">{{totals.transactionCount}} transaction(s)</p>

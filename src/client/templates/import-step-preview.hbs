@@ -1,0 +1,61 @@
+<div class="card mb-4">
+  <div class="card-body">
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+      <span class="badge bg-success">Valid {{summary.valid}}</span>
+      <span class="badge bg-warning text-dark">Duplicates {{summary.duplicates}}</span>
+      <span class="badge bg-danger">Errors {{summary.errors}}</span>
+      <span class="text-muted">of {{summary.totalRecords}} records</span>
+      {{#if previewStale}}<span class="badge bg-secondary">updating&hellip;</span>{{/if}}
+    </div>
+
+    <div class="progress mb-3" role="progressbar" aria-label="Valid rows" aria-valuenow="{{validPercent}}" aria-valuemin="0" aria-valuemax="100">
+      <div class="progress-bar bg-success" style="width: {{validPercent}}%"></div>
+    </div>
+
+    {{#if warnings.length}}
+      <div class="alert alert-warning">
+        {{#each warnings}}
+          <div><span class="badge bg-warning text-dark me-1">{{this.code}}</span>{{this.message}}{{#if this.count}} ({{this.count}}){{/if}}</div>
+        {{/each}}
+      </div>
+    {{/if}}
+
+    <div class="form-check form-switch mb-3">
+      <input class="form-check-input" type="checkbox" role="switch" id="opt-duplicates"{{#if importDuplicates}} checked{{/if}} />
+      <label class="form-check-label" for="opt-duplicates">Import duplicate rows</label>
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle preview-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Status</th>
+            <th>Date</th>
+            <th>Title</th>
+            <th class="text-end">Amount</th>
+            <th>Tags</th>
+            <th>Raw cells / errors</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{#each rows}}
+            {{> import-preview-row}}
+          {{/each}}
+        </tbody>
+      </table>
+    </div>
+
+    {{#if rowsTruncated}}
+      <p class="text-muted small">Showing the first {{rows.length}} of {{rowsTotal}} records.</p>
+    {{/if}}
+
+    <div class="d-flex gap-2">
+      <button type="button" id="commit-button" class="btn btn-primary"{{#unless canCommit}} disabled{{/unless}}>
+        {{#if busy}}<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>{{/if}}
+        Import {{importCount}} transactions
+      </button>
+      <button type="button" id="back-to-map" class="btn btn-outline-secondary">Back to mapping</button>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,19 @@
+/* Buujai app styles — Bootstrap 5 handles the rest. */
+
+.border-dashed {
+  border-style: dashed !important;
+}
+
+.import-raw {
+  font-size: 0.75rem;
+  color: var(--bs-secondary-color);
+}
+
+.import-raw span + span {
+  margin-left: 0.25rem;
+}
+
+.preview-table td,
+.preview-table th {
+  vertical-align: middle;
+}

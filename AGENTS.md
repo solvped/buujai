@@ -31,7 +31,16 @@ and reports spending month-by-month across a year.
   - **Handlebars** for templating,
   - **Bootstrap 5** for layout/styling.
   - No framework and no bundler. Vendor these three libraries locally under
-    `src/client/vendor/` so the app works offline.
+    `src/client/vendor/` so the app works offline. The RequireJS **`text`
+    plugin** (`vendor/text.js`) is also vendored — justification: it is the
+    official RequireJS loader for non-JS resources, it is a single file with no
+    npm dependency, and it lets Handlebars templates stay as real `.hbs` files
+    under `src/client/templates/` with no build step and no generated artifact.
+    **Chart.js** (`vendor/chart.umd.js`, 4.x UMD) is vendored too —
+    justification: the product brief requires charts, the user chose Chart.js
+    over hand-rolled SVG, and a single vendored UMD file keeps the app
+    offline-capable with no build step and no npm dependency. It is imported only
+    by `src/client/js/components/chart.js`.
 - The Bun server also serves the static frontend.
 
 ## Repository layout
@@ -69,9 +78,12 @@ require(['api'], function (api) {
   api.session.login({ email, password })
   api.session.logout()
   api.transactions.get({ year: 2026, month: 3 })
-  api.transactions.import({ source, headerRow, mapping, tagRules })
+  api.imports.create({ filename, content })
+  api.imports.preview({ id, options })
+  api.imports.commit({ id, options })
   api.tags.list()
-  api.tags.create({ name, match, pattern })
+  api.tags.create({ name, color })
+  api.tagRules.create({ tagId, match, pattern })
   // ...
 })
 ```
@@ -95,8 +107,13 @@ Rules:
   `POST /api/session/login`, `POST /api/session/logout`,
   `POST /api/transactions/import`.
 - Requests and responses are JSON. Success: `{ "data": ... }` (or `204` for no
-  content). Error: `{ "error": { "code": "...", "message": "..." } }`.
-- Use standard status codes: 200, 201, 204, 400, 401, 404, 409, 422, 500.
+  content). Error: `{ "error": { "code": "...", "message": "..." } }`. An error
+  may carry one additional **optional** key, `details`, holding a small
+  resource-specific object for structured context — e.g.
+  `{ "error": { "code": "TAG_IN_USE", "message": "...", "details": { "ruleIds": [7, 9] } } }`.
+  `code` and `message` are always present; `details` is never required for a
+  client to handle the error correctly.
+- Use standard status codes: 200, 201, 204, 400, 401, 404, 409, 413, 422, 500.
 
 ## Conventions
 

@@ -1,0 +1,40 @@
+<div class="alert alert-success">Import complete.</div>
+
+<div class="row g-3">
+  <div class="col-6 col-md-3">
+    <div class="card text-center"><div class="card-body">
+      <div class="h3 mb-0">{{imported}}</div><div class="text-muted">Imported</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center"><div class="card-body">
+      <div class="h3 mb-0">{{duplicatesSkipped}}</div><div class="text-muted">Duplicates skipped</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center"><div class="card-body">
+      <div class="h3 mb-0">{{duplicatesImported}}</div><div class="text-muted">Duplicates imported</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center"><div class="card-body">
+      <div class="h3 mb-0">{{errors}}</div><div class="text-muted">Rows with errors</div>
+    </div></div>
+  </div>
+</div>
+
+{{#if tagList.length}}
+  <h6 class="mt-4">Tags applied</h6>
+  <ul class="list-inline">
+    {{#each tagList}}
+      <li class="list-inline-item"><span class="badge bg-info-subtle text-info-emphasis">{{this.name}} &times; {{this.count}}</span></li>
+    {{/each}}
+  </ul>
+  <p class="text-muted small">{{untagged}} transaction(s) had no matching tag rule.</p>
+{{/if}}
+
+<div class="mt-4 d-flex gap-2">
+  <a class="btn btn-outline-primary" href="#/transactions">Transactions</a>
+  <a class="btn btn-outline-primary" href="#/reports/{{reportYear}}">Yearly report</a>
+  <button type="button" id="start-over" class="btn btn-primary">Start over</button>
+</div>

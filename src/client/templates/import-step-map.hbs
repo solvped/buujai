@@ -1,0 +1,95 @@
+<div class="card mb-4">
+  <div class="card-body">
+    <div class="row g-3">
+      <div class="col-md-3">
+        <label class="form-label" for="opt-delimiter">Delimiter</label>
+        <div class="input-group">
+          <span class="input-group-text">Sep</span>
+          <select class="form-select" id="opt-delimiter">
+            {{#each delimiters}}
+              <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
+            {{/each}}
+          </select>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="opt-date-format">Date format</label>
+        <select class="form-select" id="opt-date-format">
+          {{#each dateFormats}}
+            <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
+          {{/each}}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="opt-decimal-format">Decimal format</label>
+        <select class="form-select" id="opt-decimal-format">
+          {{#each decimalFormats}}
+            <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
+          {{/each}}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="opt-amount-sign">Sign handling</label>
+        <select class="form-select" id="opt-amount-sign">
+          {{#each amountSigns}}
+            <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
+          {{/each}}
+        </select>
+      </div>
+    </div>
+
+    <hr />
+
+    <h6 class="mb-3">Header row</h6>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <tbody>
+          <tr>
+            <td class="text-nowrap">
+              <div class="form-check">
+                <input class="form-check-input" type="radio" name="headerRow" value="" id="header-none"{{#if noHeaderSelected}} checked{{/if}} />
+                <label class="form-check-label" for="header-none">No header</label>
+              </div>
+            </td>
+            <td colspan="12" class="text-muted small">Record 1 is treated as data; map columns by position.</td>
+          </tr>
+          {{#each headerCandidates}}
+            {{> import-header-candidate}}
+          {{/each}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-body">
+    <h6 class="mb-3">Column mapping</h6>
+    <div class="row g-3">
+      {{#each mappingFields}}
+        <div class="col-md-3">
+          <label class="form-label" for="map-{{this.field}}">{{this.label}}</label>
+          <select class="form-select" id="map-{{this.field}}" data-field="{{this.field}}">
+            {{#if this.optional}}<option value=""{{#unless this.value}} selected{{/unless}}>None</option>{{/if}}
+            {{#each this.options}}
+              <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
+            {{/each}}
+          </select>
+        </div>
+      {{/each}}
+    </div>
+    {{#unless mappingComplete}}
+      <p class="text-danger small mt-3 mb-0">Choose a date, title and amount column to continue.</p>
+    {{/unless}}
+  </div>
+</div>
+
+{{#if warnings.length}}
+  <div class="alert alert-warning">
+    {{#each warnings}}
+      <div><span class="badge bg-warning text-dark me-1">{{this.code}}</span>{{this.message}}{{#if this.count}} ({{this.count}}){{/if}}</div>
+    {{/each}}
+  </div>
+{{/if}}
+
+<div id="import-preview"></div>

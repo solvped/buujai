@@ -1,0 +1,36 @@
+<h1 class="h3 mb-3">Transactions</h1>
+
+<div id="transactions-alert"></div>
+
+<div class="table-responsive">
+  <table class="table table-hover align-middle">
+    <thead>
+      <tr>
+        <th>Date</th>
+        <th>Title</th>
+        <th class="text-end">Amount</th>
+        <th>Tags</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#each transactions}}
+        <tr data-transaction-id="{{this.id}}">
+          <td class="text-nowrap">{{this.occurredOn}}</td>
+          <td>{{this.title}}</td>
+          <td class="text-end text-nowrap">{{this.amountDisplay}}</td>
+          <td>
+            <span data-tags-for="{{this.id}}">
+              {{#each this.tags}}{{> tag-chip}}{{/each}}
+            </span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-action="edit-tags" data-transaction-id="{{this.id}}">Edit tags</button>
+          </td>
+        </tr>
+      {{/each}}
+      {{#unless transactions.length}}
+        <tr><td colspan="4" class="text-muted text-center py-4">No transactions yet. Import a CSV first.</td></tr>
+      {{/unless}}
+    </tbody>
+  </table>
+</div>
+
+<div id="transactions-modals"></div>

@@ -1,0 +1,11 @@
+<tr>
+  <td class="text-nowrap">
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="headerRow" value="{{record}}" id="header-{{record}}"{{#if selected}} checked{{/if}} />
+      <label class="form-check-label" for="header-{{record}}">Record {{record}}</label>
+    </div>
+  </td>
+  {{#each cells}}
+    <td class="text-nowrap small">{{this}}</td>
+  {{/each}}
+</tr>

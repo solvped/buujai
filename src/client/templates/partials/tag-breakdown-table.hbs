@@ -1,0 +1,41 @@
+<div class="table-responsive">
+  <table class="table table-sm table-hover align-middle">
+    <thead>
+      <tr>
+        <th>Tag</th>
+        <th class="text-end">Expenses</th>
+        <th class="text-end">Income</th>
+        <th class="text-end">Net</th>
+        <th class="text-end">Count</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#each tagTotals}}
+        <tr>
+          <td>{{> tag-chip}}</td>
+          <td class="text-end">{{this.expenseDisplay}}</td>
+          <td class="text-end">{{this.incomeDisplay}}</td>
+          <td class="text-end">{{this.netDisplay}}</td>
+          <td class="text-end">{{this.transactionCount}}</td>
+          <td class="text-end">
+            <button type="button" class="btn btn-sm btn-link" data-filter-tag="{{this.tagId}}">Filter</button>
+          </td>
+        </tr>
+      {{/each}}
+      {{#if untagged.transactionCount}}
+        <tr>
+          <td><span class="badge rounded-pill bg-secondary">Untagged</span></td>
+          <td class="text-end">{{untagged.expenseDisplay}}</td>
+          <td class="text-end">{{untagged.incomeDisplay}}</td>
+          <td class="text-end">{{untagged.netDisplay}}</td>
+          <td class="text-end">{{untagged.transactionCount}}</td>
+          <td></td>
+        </tr>
+      {{/if}}
+      {{#unless tagTotals.length}}
+        <tr><td colspan="6" class="text-body-secondary text-center py-3">No tagged transactions.</td></tr>
+      {{/unless}}
+    </tbody>
+  </table>
+</div>

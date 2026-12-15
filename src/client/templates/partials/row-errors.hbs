@@ -1,0 +1,9 @@
+{{#if errors.length}}
+  <ul class="list-unstyled mb-0">
+    {{#each errors}}
+      <li class="text-danger small">
+        <span class="badge bg-danger-subtle text-danger-emphasis me-1">{{this.code}}</span>{{this.message}}
+      </li>
+    {{/each}}
+  </ul>
+{{/if}}

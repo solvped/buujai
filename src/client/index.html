@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Buujai</title>
+    <link rel="stylesheet" href="/vendor/bootstrap.min.css" />
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body>
+    <nav class="navbar navbar-expand bg-dark navbar-dark">
+      <div class="container">
+        <a class="navbar-brand" href="#/import">Buujai</a>
+        <ul class="navbar-nav">
+          <li class="nav-item"><a class="nav-link" href="#/import">Import</a></li>
+          <li class="nav-item"><a class="nav-link" href="#/transactions">Transactions</a></li>
+          <li class="nav-item"><a class="nav-link" href="#/tags">Tags</a></li>
+          <li class="nav-item"><a class="nav-link" href="#/rules">Rules</a></li>
+          <li class="nav-item"><a class="nav-link" href="#/reports">Reports</a></li>
+        </ul>
+      </div>
+    </nav>
+    <main id="app" class="container py-4"></main>
+
+    <script src="/vendor/require.js"></script>
+    <script>
+      require.config({
+        baseUrl: '/js',
+        paths: {
+          handlebars: '/vendor/handlebars.min',
+          bootstrap: '/vendor/bootstrap.bundle.min',
+          text: '/vendor/text',
+          hbs: 'util/hbs',
+          templates: '../templates',
+          chart: '/vendor/chart.umd',
+        },
+      });
+      require(['main'], function (main) {
+        main.start();
+      });
+    </script>
+  </body>
+</html>

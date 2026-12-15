@@ -1,0 +1,25 @@
+{{#if busy}}
+  <div class="text-muted"><span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Working&hellip;</div>
+{{/if}}
+{{#if error}}
+  <div class="alert alert-danger py-2 mb-0">{{this.error.message}}</div>
+{{/if}}
+{{#if summary}}
+  <div class="alert alert-warning py-2">
+    Would affect <strong>{{this.summary.transactionsChanged}}</strong> transaction(s).
+  </div>
+  {{> diff-summary this.summary}}
+  {{#if this.summary.changes.length}}
+    <ul class="list-group mt-3">
+      {{#each this.summary.changes}}
+        <li class="list-group-item d-flex justify-content-between align-items-center">
+          <span class="text-truncate me-2">{{this.title}}</span>
+          <span class="text-nowrap">
+            {{#each this.added}}<span class="badge bg-success me-1">+{{this}}</span>{{/each}}
+            {{#each this.removed}}<span class="badge bg-danger me-1">&minus;{{this}}</span>{{/each}}
+          </span>
+        </li>
+      {{/each}}
+    </ul>
+  {{/if}}
+{{/if}}

@@ -1,0 +1,38 @@
+<div id="reports-alert"></div>
+
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{{yearlyHref}}">{{year}}</a></li>
+    <li class="breadcrumb-item active" aria-current="page">{{monthLabel}}</li>
+  </ol>
+</nav>
+
+{{> report-filters}}
+{{> totals-cards}}
+
+{{#if isEmpty}}
+  {{> empty-state}}
+{{else}}
+  <div class="row g-4 mb-4">
+    <div class="col-md-5">
+      <div class="report-chart" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 280px">
+        <canvas id="tag-doughnut"></canvas>
+      </div>
+    </div>
+    <div class="col-md-7">{{> tag-breakdown-table}}</div>
+  </div>
+{{/if}}
+
+<h5>Days</h5>
+{{> day-table}}
+
+<h5 class="mt-4">Transactions</h5>
+{{> transactions-table}}
+
+<div class="d-flex justify-content-between align-items-center mt-3">
+  <span class="text-body-secondary">{{pageStart}}&ndash;{{pageEnd}} of {{transactionsTotal}}</span>
+  <div class="btn-group">
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="page-prev" {{#unless hasPrev}}disabled{{/unless}}>Previous</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="page-next" {{#unless hasNext}}disabled{{/unless}}>Next</button>
+  </div>
+</div>

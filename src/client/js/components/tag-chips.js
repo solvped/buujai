@@ -1,0 +1,87 @@
+/**
+ * Renders tag chips and opens the manual tag editor for a transaction.
+ */
+define([
+  '../api',
+  'bootstrap',
+  'hbs!templates/transaction-tags-editor',
+  'hbs!templates/partials/tag-chip',
+], function (api, bootstrap, editorTpl) {
+  'use strict';
+
+  /** @param {unknown} value @returns {string} */
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  /**
+   * @param {{id: number, name: string, color: string|null}} tag
+   * @returns {string}
+   */
+  function chipHtml(tag) {
+    return (
+      '<span class="badge rounded-pill me-1" style="background-color: ' +
+      escapeHtml(tag.color || '#6c757d') +
+      '">' +
+      escapeHtml(tag.name) +
+      '</span>'
+    );
+  }
+
+  /**
+   * Open the manual tag editor for a transaction.
+   * @param {{container: HTMLElement, transaction: object, allTags: Array<object>, onSaved?: Function}} opts
+   */
+  function openEditor(opts) {
+    var transaction = opts.transaction;
+    /** @type {Record<number, string>} */
+    var selected = {};
+    (transaction.tags || []).forEach(function (tag) {
+      selected[tag.id] = tag.source;
+    });
+
+    var view = {
+      title: transaction.title,
+      tags: (opts.allTags || []).map(function (tag) {
+        return {
+          id: tag.id,
+          name: tag.name,
+          color: tag.color,
+          checked: !!selected[tag.id],
+          ruleSource: selected[tag.id] === 'rule',
+        };
+      }),
+    };
+
+    var container = opts.container;
+    container.innerHTML = editorTpl(view);
+    var modalEl = container.firstElementChild;
+    var modal = new bootstrap.Modal(modalEl);
+    modalEl.addEventListener('hidden.bs.modal', function () {
+      container.innerHTML = '';
+    });
+
+    modalEl.querySelector('#transaction-tags-save').addEventListener('click', function () {
+      var tagIds = [];
+      Array.prototype.forEach.call(modalEl.querySelectorAll('input[data-tag-id]:checked'), function (input) {
+        tagIds.push(Number(input.getAttribute('data-tag-id')));
+      });
+      api.transactions
+        .setTags({ id: transaction.id, tagIds: tagIds })
+        .then(function (data) {
+          modal.hide();
+          if (opts.onSaved) opts.onSaved(data);
+        })
+        .catch(function (err) {
+          modalEl.querySelector('#transaction-tags-alert').innerHTML =
+            '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
+        });
+    });
+
+    modal.show();
+  }
+
+  return { openEditor: openEditor, chipHtml: chipHtml };
+});
