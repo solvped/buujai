@@ -7,6 +7,10 @@
   "scripts": {
     "dev": "bun src/server/index.js",
     "start": "bun src/server/index.js",
-    "test": "bun test"
+    "test": "bun test",
+    "test:browser": "bun test tests/browser"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4"
   }
 }

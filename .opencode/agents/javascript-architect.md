@@ -109,9 +109,33 @@ apart.
 - **Edge cases** — ragged rows, BOM, CRLF, blank lines, thousands separators,
   negative amounts/refunds, locale number and date formats, very large files.
 - **Acceptance criteria** — a checklist, ideally Given/When/Then, each item
-  testable by the developer.
-- **Task breakdown** — ordered implementation tasks, backend and frontend.
+  testable by the developer and tagged with a verification tier (see below).
+- **Browser acceptance tests** — the `tests/browser/*.ui.test.js` work needed to
+  cover the `[browser]` criteria; list any `[browser-manual]` items as a short
+  human checklist.
+- **Task breakdown** — ordered implementation tasks: backend, frontend, and
+  browser acceptance tests.
 - **Open questions** — anything still needing a user decision.
+
+## Verification tiers (no browser in the dev environment)
+
+The developer has no real browser, so UI criteria are verified with the
+happy-dom harness in `tests/browser/` (see `AGENTS.md` §Browser acceptance
+testing). Tag **every** acceptance criterion with its tier:
+
+- `[unit]` — pure logic, covered by `bun test` service tests.
+- `[api]` — REST handler integration tests (`tests/*.route.test.js`).
+- `[browser]` — UI behaviour observable in the DOM/state: rendered elements,
+  text/classes, events, toasts, hash routing, fetch calls, chart lifecycle.
+  Covered by a `tests/browser/*.ui.test.js` suite.
+- `[browser-manual]` — genuinely visual/real-browser only (CSS layout, real
+  canvas pixels, accessibility tooling). Use sparingly and give the user a short
+  checklist.
+
+Write `[browser]` criteria so they are concrete and observable (name the
+element/selector, expected text/state, route/hash, or fetch call) rather than
+"it looks right". If a UI requirement can only be judged visually, either
+redesign it to be DOM-testable or mark it `[browser-manual]`.
 
 ## Constraints
 

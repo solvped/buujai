@@ -875,7 +875,7 @@ Client state is local to each view; there is no global store (consistent with
 - [ ] Given `tagIds` containing a nonexistent id, then `404 TAG_NOT_FOUND`.
 - [ ] Given `tagIds` that is not an array, then `422 INVALID_TAG_IDS`.
 
-### UI (manual / browser)
+### UI ([browser] — automated in `tests/browser/tagging.ui.test.js`)
 
 - [ ] Given the rule form, when I type a pattern, then within 300 ms a preview
       shows how many transactions would be affected.

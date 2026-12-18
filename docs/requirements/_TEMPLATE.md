@@ -85,8 +85,16 @@ frontend `api.*` method name must map 1:1 to the endpoint.
 
 ## Acceptance criteria
 
-- [ ] Given <context>, when <action>, then <observable result>.
-- [ ] ...
+Tag every criterion with its verification tier: `[unit]`, `[api]`, `[browser]`,
+or `[browser-manual]` (see `AGENTS.md` §Browser acceptance testing). Keep
+`[browser-manual]` for genuinely visual/real-browser checks only and list them
+in a short human checklist.
+
+- [ ] `[api]` Given <context>, when <action>, then <observable result>.
+- [ ] `[browser]` Given <context>, when <action>, then <observable DOM/state
+      result> (covered by `tests/browser/<feature>.ui.test.js`).
+- [ ] `[browser-manual]` Given <context>, when <action>, then <visual result a
+      human must confirm>.
 
 ## Task breakdown
 

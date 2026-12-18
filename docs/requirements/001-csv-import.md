@@ -962,7 +962,7 @@ toggle, `spinner-border` for busy states, `modal` for discard confirmation,
 - [ ] Given a nonexistent id, when fetching, previewing, committing, or
       deleting, then `404 IMPORT_NOT_FOUND`.
 
-### UI (manual / browser)
+### UI ([browser] — automated in `tests/browser/import.ui.test.js`)
 
 - [ ] Given the app is served, when I open `#/import`, then I see the four-step
       wizard at step *File*.

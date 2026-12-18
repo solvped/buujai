@@ -42,6 +42,9 @@ and reports spending month-by-month across a year.
     offline-capable with no build step and no npm dependency. It is imported only
     by `src/client/js/components/chart.js`.
 - The Bun server also serves the static frontend.
+- **Test-only tooling:** `happy-dom` is the single dev dependency, used by the
+  browser acceptance harness in `tests/browser/` (not shipped to the browser; no
+  build step). See §Browser acceptance testing.
 
 ## Repository layout
 
@@ -126,7 +129,51 @@ Rules:
 - No new runtime dependency may be added without a one-line justification in the
   relevant requirements spec or PR/commit message.
 - Prefer Bun built-ins and the standard library over dependencies.
-- Write tests with `bun test` for services (CSV parsing, tagging, report math).
+- Write tests with `bun test` for services (CSV parsing, tagging, report math),
+  REST routes (`tests/*.route.test.js`), and UI behaviour (`tests/browser/`).
+
+## Browser acceptance testing
+
+The developer environment has no real browser. UI acceptance criteria are
+therefore verified by a DOM harness that runs under `bun test`:
+
+- **Harness** (`tests/browser/`):
+  - `env.js` boots the real app (AMD modules, Handlebars templates, router and
+    views) inside a happy-dom window against the real Bun REST handler and an
+    in-memory SQLite database. Only the browser engine (happy-dom), Bootstrap
+    widgets (`Modal`/`Toast`) and Chart.js are test doubles. A fresh
+    `createEnv({ hash, db })` gives each test an isolated app; reuse `db` to
+    simulate a page reload.
+  - `amd.js` is a minimal AMD loader that evaluates `src/client/js` and compiles
+    the real `.hbs` files from disk (no build step). `chart` and `bootstrap`
+    are replaced via injected module values.
+  - `fixtures.js` has DB seeding helpers (`seedTag`, `seedRule`,
+    `seedTransaction`, `assignTag`), `uploadCsv` and `selectedOptionValue`.
+  - Suites: `import.ui.test.js`, `tagging.ui.test.js`, `reports.ui.test.js`,
+    `network.ui.test.js`.
+- **Run:** `bun test` (everything) or `bun run test:browser` (browser suite
+  only).
+- **happy-dom quirks to know:**
+  - Parsed `<option selected>` does not reliably update `select.value`; assert
+    preselection with `selectedOptionValue(select)` and set values through the
+    env's `change()` helper.
+  - `window.history.replaceState` can fire `hashchange`; start the app directly
+    at the route under test with `createEnv({ hash })` to avoid default-route
+    redirects.
+  - `File`/`FileReader` work; `uploadCsv` sets `input.files` and dispatches
+    `change`.
+- **Verification tiers.** Every acceptance criterion in a spec carries one:
+  - `[unit]` — pure logic, `bun test` unit tests.
+  - `[api]` — REST handler integration tests (`tests/*.route.test.js`).
+  - `[browser]` — UI behaviour verified by the happy-dom suite: DOM state,
+    events, toasts, hash routing, and chart lifecycle via the Chart stub.
+  - `[browser-manual]` — only a human in a real browser can verify it (visual
+    layout/CSS, real canvas rendering, accessibility tooling). Keep these to a
+    minimum and include an explicit checklist for the user.
+- **Coverage rule:** the developer adds or updates a
+  `tests/browser/*.ui.test.js` test for every `[browser]` criterion. Anything
+  that cannot be automated is reported as `[browser-manual]` with a manual
+  checklist — never silently dropped.
 
 ## Process: architect -> developer
 

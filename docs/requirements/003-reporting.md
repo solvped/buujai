@@ -530,7 +530,7 @@ reloads restore the exact view.
 - [ ] Given a tag filter, then `totals.transactionCount` equals the number of
       distinct matching transactions.
 
-### UI (manual / browser)
+### UI ([browser] — automated in `tests/browser/reports.ui.test.js`)
 
 - [ ] Given I open `#/`, then I am redirected to `#/reports/<year>` and see the
       totals cards, a 12-bar chart, a 12-row month table, and a tag breakdown.

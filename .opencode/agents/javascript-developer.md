@@ -109,18 +109,51 @@ the API/REST conventions you must follow. Read the relevant spec in
    the `api` module 1:1 with the routes. If the spec is missing or ambiguous,
    flag it to the architect instead of inventing requirements.
 3. Implement in small, focused modules consistent with the existing structure.
-4. Write `bun test` tests for services (CSV parsing, tagging, report math) and
-   any tricky logic.
-5. Verify: run `bun test` and start the server
-   (`bun src/server/index.js`) and exercise the endpoint or flow you changed.
-6. Report what you did, any deviation from the spec (and why), and what remains.
+4. Write `bun test` tests for services/routes and, for every `[browser]` spec
+   criterion, a `tests/browser/*.ui.test.js` test using the happy-dom harness
+   (`tests/browser/env.js`, `amd.js`, `fixtures.js`). See `AGENTS.md`
+   §Browser acceptance testing for the harness API and happy-dom quirks.
+5. Verify: run `bun test` (includes the browser suite; use
+   `bun run test:browser` while iterating). Start the server
+   (`bun src/server/index.js`) and exercise any flow the suite cannot reach.
+6. Report what you did, which spec criteria are covered by which tests, any
+   deviation from the spec (and why), and any `[browser-manual]` criterion left
+   for the user to check.
+
+## Browser acceptance testing
+
+The environment has no real browser, so UI criteria tagged `[browser]` are
+verified by the happy-dom harness under `tests/browser/`
+(`bun run test:browser`). It boots the real AMD modules, Handlebars templates,
+router and views against the real Bun REST handler and an in-memory database.
+Only happy-dom, the Bootstrap `Modal`/`Toast` widgets, and Chart.js are test
+doubles.
+
+- Reuse `createEnv({ hash, db })` from `tests/browser/env.js`; start at the route
+  under test. Reuse the same `db` to simulate a page reload.
+- Seed state with the `fixtures.js` helpers (`seedTag`, `seedRule`,
+  `seedTransaction`, `assignTag`, `uploadCsv`) so user actions still go through
+  the UI -> `api` module -> REST handler.
+- Assert observable DOM state, toasts, hash/URL, the fetch log, and Chart stub
+  instances. `env.fetchLog` records every request the `api` module makes.
+- happy-dom quirks: assert preselected `<option>` with `selectedOptionValue`, and
+  use the `click()`/`change()`/`check()`/`type()` helpers rather than mutating
+  DOM properties directly.
+- Every `[browser]` criterion needs a test (or a matching assertion in an
+  existing suite). If you find an implementation bug while writing tests, fix the
+  implementation — do not weaken the spec or drop the criterion. If the spec
+  itself is wrong, flag it to the architect. List `[browser-manual]` items in
+  your final report for the user.
 
 ## Definition of done
 
 - The change satisfies the spec's acceptance criteria.
+- Every `[browser]` acceptance criterion in the spec is covered by a passing
+  `tests/browser/*.ui.test.js` test; any `[browser-manual]` criteria are listed
+  for the user.
 - Specs are left untouched; any needed spec change is flagged, not made.
 - No new dependency without justification; frontend network access is only via
   `api`.
-- `bun test` passes for the touched logic.
+- `bun test` passes (including `tests/browser`).
 - Code is pure JS matching the surrounding style, with JSDoc on exported
   functions.
