@@ -1,5 +1,6 @@
 import { ApiError } from '../lib/errors.js';
 import { ok, created, noContent, readJson } from '../lib/http.js';
+import { parse } from '../services/csv.js';
 import {
   MAX_UPLOAD_BYTES,
   PREVIEW_PAGE_SIZE,
@@ -60,11 +61,6 @@ function validateOptionsShape(raw) {
   if (raw.delimiter !== undefined && !ALLOWED_DELIMITERS.includes(raw.delimiter)) {
     throw new ApiError('INVALID_OPTION', 'delimiter must be one of , ; \\t |', 422);
   }
-  if (raw.headerRow !== undefined && raw.headerRow !== null) {
-    if (!Number.isInteger(raw.headerRow) || raw.headerRow < 1) {
-      throw new ApiError('INVALID_OPTION', 'headerRow must be a positive integer or null', 422);
-    }
-  }
   if (raw.dateFormat !== undefined && !DATE_FORMATS.includes(raw.dateFormat)) {
     throw new ApiError('INVALID_OPTION', `dateFormat must be one of ${DATE_FORMATS.join(', ')}`, 422);
   }
@@ -92,6 +88,20 @@ function validateOptionsShape(raw) {
   }
   if (raw.mapping !== undefined && (raw.mapping === null || typeof raw.mapping !== 'object' || Array.isArray(raw.mapping))) {
     throw new ApiError('INVALID_OPTION', 'mapping must be an object', 422);
+  }
+}
+
+/**
+ * Validate `headerRow`: `null`/absent, or an integer in `[1, recordTotal]`.
+ * Any record may be chosen.
+ * @param {unknown} headerRow
+ * @param {number} recordTotal
+ * @returns {void}
+ */
+function validateHeaderRow(headerRow, recordTotal) {
+  if (headerRow === undefined || headerRow === null) return;
+  if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > recordTotal) {
+    throw new ApiError('INVALID_HEADER_ROW', `headerRow must be an integer in [1, ${recordTotal}] or null`, 422);
   }
 }
 
@@ -190,6 +200,8 @@ function storedStructure(batch) {
     delimiter: batch.detected_delimiter,
     delimiterConfidence: null,
     columnCount: null,
+    modalColumnCount: null,
+    recordTotal: null,
     recordCount: batch.row_count,
     headerCandidates: null,
     suggestedHeaderRow: null,
@@ -325,6 +337,32 @@ export async function discard(req, { params, db }) {
 }
 
 /**
+ * `GET /api/imports/:id/records/:record` — one record's cells by 1-based record
+ * number. Lets the wizard label columns for a header row outside the first 10
+ * `headerCandidates`.
+ * @param {Request} req
+ * @param {{params: Record<string,string>, db: import('bun:sqlite').Database}} ctx
+ * @returns {Promise<Response>}
+ */
+export async function record(req, { params, db }) {
+  const batch = loadBatch(db, params.id);
+  if (batch.status === 'discarded') {
+    throw new ApiError('IMPORT_DISCARDED', `Import ${batch.id} has been discarded`, 409);
+  }
+  const structure = structureForBatch(batch);
+  const raw = String(params.record);
+  const recordNumber = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isInteger(recordNumber) || recordNumber < 1 || recordNumber > structure.recordTotal) {
+    throw new ApiError('INVALID_RECORD', `record must be an integer in [1, ${structure.recordTotal}]`, 422);
+  }
+  const { records } = parse(batch.raw_content, { delimiter: structure.delimiter });
+  const cells = (records[recordNumber - 1] || [])
+    .slice(0, structure.columnCount)
+    .map((cell) => String(cell).slice(0, 200));
+  return ok({ record: recordNumber, cells });
+}
+
+/**
  * `POST /api/imports/:id/preview` — parse + validate rows without writing.
  * @param {Request} req
  * @param {{params: Record<string,string>, db: import('bun:sqlite').Database}} ctx
@@ -343,6 +381,7 @@ export async function preview(req, { params, db }) {
 
   validateOptionsShape(body.options);
   const options = resolveOptions(body.options || {}, structure);
+  validateHeaderRow(options.headerRow, structure.recordTotal);
   const columnCount = resolveColumnCount(batch.raw_content, options);
   validateMapping(options.mapping, { requireMapping: true, columnCount });
 
@@ -395,6 +434,7 @@ export async function commit(req, { params, db }) {
 
   validateOptionsShape(body.options);
   const options = resolveOptions(body.options || {}, structure);
+  validateHeaderRow(options.headerRow, structure.recordTotal);
   const columnCount = resolveColumnCount(batch.raw_content, options);
   validateMapping(options.mapping, { requireMapping: true, columnCount });
 

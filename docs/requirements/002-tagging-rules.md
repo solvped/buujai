@@ -4,7 +4,8 @@
 > Owner: javascript-architect
 > Depends on: `001-csv-import.md` (owns the `tags`, `tag_rules`,
 > `transaction_tags` table definitions and import-time matching semantics)
-> Related: `003-reporting.md` (not yet written) — consumes tags for grouping
+> Related: `003-reporting.md` (written) — consumes tags for grouping;
+> `004-auth.md` (written) — authenticates every endpoint
 
 ## Summary & motivation
 
@@ -732,166 +733,166 @@ Client state is local to each view; there is no global store (consistent with
 
 ## Acceptance criteria
 
-### Rule validation (unit — `tests/tagRules.test.js`)
+### Rule validation ([unit] — `tests/tagRules.test.js`)
 
-- [ ] Given `match = "regex"` and pattern `"["`, then validation fails with
+- [ ] `[unit]` Given `match = "regex"` and pattern `"["`, then validation fails with
       `INVALID_REGEX`.
-- [ ] Given `match = "regex"` and `flags = "gi"`, then validation fails with
+- [ ] `[unit]` Given `match = "regex"` and `flags = "gi"`, then validation fails with
       `UNSUPPORTED_FLAG` naming `g`.
-- [ ] Given `match = "contains"` and an empty pattern, then `INVALID_PATTERN`.
-- [ ] Given a pattern of 257 characters, then `INVALID_PATTERN`.
-- [ ] Given `match = "nope"`, then `INVALID_MATCH`.
-- [ ] Given `priority = 10001`, then `INVALID_PRIORITY`.
-- [ ] Given a `tagId` that does not exist, then `TAG_NOT_FOUND`.
+- [ ] `[unit]` Given `match = "contains"` and an empty pattern, then `INVALID_PATTERN`.
+- [ ] `[unit]` Given a pattern of 257 characters, then `INVALID_PATTERN`.
+- [ ] `[unit]` Given `match = "nope"`, then `INVALID_MATCH`.
+- [ ] `[unit]` Given `priority = 10001`, then `INVALID_PRIORITY`.
+- [ ] `[unit]` Given a `tagId` that does not exist, then `TAG_NOT_FOUND`.
 
-### Matching (unit)
+### Matching ([unit])
 
-- [ ] Given `match = "contains"`, pattern `"rewe"`, `caseSensitive = false`, when
+- [ ] `[unit]` Given `match = "contains"`, pattern `"rewe"`, `caseSensitive = false`, when
       the title is `"REWE Einkauf"`, then it matches.
-- [ ] Given the same rule with `caseSensitive = true`, then it does not match.
-- [ ] Given `match = "starts_with"`, pattern `"REWE"`, then `"REWE Markt"` matches
+- [ ] `[unit]` Given the same rule with `caseSensitive = true`, then it does not match.
+- [ ] `[unit]` Given `match = "starts_with"`, pattern `"REWE"`, then `"REWE Markt"` matches
       and `"Bei REWE"` does not.
-- [ ] Given `match = "ends_with"`, pattern `"GmbH"`, then `"ACME GmbH"` matches.
-- [ ] Given `match = "equals"`, pattern `"Lohn"`, then `"Lohn"` matches and
+- [ ] `[unit]` Given `match = "ends_with"`, pattern `"GmbH"`, then `"ACME GmbH"` matches.
+- [ ] `[unit]` Given `match = "equals"`, pattern `"Lohn"`, then `"Lohn"` matches and
       `"Lohn März"` does not.
-- [ ] Given `match = "regex"`, pattern `"^REWE"`, `flags = ""`, when the title is
+- [ ] `[unit]` Given `match = "regex"`, pattern `"^REWE"`, `flags = ""`, when the title is
       `"rewe"`, then it does not match (case-sensitive).
-- [ ] Given `match = "regex"`, pattern `"^REWE"`, no flags, then `flags` defaults
+- [ ] `[unit]` Given `match = "regex"`, pattern `"^REWE"`, no flags, then `flags` defaults
       to `i` and `"rewe"` matches.
-- [ ] Given a title of 600 characters and a rule matching text at position 550,
+- [ ] `[unit]` Given a title of 600 characters and a rule matching text at position 550,
       then the rule does not match (title truncated to 512).
-- [ ] Given a title `"Café"` and a `contains` rule for `"Cafe"`, then it does not
+- [ ] `[unit]` Given a title `"Café"` and a `contains` rule for `"Cafe"`, then it does not
       match.
 
-### Assignment semantics (unit)
+### Assignment semantics ([unit])
 
-- [ ] Given three enabled rules matching one transaction, then the transaction
+- [ ] `[unit]` Given three enabled rules matching one transaction, then the transaction
       receives all three tags.
-- [ ] Given two rules pointing at the same tag and both matching, then exactly
+- [ ] `[unit]` Given two rules pointing at the same tag and both matching, then exactly
       one `transaction_tags` row exists for that tag.
-- [ ] Given a rule with `enabled = 0`, then it contributes no tags.
-- [ ] Given a transaction with a manual tag `X` and a rule that also matches `X`,
+- [ ] `[unit]` Given a rule with `enabled = 0`, then it contributes no tags.
+- [ ] `[unit]` Given a transaction with a manual tag `X` and a rule that also matches `X`,
       when re-apply runs, then the row's `source` remains `manual`.
-- [ ] Given rules at priority 100 and 200 both matching, when re-apply runs, then
+- [ ] `[unit]` Given rules at priority 100 and 200 both matching, when re-apply runs, then
       tags are evaluated in that order and both are assigned.
 
-### Re-application (unit)
+### Re-application ([unit])
 
-- [ ] Given a transaction titled `"REWE Einkauf"` and no rules, when a
+- [ ] `[unit]` Given a transaction titled `"REWE Einkauf"` and no rules, when a
       `contains "REWE"` rule is created, then the transaction gains that tag and
       the response reports `transactionsChanged === 1`.
-- [ ] Given the rule from the previous case, when the rule is deleted, then the
+- [ ] `[unit]` Given the rule from the previous case, when the rule is deleted, then the
       tag is removed and `assignmentsRemoved === 1`.
-- [ ] Given a rule that was matching, when it is disabled, then re-apply removes
+- [ ] `[unit]` Given a rule that was matching, when it is disabled, then re-apply removes
       its assignments.
-- [ ] Given a transaction with a manual tag, when a rule change triggers
+- [ ] `[unit]` Given a transaction with a manual tag, when a rule change triggers
       re-apply, then the manual tag is still present.
-- [ ] Given a `simulate` call for a pending rule, then no rows are written and
+- [ ] `[unit]` Given a `simulate` call for a pending rule, then no rows are written and
       `transaction_tags` is byte-identical before and after.
-- [ ] Given `simulate` with `op = "delete"` for an existing rule, then the
+- [ ] `[unit]` Given `simulate` with `op = "delete"` for an existing rule, then the
       returned `assignmentsRemoved` equals the rule's current assignment count.
-- [ ] Given a re-apply that throws mid-way (simulated), then no `transaction_tags`
+- [ ] `[unit]` Given a re-apply that throws mid-way (simulated), then no `transaction_tags`
       rows are changed and the error surfaces as `REAPPLY_FAILED`.
-- [ ] Given two concurrent `reapply` calls, then both complete and the final state
+- [ ] `[unit]` Given two concurrent `reapply` calls, then both complete and the final state
       equals the state after a single run.
-- [ ] Given a transaction whose tag is held as `manual` and a rule that matches
+- [ ] `[unit]` Given a transaction whose tag is held as `manual` and a rule that matches
       the same tag, when re-apply runs, then the row stays `manual`,
       `assignmentsAdded === 0`, and `transactionsChanged === 0`.
-- [ ] Given `reapply` is run twice with unchanged rules, then the second run
+- [ ] `[unit]` Given `reapply` is run twice with unchanged rules, then the second run
       reports `transactionsChanged === 0`, `assignmentsAdded === 0`, and
       `assignmentsRemoved === 0` (the counters are idempotent).
-- [ ] Given the same, when the second run is a `simulate`, then it also reports
+- [ ] `[unit]` Given the same, when the second run is a `simulate`, then it also reports
       zero changes.
 
-### Tags (integration — `tests/tags.route.test.js`)
+### Tags ([api] — `tests/tags.route.test.js`)
 
-- [ ] Given a new tag `"groceries"`, when `POST /api/tags`, then `201` with
+- [ ] `[api]` Given a new tag `"groceries"`, when `POST /api/tags`, then `201` with
       `transactionCount: 0`.
-- [ ] Given an existing tag `"Groceries"`, when creating `"groceries"`, then
+- [ ] `[api]` Given an existing tag `"Groceries"`, when creating `"groceries"`, then
       `409 DUPLICATE_TAG_NAME`.
-- [ ] Given a tag name of 65 characters, then `422 NAME_TOO_LONG`.
-- [ ] Given `color = "green"`, then `422 INVALID_COLOR`.
-- [ ] Given a tag with no rules, when `DELETE /api/tags/:id`, then `204` and its
+- [ ] `[api]` Given a tag name of 65 characters, then `422 NAME_TOO_LONG`.
+- [ ] `[api]` Given `color = "green"`, then `422 INVALID_COLOR`.
+- [ ] `[api]` Given a tag with no rules, when `DELETE /api/tags/:id`, then `204` and its
       `transaction_tags` rows are gone.
-- [ ] Given a tag referenced by 2 rules, when `DELETE /api/tags/:id`, then `409
+- [ ] `[api]` Given a tag referenced by 2 rules, when `DELETE /api/tags/:id`, then `409
       TAG_IN_USE` listing both rule ids.
-- [ ] Given the same tag, when `DELETE /api/tags/:id?force=true`, then `204`, the
+- [ ] `[api]` Given the same tag, when `DELETE /api/tags/:id?force=true`, then `204`, the
       rules are deleted, and the tag's assignments are gone.
-- [ ] Given a tag rename, then no re-application occurs and existing assignments
+- [ ] `[api]` Given a tag rename, then no re-application occurs and existing assignments
       are unchanged.
 
-### Merging (integration — `tests/tags.route.test.js`)
+### Merging ([api] — `tests/tags.route.test.js`)
 
-- [ ] Given tag A with 41 assignments and tag B with none, when merging A into B,
+- [ ] `[api]` Given tag A with 41 assignments and tag B with none, when merging A into B,
       then all 41 assignments point at B and tag A no longer exists.
-- [ ] Given a transaction carrying both A and B, when merging A into B, then it
+- [ ] `[api]` Given a transaction carrying both A and B, when merging A into B, then it
       has exactly one B row and `assignmentsCollapsed === 1`.
-- [ ] Given a transaction with a `manual` A and a `rule` B, when merging A into B,
+- [ ] `[api]` Given a transaction with a `manual` A and a `rule` B, when merging A into B,
       then the resulting B row has `source: "manual"` (manual is never
       downgraded).
-- [ ] Given a `rule` A and a `manual` B on the same transaction, when merging A
+- [ ] `[api]` Given a `rule` A and a `manual` B on the same transaction, when merging A
       into B, then the B row stays `manual`.
-- [ ] Given 2 rules on A, when merging A into B, then both rules point at B and
+- [ ] `[api]` Given 2 rules on A, when merging A into B, then both rules point at B and
       re-apply has run.
-- [ ] Given a rule on A that is identical to an existing rule on B, when merging,
+- [ ] `[api]` Given a rule on A that is identical to an existing rule on B, when merging,
       then the duplicate is dropped and `rulesDropped === 1`.
-- [ ] Given `dryRun: true` (the default), then no rows change, the source tag
+- [ ] `[api]` Given `dryRun: true` (the default), then no rows change, the source tag
       still exists, and the response reports the same counts a real merge would.
-- [ ] Given `targetId` equal to the source id, then `422 MERGE_SELF`.
-- [ ] Given a nonexistent `targetId`, then `404 TAG_NOT_FOUND`.
-- [ ] Given a merge, then the target's `name` and `color` are unchanged.
+- [ ] `[api]` Given `targetId` equal to the source id, then `422 MERGE_SELF`.
+- [ ] `[api]` Given a nonexistent `targetId`, then `404 TAG_NOT_FOUND`.
+- [ ] `[api]` Given a merge, then the target's `name` and `color` are unchanged.
 
-### Tag rules (integration — `tests/tagRules.route.test.js`)
+### Tag rules ([api] — `tests/tagRules.route.test.js`)
 
-- [ ] Given a valid rule, when `POST /api/tag-rules`, then `201` and the response
+- [ ] `[api]` Given a valid rule, when `POST /api/tag-rules`, then `201` and the response
       contains both `rule` and `reapply` with `dryRun: false`.
-- [ ] Given a rule created without `priority`, then its priority is
+- [ ] `[api]` Given a rule created without `priority`, then its priority is
       `max(existing) + 100`, or `100` when none exist.
-- [ ] Given `PUT /api/tag-rules/:id` changing the pattern, then the response's
+- [ ] `[api]` Given `PUT /api/tag-rules/:id` changing the pattern, then the response's
       `reapply.assignmentsAdded`/`assignmentsRemoved` reflect the new pattern and
       existing transactions are updated.
-- [ ] Given `match` changed from `regex` to `contains`, then `flags` is cleared.
-- [ ] Given `POST /api/tag-rules/reorder` with all ids, then priorities become
+- [ ] `[api]` Given `match` changed from `regex` to `contains`, then `flags` is cleared.
+- [ ] `[api]` Given `POST /api/tag-rules/reorder` with all ids, then priorities become
       100, 200, 300… in the given order.
-- [ ] Given `reorder` with a duplicated id, then `422 INVALID_ORDER`.
-- [ ] Given `simulate` with `op = "create"`, then the response has
+- [ ] `[api]` Given `reorder` with a duplicated id, then `422 INVALID_ORDER`.
+- [ ] `[api]` Given `simulate` with `op = "create"`, then the response has
       `dryRun: true` and `changes` is capped at `limit`.
-- [ ] Given `GET /api/tag-rules?withCounts=true`, then every rule carries a
+- [ ] `[api]` Given `GET /api/tag-rules?withCounts=true`, then every rule carries a
       numeric `matchCount`.
-- [ ] Given a rule id that does not exist, when fetching, updating, or deleting,
+- [ ] `[api]` Given a rule id that does not exist, when fetching, updating, or deleting,
       then `404 RULE_NOT_FOUND`.
 
-### Manual tagging (integration — `tests/transactionTags.route.test.js`)
+### Manual tagging ([api] — `tests/transactionTags.route.test.js`)
 
-- [ ] Given `tagIds: [3, 5]`, when `PUT /api/transactions/:id/tags`, then both
+- [ ] `[api]` Given `tagIds: [3, 5]`, when `PUT /api/transactions/:id/tags`, then both
       tags exist with `source: "manual"`.
-- [ ] Given the same call again, then the result is identical (idempotent).
-- [ ] Given `tagIds: [3]` after `[3, 5]`, then tag 5's manual row is deleted and
+- [ ] `[api]` Given the same call again, then the result is identical (idempotent).
+- [ ] `[api]` Given `tagIds: [3]` after `[3, 5]`, then tag 5's manual row is deleted and
       tag 3 remains.
-- [ ] Given a transaction with a rule-sourced tag, when `setTags` is called with
+- [ ] `[api]` Given a transaction with a rule-sourced tag, when `setTags` is called with
       an unrelated tag, then the rule-sourced row is untouched.
-- [ ] Given a `tagIds` entry that already exists as `rule`, then no duplicate row
+- [ ] `[api]` Given a `tagIds` entry that already exists as `rule`, then no duplicate row
       is created and `source` stays `rule`.
-- [ ] Given `tagIds` containing a nonexistent id, then `404 TAG_NOT_FOUND`.
-- [ ] Given `tagIds` that is not an array, then `422 INVALID_TAG_IDS`.
+- [ ] `[api]` Given `tagIds` containing a nonexistent id, then `404 TAG_NOT_FOUND`.
+- [ ] `[api]` Given `tagIds` that is not an array, then `422 INVALID_TAG_IDS`.
 
 ### UI ([browser] — automated in `tests/browser/tagging.ui.test.js`)
 
-- [ ] Given the rule form, when I type a pattern, then within 300 ms a preview
+- [ ] `[browser]` Given the rule form, when I type a pattern, then within 300 ms a preview
       shows how many transactions would be affected.
-- [ ] Given a rule that would affect 14 transactions, when I save it, then a toast
+- [ ] `[browser]` Given a rule that would affect 14 transactions, when I save it, then a toast
       reports "14 transactions retagged".
-- [ ] Given I toggle a rule's enable switch, then the list updates and a toast
+- [ ] `[browser]` Given I toggle a rule's enable switch, then the list updates and a toast
       reports the resulting change count.
-- [ ] Given I click "Re-apply to all transactions", then I see a diff summary and
+- [ ] `[browser]` Given I click "Re-apply to all transactions", then I see a diff summary and
       must confirm before anything is written.
-- [ ] Given a transaction row, when I toggle a tag in the dropdown, then the chip
+- [ ] `[browser]` Given a transaction row, when I toggle a tag in the dropdown, then the chip
       updates immediately and a page reload shows the same state.
-- [ ] Given a rule-derived tag on a transaction, then it is shown but not
+- [ ] `[browser]` Given a rule-derived tag on a transaction, then it is shown but not
       editable in the manual editor.
-- [ ] Given I delete a tag used by rules, then I am warned which rules use it and
+- [ ] `[browser]` Given I delete a tag used by rules, then I am warned which rules use it and
       must confirm.
-- [ ] Given any action, when I watch the network tab, then every request goes to
+- [ ] `[browser]` Given any action, when I watch the network tab, then every request goes to
       `/api/...` and originates from the `api` module.
 
 ## Task breakdown

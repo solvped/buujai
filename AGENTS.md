@@ -78,6 +78,8 @@ with RequireJS. There is no other place that talks to the network.
 
 ```js
 require(['api'], function (api) {
+  api.session.get()
+  api.session.setup({ email, password })
   api.session.login({ email, password })
   api.session.logout()
   api.transactions.get({ year: 2026, month: 3 })

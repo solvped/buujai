@@ -168,7 +168,7 @@ export function createEnv(opts) {
     const raw = typeof input === 'string' ? input : input && input.url ? input.url : String(input);
     const absolute = raw.startsWith('http') ? raw : 'http://localhost' + (raw.startsWith('/') ? raw : '/' + raw);
     const method = options.method || (input && input.method) || 'GET';
-    fetchLog.push({ url: raw, method: method });
+    fetchLog.push({ url: raw, method: method, body: options.body });
     return Promise.resolve(handler(new Request(absolute, options)));
   }
   globalThis.fetch = fetchStub;

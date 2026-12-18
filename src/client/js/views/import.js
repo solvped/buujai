@@ -78,6 +78,8 @@ define([
       commitResult: null,
       busy: false,
       error: null,
+      recordCells: {},
+      recordPending: {},
     };
   }
 
@@ -137,12 +139,115 @@ define([
 
   function columnOptions(columnCount, headerCells, selected, optional) {
     var out = [];
-    if (optional) out.push({ value: '', label: 'None', selected: selected === null || selected === undefined });
+    var isMapped = selected !== null && selected !== undefined;
+    if (optional) {
+      out.push({ value: '', label: 'None', selected: !isMapped });
+    } else if (!isMapped) {
+      out.push({ value: '', label: 'Choose a column\u2026', selected: true });
+    }
     for (var i = 0; i < columnCount; i++) {
-      var label = headerCells && headerCells[i] ? headerCells[i] : 'Column ' + (i + 1);
-      out.push({ value: i, label: i + 1 + '. ' + label, selected: selected === i });
+      var cell = headerCells && headerCells[i] ? headerCells[i] : 'Column ' + (i + 1);
+      out.push({ value: i, label: i + 1 + '. ' + cell, selected: selected === i });
     }
     return out;
+  }
+
+  /**
+   * Cells of the chosen header row, if already known (cached or in
+   * `headerCandidates`); otherwise `null`.
+   * @param {number|null} record
+   * @returns {string[]|null}
+   */
+  function headerCellsFor(record) {
+    if (!record) return null;
+    if (state.recordCells[record]) return state.recordCells[record];
+    var candidate = findCandidate(state.structure, record);
+    return candidate ? candidate.cells : null;
+  }
+
+  /**
+   * Fetch a record's cells for column labels when the chosen header row is not
+   * among `headerCandidates` (once per record, cached).
+   * @param {number|null} record
+   */
+  function ensureHeaderCells(record) {
+    if (!record || !state.importId || !state.structure) return;
+    if (state.recordCells[record]) return;
+    var candidate = findCandidate(state.structure, record);
+    if (candidate) {
+      state.recordCells[record] = candidate.cells;
+      return;
+    }
+    if (state.recordPending[record]) return;
+    state.recordPending[record] = true;
+    api.imports
+      .record({ id: state.importId, record: record })
+      .then(function (data) {
+        state.recordCells[record] = data.cells || [];
+        state.recordPending[record] = false;
+        if (state.options && state.options.headerRow === record) renderStep();
+      })
+      .catch(function () {
+        state.recordCells[record] = [];
+        state.recordPending[record] = false;
+        if (state.options && state.options.headerRow === record) renderStep();
+      });
+  }
+
+  /** @param {Array<{value: unknown, label: string, selected: boolean}>} options @returns {string} */
+  function mappingOptionsHtml(options) {
+    return options
+      .map(function (option) {
+        return (
+          '<option value="' +
+          escapeHtml(String(option.value)) +
+          '"' +
+          (option.selected ? ' selected' : '') +
+          '>' +
+          escapeHtml(option.label) +
+          '</option>'
+        );
+      })
+      .join('');
+  }
+
+  /**
+   * Update header-row labels and radio states in place (without replacing the
+   * `#opt-header-row` input, so typing a multi-digit number keeps focus).
+   */
+  function refreshHeaderRowUi() {
+    var step = mountEl && mountEl.querySelector('#import-step');
+    if (!step) return;
+    var structure = state.structure;
+    var options = state.options;
+    var columnCount = structure.columnCount || 0;
+    var headerCells = headerCellsFor(options.headerRow);
+
+    [
+      { field: 'date', optional: false },
+      { field: 'title', optional: false },
+      { field: 'amount', optional: false },
+      { field: 'sign', optional: true },
+    ].forEach(function (def) {
+      var select = step.querySelector('#map-' + def.field);
+      if (!select) return;
+      select.innerHTML = mappingOptionsHtml(
+        columnOptions(columnCount, headerCells, options.mapping[def.field], def.optional)
+      );
+    });
+
+    Array.prototype.forEach.call(step.querySelectorAll('input[name=headerRow]'), function (radio) {
+      var value = radio.value === '' ? null : parseInt(radio.value, 10);
+      radio.checked = value === (options.headerRow === undefined ? null : options.headerRow);
+    });
+
+    var rowInput = step.querySelector('#opt-header-row');
+    if (rowInput && document.activeElement !== rowInput) {
+      rowInput.value =
+        options.headerRow === null || options.headerRow === undefined ? '' : String(options.headerRow);
+    }
+
+    ensureHeaderCells(options.headerRow);
   }
 
   function defaultOptions(structure) {
@@ -213,11 +318,8 @@ define([
     var structure = state.structure;
     var options = state.options;
     var columnCount = structure.columnCount || 0;
-    var headerCells = null;
-    if (options.headerRow) {
-      var candidate = findCandidate(structure, options.headerRow);
-      if (candidate) headerCells = candidate.cells;
-    }
+    var recordTotal = structure.recordTotal || 0;
+    var headerCells = headerCellsFor(options.headerRow);
 
     var mappingFields = [
       { field: 'date', label: 'Date column', optional: false, value: options.mapping.date },
@@ -241,6 +343,8 @@ define([
       }),
       decimalFormats: selectList(DECIMAL_FORMATS, options.decimalFormat),
       amountSigns: selectList(AMOUNT_SIGNS, options.amountSign),
+      recordTotal: recordTotal,
+      headerRowValue: options.headerRow === null || options.headerRow === undefined ? '' : options.headerRow,
       headerCandidates: (structure.headerCandidates || []).map(function (candidate) {
         return { record: candidate.record, cells: candidate.cells, selected: candidate.record === options.headerRow };
       }),
@@ -253,11 +357,12 @@ define([
     step.innerHTML = importStepMapTpl(view);
     bindMapEvents(step);
     renderPreviewInto(step.querySelector('#import-preview'));
+    ensureHeaderCells(options.headerRow);
   }
 
   function renderPreviewInto(container) {
     if (!container) return;
-    if (!state.preview) {
+    if (!state.preview && isMappingComplete(state.options.mapping)) {
       container.innerHTML = '';
       return;
     }
@@ -266,7 +371,13 @@ define([
   }
 
   function previewViewModel() {
-    var preview = state.preview;
+    var preview = state.preview || {
+      summary: { totalRecords: 0, valid: 0, duplicates: 0, errors: 0 },
+      rows: [],
+      warnings: [],
+      rowsTotal: 0,
+      rowsTruncated: false,
+    };
     var importDuplicates = state.options.duplicates === 'import';
     var summary = preview.summary || { totalRecords: 0, valid: 0, duplicates: 0, errors: 0 };
 
@@ -347,6 +458,21 @@ define([
       });
     });
 
+    var headerRowInput = step.querySelector('#opt-header-row');
+    if (headerRowInput) {
+      var onHeaderRowNumber = function () {
+        var raw = String(headerRowInput.value).trim();
+        var parsed = raw === '' ? null : parseInt(raw, 10);
+        state.options.headerRow = parsed !== null && Number.isInteger(parsed) ? parsed : null;
+        state.previewStale = true;
+        state.error = null;
+        refreshHeaderRowUi();
+        schedulePreview();
+      };
+      headerRowInput.addEventListener('input', onHeaderRowNumber);
+      headerRowInput.addEventListener('change', onHeaderRowNumber);
+    }
+
     Array.prototype.forEach.call(step.querySelectorAll('select[data-field]'), function (select) {
       select.addEventListener('change', function () {
         var field = select.getAttribute('data-field');
@@ -412,6 +538,8 @@ define([
         state.options = defaultOptions(structure);
         state.preview = null;
         state.previewStale = false;
+        state.recordCells = {};
+        state.recordPending = {};
         state.busy = false;
         state.step = 'map';
         renderStep();
@@ -443,6 +571,7 @@ define([
 
   function doCommit() {
     if (!state || !state.importId || state.busy) return;
+    if (!isMappingComplete(state.options.mapping)) return;
     state.busy = true;
     state.error = null;
     renderStep();

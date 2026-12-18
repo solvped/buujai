@@ -215,3 +215,155 @@ describe('001 CSV import — UI acceptance', () => {
     expect(env.$('#commit-button')).toBeNull();
   });
 });
+
+describe('001.1 Header-row selection & mapping domain', () => {
+  const SIX_COL_CSV = [
+    'Kopf',
+    'Notiz',
+    'Buchung;Text;Datum;Betrag;Saldo;Waehrung',
+    '2026-03-01;REWE;2026-03-01;-42,10;100;EUR',
+    '2026-03-02;Cafe;2026-03-02;-3,50;90;EUR',
+    '2026-03-03;Bus;2026-03-03;-2,50;88;EUR',
+    '2026-03-04;Book;2026-03-04;-12,00;76;EUR',
+    '2026-03-05;Shop;2026-03-05;-20,00;56;EUR',
+    '2026-03-06;Bar;2026-03-06;-5,00;51;EUR',
+    '2026-03-07;Taxi;2026-03-07;-15,00;36;EUR',
+    '2026-03-08;Dentist;2026-03-08;-80,00;-44;EUR',
+    'Col12A;Col12B;Col12C;Col12D;Col12E;Col12F',
+    '2026-03-10;Misc;2026-03-10;-1,00;-645;EUR',
+  ].join('\n');
+
+  function previewRequests(env) {
+    return env.fetchLog.filter((f) => /\/api\/imports\/\d+\/preview$/.test(f.url));
+  }
+
+  function lastPreviewOptions(env) {
+    const calls = previewRequests(env);
+    const last = calls[calls.length - 1];
+    if (!last || !last.body) return null;
+    const payload = JSON.parse(last.body);
+    return payload.options || null;
+  }
+
+  test('the row-number input has max recordTotal and each mapping select has 6 options', async () => {
+    const env = createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIX_COL_CSV);
+
+    const rowInput = env.$('#opt-header-row');
+    expect(rowInput).toBeTruthy();
+    expect(rowInput.getAttribute('max')).toBe('13');
+    expect(rowInput.getAttribute('value')).toBe('3');
+
+    for (const id of ['#map-date', '#map-title', '#map-amount']) {
+      const options = env.$$(id + ' option');
+      expect(options.length).toBe(6);
+      expect(options.map((o) => o.getAttribute('value'))).toEqual(['0', '1', '2', '3', '4', '5']);
+    }
+  });
+
+  test('setting the row number to 3 labels options from record 3 and previews headerRow 3', async () => {
+    const env = createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIX_COL_CSV);
+    await env.waitFor(() => env.$('#commit-button'), { label: 'initial preview' });
+
+    const before = previewRequests(env).length;
+    env.change(env.$('#opt-header-row'), '3');
+    await env.waitFor(() => previewRequests(env).length > before, { label: 'preview after header row change' });
+
+    const labels = env.$$('#map-date option').map((o) => o.textContent.trim());
+    expect(labels.some((label) => label.includes('Datum'))).toBe(true);
+    expect(labels).toEqual([
+      '1. Buchung',
+      '2. Text',
+      '3. Datum',
+      '4. Betrag',
+      '5. Saldo',
+      '6. Waehrung',
+    ]);
+    expect(lastPreviewOptions(env).headerRow).toBe(3);
+  });
+
+  test('selecting No header labels columns Column 1..6 and previews headerRow null', async () => {
+    const env = createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIX_COL_CSV);
+    await env.waitFor(() => env.$('#commit-button'), { label: 'initial preview' });
+
+    const before = previewRequests(env).length;
+    env.check(env.$('#header-none'), true);
+    await env.waitFor(() => previewRequests(env).length > before, { label: 'preview after No header' });
+
+    const labels = env.$$('#map-date option').map((o) => o.textContent.trim());
+    expect(labels).toEqual([
+      '1. Column 1',
+      '2. Column 2',
+      '3. Column 3',
+      '4. Column 4',
+      '5. Column 5',
+      '6. Column 6',
+    ]);
+    expect(lastPreviewOptions(env).headerRow).toBeNull();
+  });
+
+  test('an unmapped required field shows a placeholder and disables commit', async () => {
+    const env = createEnv({ hash: '#/import' });
+    const csv = 'Date;Description\n2026-03-01;REWE\n2026-03-02;Cafe\n';
+    await uploadCsv(env, csv);
+
+    const amountSelect = env.$('#map-amount');
+    expect(amountSelect).toBeTruthy();
+    const placeholder = amountSelect.querySelector('option[value=""]');
+    expect(placeholder).toBeTruthy();
+    expect(placeholder.textContent).toContain('Choose a column');
+    expect(selectedOptionValue(amountSelect)).toBe('');
+
+    const commit = env.$('#commit-button');
+    expect(commit).toBeTruthy();
+    expect(commit.disabled).toBe(true);
+  });
+
+  test('a row beyond headerCandidates is fetched from the records endpoint', async () => {
+    const env = createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIX_COL_CSV);
+    await env.waitFor(() => env.$('#commit-button'), { label: 'initial preview' });
+
+    env.change(env.$('#opt-header-row'), '12');
+    await env.waitFor(
+      () => env.fetchLog.some((f) => f.method === 'GET' && /\/api\/imports\/\d+\/records\/12$/.test(f.url)),
+      { label: 'record 12 fetch' }
+    );
+    await env.waitFor(() => env.$$('#map-date option').some((o) => o.textContent.includes('Col12A')), {
+      label: 'labels from record 12',
+    });
+
+    const labels = env.$$('#map-date option').map((o) => o.textContent.trim());
+    expect(labels[0]).toBe('1. Col12A');
+  });
+
+  test('changing the header row preserves existing mapping values', async () => {
+    const env = createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIX_COL_CSV);
+
+    expect(selectedOptionValue(env.$('#map-date'))).toBe('2');
+    expect(selectedOptionValue(env.$('#map-title'))).toBe('1');
+    expect(selectedOptionValue(env.$('#map-amount'))).toBe('3');
+
+    env.change(env.$('#opt-header-row'), '4');
+
+    expect(selectedOptionValue(env.$('#map-date'))).toBe('2');
+    expect(selectedOptionValue(env.$('#map-title'))).toBe('1');
+    expect(selectedOptionValue(env.$('#map-amount'))).toBe('3');
+  });
+
+  test('typing into the row-number input updates labels on input', async () => {
+    const env = createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIX_COL_CSV);
+
+    const input = env.$('#opt-header-row');
+    env.type(input, '4');
+    // The input is updated in place (not replaced), so typing keeps focus.
+    expect(env.$('#opt-header-row')).toBe(input);
+
+    const labels = env.$$('#map-date option').map((o) => o.textContent.trim());
+    expect(labels[0]).toBe('1. 2026-03-01');
+  });
+});

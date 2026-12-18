@@ -59,6 +59,13 @@ define(function () {
     get: function (payload) {
       return request('GET', '/api/imports/' + encodeURIComponent(payload.id));
     },
+    /** @param {{id: number, record: number}} payload */
+    record: function (payload) {
+      return request(
+        'GET',
+        '/api/imports/' + encodeURIComponent(payload.id) + '/records/' + encodeURIComponent(payload.record)
+      );
+    },
     /** @param {{status?: string, limit?: number, offset?: number}} [payload] */
     list: function (payload) {
       return request('GET', '/api/imports' + queryString(payload));

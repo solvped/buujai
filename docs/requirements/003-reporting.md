@@ -4,7 +4,7 @@
 > Owner: javascript-architect
 > Depends on: `001-csv-import.md` (owns the `transactions` DDL),
 > `002-tagging-rules.md` (owns tag semantics)
-> Related: `004-auth.md` (not yet written)
+> Related: `004-auth.md` (written)
 
 ## Summary & motivation
 
@@ -480,75 +480,75 @@ reloads restore the exact view.
 
 ## Acceptance criteria
 
-### Aggregation (unit — `tests/reports.test.js`)
+### Aggregation ([unit] — `tests/reports.test.js`)
 
-- [ ] Given transactions `-1000`, `-2000`, `+5000`, when aggregating, then
+- [ ] `[unit]` Given transactions `-1000`, `-2000`, `+5000`, when aggregating, then
       `expenseMinor === 3000`, `incomeMinor === 5000`, `netMinor === 2000`.
-- [ ] Given a zero-amount transaction, then it adds `1` to `transactionCount` and
+- [ ] `[unit]` Given a zero-amount transaction, then it adds `1` to `transactionCount` and
       nothing to expense/income.
-- [ ] Given transactions in January and March only, then `months` has 12 entries
+- [ ] `[unit]` Given transactions in January and March only, then `months` has 12 entries
       and February is all zeros.
-- [ ] Given no transactions in the year, then `maxMonthExpenseMinor === 0` and
+- [ ] `[unit]` Given no transactions in the year, then `maxMonthExpenseMinor === 0` and
       every month is zero.
-- [ ] Given a transaction on `2026-12-31` and one on `2027-01-01`, when
+- [ ] `[unit]` Given a transaction on `2026-12-31` and one on `2027-01-01`, when
       reporting on 2026, then only the first is included.
-- [ ] Given February 2028, then `days` has 29 entries; given February 2026, 28.
-- [ ] Given a transaction with tags A and B, then it appears in both A's and B's
+- [ ] `[unit]` Given February 2028, then `days` has 29 entries; given February 2026, 28.
+- [ ] `[unit]` Given a transaction with tags A and B, then it appears in both A's and B's
       per-tag row, and `Σ(tag expense) > totals.expenseMinor`.
-- [ ] Given an untagged transaction, then it appears in the `untagged` bucket and
+- [ ] `[unit]` Given an untagged transaction, then it appears in the `untagged` bucket and
       in no tag row.
-- [ ] Given `tags=3` and a transaction carrying tags 3 and 5, then it is counted
+- [ ] `[unit]` Given `tags=3` and a transaction carrying tags 3 and 5, then it is counted
       once in `totals` and once in tag 3's row and once in tag 5's row.
-- [ ] Given `untagged=true` with `tags=3`, then a transaction carrying only tag 7
+- [ ] `[unit]` Given `untagged=true` with `tags=3`, then a transaction carrying only tag 7
       is excluded.
-- [ ] Given `tags=3,3`, then the filter is deduplicated and no error is raised.
-- [ ] Given `tagTotals`, then entries are ordered by expense descending, then
+- [ ] `[unit]` Given `tags=3,3`, then the filter is deduplicated and no error is raised.
+- [ ] `[unit]` Given `tagTotals`, then entries are ordered by expense descending, then
       name ascending case-insensitively.
 
-### API (integration — `tests/reports.route.test.js`)
+### API ([api] — `tests/reports.route.test.js`)
 
-- [ ] Given a year with data, when `GET /api/reports/yearly?year=2026`, then
+- [ ] `[api]` Given a year with data, when `GET /api/reports/yearly?year=2026`, then
       `200`, `months.length === 12`, and `totals` matches a direct SQL sum.
-- [ ] Given `GET /api/reports/yearly?year=1899`, then `422 INVALID_YEAR`.
-- [ ] Given `GET /api/reports/yearly?year=2026&tags=abc`, then
+- [ ] `[api]` Given `GET /api/reports/yearly?year=1899`, then `422 INVALID_YEAR`.
+- [ ] `[api]` Given `GET /api/reports/yearly?year=2026&tags=abc`, then
       `422 INVALID_TAG_FILTER`.
-- [ ] Given `GET /api/reports/yearly?year=2026&tags=999`, then `422 UNKNOWN_TAG`
+- [ ] `[api]` Given `GET /api/reports/yearly?year=2026&tags=999`, then `422 UNKNOWN_TAG`
       naming 999.
-- [ ] Given `GET /api/reports/monthly?year=2026&month=13`, then
+- [ ] `[api]` Given `GET /api/reports/monthly?year=2026&month=13`, then
       `422 INVALID_MONTH`.
-- [ ] Given `GET /api/reports/monthly?year=2026&month=3&limit=10`, then at most
+- [ ] `[api]` Given `GET /api/reports/monthly?year=2026&month=3&limit=10`, then at most
       10 transactions are returned, `transactionsTotal` is the full month count,
       and `totals` still covers the whole month.
-- [ ] Given `limit=0`, then `422 INVALID_PAGINATION`.
-- [ ] Given `GET /api/reports/monthly?year=2026&month=3`, then `days.length`
+- [ ] `[api]` Given `limit=0`, then `422 INVALID_PAGINATION`.
+- [ ] `[api]` Given `GET /api/reports/monthly?year=2026&month=3`, then `days.length`
       equals the number of days in March 2026 and `byTag` + `untagged` are
       present.
-- [ ] Given no transactions at all, when `GET /api/reports/years`, then `years`
+- [ ] `[api]` Given no transactions at all, when `GET /api/reports/years`, then `years`
       is `[]` and `default` is the current year.
-- [ ] Given transactions in 2024 and 2026, when `GET /api/reports/years`, then
+- [ ] `[api]` Given transactions in 2024 and 2026, when `GET /api/reports/years`, then
       `years === [2026, 2024]`.
-- [ ] Given a tag filter, then `totals.transactionCount` equals the number of
+- [ ] `[api]` Given a tag filter, then `totals.transactionCount` equals the number of
       distinct matching transactions.
 
 ### UI ([browser] — automated in `tests/browser/reports.ui.test.js`)
 
-- [ ] Given I open `#/`, then I am redirected to `#/reports/<year>` and see the
+- [ ] `[browser]` Given I open `#/`, then I am redirected to `#/reports/<year>` and see the
       totals cards, a 12-bar chart, a 12-row month table, and a tag breakdown.
-- [ ] Given I click a month row, then I navigate to `#/reports/2026/03` and the
+- [ ] `[browser]` Given I click a month row, then I navigate to `#/reports/2026/03` and the
       filter I had selected is preserved.
-- [ ] Given I select two tags in the filter, then the URL becomes
+- [ ] `[browser]` Given I select two tags in the filter, then the URL becomes
       `#/reports/2026?tags=3,5`, and reloading the page restores the same view.
-- [ ] Given I toggle the bar chart to income, then the chart re-renders without
+- [ ] `[browser]` Given I toggle the bar chart to income, then the chart re-renders without
       a network request.
-- [ ] Given I switch from 2026 to 2025, then the previous charts are destroyed
+- [ ] `[browser]` Given I switch from 2026 to 2025, then the previous charts are destroyed
       and no console error about canvas reuse appears.
-- [ ] Given a year with no transactions, then I see the empty state and the
+- [ ] `[browser]` Given a year with no transactions, then I see the empty state and the
       charts do not throw.
-- [ ] Given a month with 60 transactions, then the list paginates and the totals
+- [ ] `[browser]` Given a month with 60 transactions, then the list paginates and the totals
       card still reflects all 60.
-- [ ] Given any chart, then an equivalent table with the same figures is present
+- [ ] `[browser]` Given any chart, then an equivalent table with the same figures is present
       on the page.
-- [ ] Given any report action, when I watch the network tab, then every API
+- [ ] `[browser]` Given any report action, when I watch the network tab, then every API
       request goes to `/api/...` and originates from the `api` module.
 
 ## Task breakdown

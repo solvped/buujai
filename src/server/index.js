@@ -16,6 +16,7 @@ const ROUTES = [
   { method: 'GET', path: '/api/imports', handler: imports.list },
   { method: 'POST', path: '/api/imports/:id/preview', handler: imports.preview },
   { method: 'POST', path: '/api/imports/:id/commit', handler: imports.commit },
+  { method: 'GET', path: '/api/imports/:id/records/:record', handler: imports.record },
   { method: 'GET', path: '/api/imports/:id', handler: imports.get },
   { method: 'DELETE', path: '/api/imports/:id', handler: imports.discard },
 

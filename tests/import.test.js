@@ -7,6 +7,7 @@ import {
   toMinorUnits,
   detectStructure,
   buildRows,
+  resolveColumnCount,
   fingerprint,
   normalizeTitle,
   applyRules,
@@ -249,6 +250,61 @@ describe('structure detection', () => {
     const structure = detectStructure(rows.join('\n'));
     expect(structure.headerCandidates).toHaveLength(10);
     expect(structure.headerCandidates[0].cells).toHaveLength(12);
+  });
+
+  test('columnCount is the max width even when record 1 has 1 cell and record 3 has 6', () => {
+    const text = [
+      'onlyone',
+      'x',
+      'K1;K2;K3;K4;K5;K6',
+      '2026-03-01;REWE;Einkauf;-42,10;100;EUR',
+      '2026-03-02;Cafe;Kaffee;-3,50;96;EUR',
+      '2026-03-03;Bus;Ticket;-2,50;93;EUR',
+      '2026-03-04;Shop;Kleidung;-20,00;73;EUR',
+    ].join('\n');
+    const structure = detectStructure(text);
+    expect(structure.columnCount).toBe(6);
+    expect(structure.modalColumnCount).toBe(6);
+    expect(structure.recordTotal).toBe(7);
+    expect(structure.suggestedHeaderRow).toBe(3);
+  });
+
+  test('columnCount is the maximum width while modalColumnCount is the most frequent', () => {
+    const text = ['a', 'b;c;d', 'e;f;g', '1;2;3;4;5;6'].join('\n');
+    const structure = detectStructure(text);
+    expect(structure.columnCount).toBe(6);
+    expect(structure.modalColumnCount).toBe(3);
+  });
+
+  test('fallback header selection picks a text-like record with width >= modalColumnCount', () => {
+    const text = ['1;2;3', '2026-03-01;10;20', 'Alpha;Beta;Gamma'].join('\n');
+    const structure = detectStructure(text);
+    expect(structure.suggestedHeaderRow).toBe(3);
+  });
+
+  test('suggested mapping falls back to content-type inference when labels match no synonym', () => {
+    const text = ['H1;H2;H3;H4', '01.03.2026;REWE;-42,10;EUR', '02.03.2026;Cafe;-3,50;EUR'].join('\n');
+    const structure = detectStructure(text);
+    expect(structure.suggestedHeaderRow).toBe(1);
+    expect(structure.suggestedMapping).toEqual({ date: 0, title: 1, amount: 2, sign: null });
+  });
+
+  test('mapping index 5 is valid for a 6-wide file even when the suggested header row is shorter', () => {
+    const text = ['date;title', '2026-03-01;REWE;-1.00;0;0;EUR', '2026-03-02;Cafe;-2.00;0;0;EUR'].join('\n');
+    const structure = detectStructure(text);
+    expect(structure.suggestedHeaderRow).toBe(1);
+    expect(structure.columnCount).toBe(6);
+    expect(resolveColumnCount(text, { headerRow: 1 })).toBe(6);
+  });
+
+  test('recordCount is recordTotal minus the suggested header row', () => {
+    const text = ['a;b;c;d;e;f', '2026-03-01;REWE;x;-1,00;0;EUR', '2026-03-02;Cafe;y;-2,00;0;EUR'].join('\n');
+    const structure = detectStructure(text);
+    expect(structure.suggestedHeaderRow).toBe(1);
+    expect(structure.columnCount).toBe(6);
+    expect(structure.recordTotal).toBe(3);
+    expect(structure.recordCount).toBe(2);
+    expect(structure.recordCount).toBe(structure.recordTotal - 1);
   });
 });
 

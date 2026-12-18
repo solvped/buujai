@@ -330,6 +330,8 @@ describe('batch lifecycle', () => {
     expect(data.detectedDateFormat).toBeNull();
     expect(data.detectedDecimalFormat).toBeNull();
     expect(data.columnCount).toBeNull();
+    expect(data.modalColumnCount).toBeNull();
+    expect(data.recordTotal).toBeNull();
     expect(data.delimiterConfidence).toBeNull();
   });
 
@@ -366,5 +368,147 @@ describe('GET /api/imports', () => {
     expect(data.total).toBe(2);
     expect(data.items).toHaveLength(2);
     expect(data.items[0].filename).toBe('second.csv');
+  });
+});
+
+describe('Revision 001.1 — header-row selection & mapping domain', () => {
+  const SIX_COL_CSV = [
+    'onlyone',
+    'x',
+    'K1;K2;K3;K4;K5;K6',
+    '2026-03-01;REWE;Einkauf;-42,10;100;EUR',
+    '2026-03-02;Cafe;Kaffee;-3,50;96;EUR',
+  ].join('\n');
+
+  test('POST reports max width, modal width, recordTotal and fallback header row', async () => {
+    const { req } = setup();
+    const res = await req('POST', '/api/imports', { filename: 'six.csv', content: SIX_COL_CSV });
+    expect(res.status).toBe(201);
+    const { data } = await body(res);
+    expect(data.columnCount).toBe(6);
+    expect(data.modalColumnCount).toBe(6);
+    expect(data.recordTotal).toBe(5);
+    expect(data.suggestedHeaderRow).toBe(3);
+    expect(data.recordCount).toBe(data.recordTotal - 1);
+  });
+
+  test('previewing with headerRow: 3 parses rows from record 3 six columns', async () => {
+    const { req } = setup();
+    const csv = [
+      'date;title;amount;a;b;c',
+      '2026-01-01;OldRow;1.00;x;x;x',
+      'c0;c1;c2;c3;c4;c5',
+      '2026-03-01;REWE;-42.10;x;x;x',
+    ].join('\n');
+    const id = await createImport(req, csv);
+    const created = await body(await req('GET', `/api/imports/${id}`));
+    expect(created.data.suggestedHeaderRow).toBe(1);
+
+    const res = await req('POST', `/api/imports/${id}/preview`, {
+      options: {
+        headerRow: 3,
+        mapping: { date: 0, title: 1, amount: 2, sign: null },
+        dateFormat: 'YYYY-MM-DD',
+        decimalFormat: 'dot',
+      },
+    });
+    expect(res.status).toBe(200);
+    const { data } = await body(res);
+    const rewe = data.rows.find((r) => r.record === 4);
+    expect(rewe.title).toBe('REWE');
+    expect(rewe.occurredOn).toBe('2026-03-01');
+    expect(rewe.amountMinor).toBe(-4210);
+    expect(rewe.status).toBe('ok');
+    expect(data.rows.some((r) => r.record === 3)).toBe(false);
+  });
+
+  test('rejects headerRow 0 or recordTotal + 1 with INVALID_HEADER_ROW', async () => {
+    const { req } = setup();
+    const id = await createImport(req, SIX_COL_CSV);
+    const mapping = { date: 0, title: 1, amount: 2, sign: null };
+
+    for (const headerRow of [0, 6]) {
+      const preview = await req('POST', `/api/imports/${id}/preview`, {
+        options: { headerRow, mapping },
+      });
+      expect(preview.status).toBe(422);
+      expect((await body(preview)).error.code).toBe('INVALID_HEADER_ROW');
+
+      const commit = await req('POST', `/api/imports/${id}/commit`, {
+        options: { headerRow, mapping },
+      });
+      expect(commit.status).toBe(422);
+      expect((await body(commit)).error.code).toBe('INVALID_HEADER_ROW');
+    }
+  });
+
+  test('mapping index bounds use columnCount, not the header row length', async () => {
+    const { req } = setup();
+    const csv = [
+      'Short',
+      '2026-03-01;REWE;-1.00;0;0;EUR',
+      '2026-03-02;Cafe;-2.00;0;0;EUR',
+    ].join('\n');
+    const id = await createImport(req, csv);
+
+    const inRange = await req('POST', `/api/imports/${id}/preview`, {
+      options: {
+        headerRow: 1,
+        mapping: { date: 0, title: 1, amount: 2, sign: 5 },
+        dateFormat: 'YYYY-MM-DD',
+        decimalFormat: 'dot',
+      },
+    });
+    expect(inRange.status).toBe(200);
+
+    const outOfRange = await req('POST', `/api/imports/${id}/preview`, {
+      options: {
+        headerRow: 1,
+        mapping: { date: 0, title: 1, amount: 6, sign: null },
+      },
+    });
+    expect(outOfRange.status).toBe(422);
+    expect((await body(outOfRange)).error.code).toBe('INVALID_OPTION');
+  });
+
+  test('GET /records/:record returns trimmed, truncated cells', async () => {
+    const { req } = setup();
+    const longCell = 'A'.repeat(250);
+    const csv = ['r1c1;r1c2', 'r2c1;r2c2', `${longCell};  padded  `].join('\n');
+    const id = await createImport(req, csv);
+
+    const res = await req('GET', `/api/imports/${id}/records/3`);
+    expect(res.status).toBe(200);
+    const { data } = await body(res);
+    expect(data.record).toBe(3);
+    expect(data.cells).toHaveLength(2);
+    expect(data.cells[0]).toHaveLength(200);
+    expect(data.cells[1]).toBe('padded');
+  });
+
+  test('GET /records rejects an out-of-range record', async () => {
+    const { req } = setup();
+    const id = await createImport(req, SIMPLE_CSV);
+    for (const rec of ['0', '999', 'abc']) {
+      const res = await req('GET', `/api/imports/${id}/records/${rec}`);
+      expect(res.status).toBe(422);
+      expect((await body(res)).error.code).toBe('INVALID_RECORD');
+    }
+  });
+
+  test('GET /records on a discarded batch is 409 IMPORT_DISCARDED', async () => {
+    const { req } = setup();
+    const id = await createImport(req, SIMPLE_CSV);
+    await req('DELETE', `/api/imports/${id}`);
+    const res = await req('GET', `/api/imports/${id}/records/1`);
+    expect(res.status).toBe(409);
+    expect((await body(res)).error.code).toBe('IMPORT_DISCARDED');
+  });
+
+  test('GET /records on a nonexistent batch is 404 IMPORT_NOT_FOUND', async () => {
+    const { req } = setup();
+    const res = await req('GET', '/api/imports/999/records/1');
+    expect(res.status).toBe(404);
+    expect((await body(res)).error.code).toBe('IMPORT_NOT_FOUND');
   });
 });

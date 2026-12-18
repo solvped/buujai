@@ -40,7 +40,14 @@
 
     <hr />
 
-    <h6 class="mb-3">Header row</h6>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+      <h6 class="mb-0">Header row</h6>
+      <div class="input-group input-group-sm" style="max-width: 16rem">
+        <label class="input-group-text" for="opt-header-row">Row number</label>
+        <input type="number" class="form-control" id="opt-header-row" min="1" max="{{recordTotal}}" value="{{headerRowValue}}" />
+      </div>
+      <span class="text-muted small">of {{recordTotal}}</span>
+    </div>
     <div class="table-responsive">
       <table class="table table-sm table-hover align-middle mb-0">
         <tbody>

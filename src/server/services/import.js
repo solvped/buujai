@@ -466,16 +466,39 @@ function countSynonymMatches(cells) {
 }
 
 /**
+ * A "text-like" cell: non-empty and parses as neither a date nor an amount.
+ * @param {string} cell
+ * @returns {boolean}
+ */
+function isTextLike(cell) {
+  const value = String(cell ?? '').trim();
+  if (value === '') return false;
+  if (!parseDate(value, 'auto').error) return false;
+  if (!parseAmount(value, 'auto').error) return false;
+  return true;
+}
+
+/**
  * Find the 1-based record number of the most likely header row.
+ * 1. the first record where >= 2 cells match a known field synonym;
+ * 2. otherwise the first record whose width is >= `modalColumnCount` and which
+ *    has at least one text-like cell;
+ * 3. otherwise `null` (caller falls back to `1`).
  * @param {string[][]} records
+ * @param {number} modalColumnCount
  * @returns {number|null}
  */
-function findHeaderRow(records) {
+function findHeaderRow(records, modalColumnCount) {
   for (let i = 0; i < records.length; i++) {
     const cells = records[i];
     if (cells.length === 0) continue;
     if (cells.every((c) => c === '')) continue;
     if (countSynonymMatches(cells) >= 2) return i + 1;
+  }
+  for (let i = 0; i < records.length; i++) {
+    const cells = records[i];
+    if (cells.length < modalColumnCount) continue;
+    if (cells.some(isTextLike)) return i + 1;
   }
   return null;
 }
@@ -494,25 +517,19 @@ function findColumn(headerCells, synonyms) {
 }
 
 /**
- * Suggest a column mapping for the required fields.
+ * Infer date/title/amount columns by content type from up to the first 10 data
+ * records. Columns that cannot be inferred are left `null`.
  * @param {string[][]} records
  * @param {number|null} headerRow
  * @param {number} columnCount
- * @returns {{ date: number|null, title: number|null, amount: number|null, sign: number|null }}
+ * @returns {{ date: number|null, amount: number|null, title: number|null }}
  */
-function suggestMapping(records, headerRow, columnCount) {
-  if (headerRow) {
-    const header = records[headerRow - 1] || [];
-    return {
-      date: findColumn(header, FIELD_SYNONYMS.date),
-      title: findColumn(header, FIELD_SYNONYMS.title),
-      amount: findColumn(header, FIELD_SYNONYMS.amount),
-      sign: findColumn(header, FIELD_SYNONYMS.sign),
-    };
+function inferColumns(records, headerRow, columnCount) {
+  const data = [];
+  for (let i = 0; i < records.length && data.length < 10; i++) {
+    if (headerRow && i + 1 === headerRow) continue;
+    data.push(records[i]);
   }
-
-  // no header: infer from the first few data records by content type
-  const data = records.slice(0, 10);
   let date = null;
   let amount = null;
   let title = null;
@@ -525,10 +542,38 @@ function suggestMapping(records, headerRow, columnCount) {
     else if (amount === null && allNumeric) amount = col;
     else if (title === null) title = col;
   }
+  return { date, amount, title };
+}
+
+/**
+ * Suggest a column mapping for the required fields.
+ * @param {string[][]} records
+ * @param {number|null} headerRow
+ * @param {number} columnCount
+ * @returns {{ date: number|null, title: number|null, amount: number|null, sign: number|null }}
+ */
+function suggestMapping(records, headerRow, columnCount) {
+  if (headerRow) {
+    const header = records[headerRow - 1] || [];
+    let date = findColumn(header, FIELD_SYNONYMS.date);
+    let title = findColumn(header, FIELD_SYNONYMS.title);
+    let amount = findColumn(header, FIELD_SYNONYMS.amount);
+    const sign = findColumn(header, FIELD_SYNONYMS.sign);
+    if (date === null || title === null || amount === null) {
+      const inferred = inferColumns(records, headerRow, columnCount);
+      if (date === null && inferred.date !== null) date = inferred.date;
+      if (title === null && inferred.title !== null) title = inferred.title;
+      if (amount === null && inferred.amount !== null) amount = inferred.amount;
+    }
+    return { date, title, amount, sign };
+  }
+
+  // no header: infer from the first few data records by content type
+  const inferred = inferColumns(records, null, columnCount);
   return {
-    date: date ?? 0,
-    title: title ?? 1,
-    amount: amount ?? 2,
+    date: inferred.date ?? 0,
+    title: inferred.title ?? 1,
+    amount: inferred.amount ?? 2,
     sign: null,
   };
 }
@@ -557,9 +602,10 @@ export function detectStructure(text) {
     throw new ApiError('EMPTY_FILE', 'No records found in file', 422);
   }
 
-  const modalLength = modalValue(records.map((r) => r.length));
-  const suggestedHeaderRow = findHeaderRow(records) ?? 1;
-  const columnCount = (records[suggestedHeaderRow - 1] || []).length || modalLength;
+  const modalColumnCount = modalValue(records.map((r) => r.length));
+  const columnCount = computeColumnCount(records);
+  const recordTotal = records.length;
+  const suggestedHeaderRow = findHeaderRow(records, modalColumnCount) ?? 1;
 
   const dataRecords = records.filter((_, i) => i + 1 !== suggestedHeaderRow);
   if (dataRecords.length > MAX_RECORDS) {
@@ -578,7 +624,7 @@ export function detectStructure(text) {
   }));
 
   const warnings = [...parseWarnings];
-  const raggedCount = records.filter((r) => r.length !== columnCount).length;
+  const raggedCount = records.filter((r) => r.length !== modalColumnCount).length;
   if (raggedCount > 0) {
     warnings.push({
       code: 'RAGGED_ROWS',
@@ -591,6 +637,8 @@ export function detectStructure(text) {
     delimiter: detection.delimiter,
     delimiterConfidence: detection.confidence,
     columnCount,
+    modalColumnCount,
+    recordTotal,
     recordCount: dataRecords.length,
     headerCandidates,
     suggestedHeaderRow,
@@ -711,23 +759,31 @@ function normalizeSignValues(value) {
   };
 }
 
-/** @param {number} columnCount @param {string[][]} records @param {number|null} headerRow @returns {number} */
-function computeColumnCount(records, headerRow) {
-  if (headerRow && records[headerRow - 1]) return records[headerRow - 1].length;
-  return modalValue(records.map((r) => r.length));
+/**
+ * The mapping domain: the maximum record width across the whole file (never the
+ * header row's own length).
+ * @param {string[][]} records
+ * @returns {number}
+ */
+function computeColumnCount(records) {
+  let max = 0;
+  for (const record of records) {
+    if (record.length > max) max = record.length;
+  }
+  return max;
 }
 
 /**
- * Compute the effective column count for a file given the chosen delimiter and
- * header row (used to validate `mapping` indices before row building).
+ * Compute the effective column count for a file given the chosen delimiter.
+ * Always the maximum record width, independent of the header row.
  * @param {string} text
- * @param {{delimiter?: string, headerRow?: number|null}} options
+ * @param {{delimiter?: string}} [options]
  * @returns {number}
  */
 export function resolveColumnCount(text, options = {}) {
   const delimiter = options.delimiter || detectDelimiter(text).delimiter;
   const { records } = parse(text, { delimiter });
-  return computeColumnCount(records, options.headerRow ?? null);
+  return computeColumnCount(records);
 }
 
 /**
@@ -744,7 +800,8 @@ export function buildRows(text, options, context = {}) {
   const { records, warnings: parseWarnings } = parse(text, { delimiter });
 
   const headerRow = options.headerRow ?? null;
-  const columnCount = computeColumnCount(records, headerRow);
+  const columnCount = computeColumnCount(records);
+  const modalColumnCount = modalValue(records.map((r) => r.length));
   const mapping = options.mapping || {};
   const dateFormatOpt = options.dateFormat || 'auto';
   const decimalFormat = options.decimalFormat || 'auto';
@@ -782,7 +839,8 @@ export function buildRows(text, options, context = {}) {
   const rows = [];
 
   for (const { record, cells: sourceCells } of dataRecords) {
-    const { cells, ragged } = padRecord(sourceCells, columnCount);
+    const { cells } = padRecord(sourceCells, columnCount);
+    const ragged = sourceCells.length !== modalColumnCount;
     if (ragged) raggedCount++;
 
     /** @type {Array<{field: string, code: string, message: string}>} */
@@ -792,7 +850,7 @@ export function buildRows(text, options, context = {}) {
     if (ragged) {
       rowWarnings.push({
         code: 'RAGGED_ROW',
-        message: `record has ${sourceCells.length} cells, expected ${columnCount}`,
+        message: `record has ${sourceCells.length} cells, expected ${modalColumnCount}`,
       });
     }
 
