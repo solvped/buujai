@@ -1,0 +1,193 @@
+# Buujai style guide
+
+> Owner: javascript-architect
+> Status: living document — update it in the same change as any visual decision
+> Canonical implementation: `docs/requirements/006-ui-refresh.md` and
+> `src/client/css/app.css`. This guide is the quick, opinionated reference for
+> writing new specs and views so they stay consistent with what already exists.
+
+## 1. Principles
+
+- **Calm finance workspace.** Light neutral canvas, white floating cards,
+  generous spacing, one orange accent. No gradients or decoration except the
+  auth hero.
+- **Consistency beats novelty.** Reuse an existing pattern before inventing a
+  new one. If a view needs a new pattern, define it here and in the spec first.
+- **No fake data or dead controls.** Do not add widgets with no backing data
+  (search, notifications, trend deltas, statuses, accounts) unless Buujai has
+  the data and behaviour behind them.
+- **DOM hooks are a contract.** Existing ids (`#report-year`, `#bulk-delete-button`,
+  …) and `data-*` attributes are used by browser tests. Restyling must preserve
+  them; specs must name new ones explicitly.
+- **Offline, zero-build.** Pure JS (AMD + Handlebars + Bootstrap 5), CSS tokens,
+  inline SVG icons. No framework, bundler, CDN, icon font, or external font.
+
+## 2. Design tokens
+
+Defined on `:root` in `src/client/css/app.css`. Never hardcode hex values in
+templates; use tokens in CSS or `chart.PALETTE` in JS (canvas cannot read CSS
+variables reliably).
+
+| Purpose | Token | Value |
+| ------- | ----- | ----- |
+| Canvas background | `--buu-bg` | `#f4f5f7` |
+| Card / surface | `--buu-surface` | `#ffffff` |
+| Subtle surface (inputs, table headers, pills) | `--buu-surface-subtle` | `#f8f9fb` |
+| Hover / soft accent surface | `--buu-surface-hover` | `#fff7f2` |
+| Borders | `--buu-border` / `--buu-border-strong` | `#eceef2` / `#dfe3e8` |
+| Ink text | `--buu-ink` | `#16181d` |
+| Secondary text | `--buu-ink-soft` | `#4b5260` |
+| Muted text | `--buu-muted` | `#7c8492` |
+| Brand / chart accent | `--buu-accent` | `#f26422` |
+| Interactive accent (white text AA) | `--buu-accent-strong` | `#c94812` |
+| Accent hover | `--buu-accent-hover` | `#b03c0c` |
+| Accent tints | `--buu-accent-soft` / `--buu-accent-soft-2` | `#fff1e8` / `#ffe0cf` |
+| Success / income | `--buu-success` / `--buu-success-soft` | `#1f9d7a` / `#e8f7f2` |
+| Danger | `--buu-danger` / `--buu-danger-soft` | `#d93b41` / `#fdecec` |
+| Warning | `--buu-warning` / `--buu-warning-soft` | `#d9830b` / `#fff5e0` |
+| Info | `--buu-info` | `#2b7fff` |
+| Card radius | `--buu-radius-card` | `20px` |
+| Pill/control radius | `--buu-radius-control` | `999px` |
+| Input radius | `--buu-radius-field` | `12px` |
+| Sidebar / rail width | `--buu-sidebar-width` / `--buu-rail-width` | `248px` / `64px` |
+| Card / popover shadow | `--buu-shadow-card` / `--buu-shadow-pop` | see `app.css` |
+| Font stack | `--buu-font-sans` | system UI stack |
+
+**Colour roles:** decorative/interactive orange uses `--buu-accent-strong` when
+white text sits on it; `--buu-accent` is for charts, dots, and non-text marks.
+Expenses use default ink (not red); income uses `text-success`; red is reserved
+for destructive actions and errors.
+
+## 3. App shell & page layout
+
+- **Authenticated views** render inside `#app-shell`:
+  left `#app-nav` sidebar (Overview, Transactions, Import, Tags, Rules) +
+  `#app-topbar` (single `<h1 id="app-topbar-title">` + account menu) + `#app`.
+- **Exactly one `<h1>` per page** — the topbar title on app routes, or the auth
+  card heading on auth routes. Card titles are `<h2 class="app-card-title">`.
+- **Pages are a vertical stack of cards** in `.app-content` (gap `1.25rem`).
+  Every top-level page view fills the full content width — never wrap a whole
+  page in `col-xl-10` or a narrower centered column (see Import).
+- **List-page actions** belong in the table card's `.app-card-head` on the
+  right (title left, actions right), never in an orphan toolbar above the card.
+- **Filters** get their own compact card `.app-card.app-filter-card` above the
+  content they filter (e.g. report filters), with the controls inside
+  `.app-toolbar`.
+- **Cards:** `.app-card` (padding `1.25rem 1.5rem`) or Bootstrap `.card` +
+  `.card-body`. Card header: `.app-card-head` with `.app-card-title` left and
+  optional `.app-toolbar` right.
+- **Mobile:** widths `< 768px` collapse the sidebar to a 64px icon rail (labels
+  hidden, `aria-label` retained), `.app-user-email` hidden, content single
+  column, tables scroll inside `.table-responsive`, no page-level horizontal
+  scroll.
+
+## 4. Components
+
+### Buttons
+
+- Pill radius (`--buu-radius-control`), weight 600.
+- **Primary action:** `.btn btn-primary` (one per area — e.g. "New rule").
+- **Secondary / neutral:** `.btn btn-outline-secondary` or `.btn-secondary`.
+- **Destructive:** `.btn btn-outline-danger` for buttons in lists/cards;
+  `.btn btn-danger` only for final confirmation inside a destructive modal.
+- **Sizes:** card-header actions and row actions use `btn-sm`. A page's primary
+  CTA uses normal size only when it is the main standalone action.
+- **Grouped actions:** `.btn-group.btn-group-sm`, `gap: .35rem`, each button
+  fully rounded. Never mix sizes/styles inside one group.
+- **Disabled:** native `disabled`; show `spinner-border spinner-border-sm`
+  inside the button while busy.
+
+### Tables
+
+- Wrap in `.app-card` + `.table-responsive`; table classes
+  `table table-sm table-hover align-middle` (or `table table-hover align-middle`).
+- Header via Bootstrap `thead`, styled globally as muted uppercase labels on
+  `--buu-surface-subtle`, rounded ends.
+- **Row actions live in one Actions cell**, in a single
+  `.btn-group.btn-group-sm`; non-destructive actions
+  `btn btn-sm btn-outline-secondary`, destructive
+  `btn btn-sm btn-outline-danger` last. Never split related actions across
+  columns (e.g. Edit tags belongs with Edit/Delete, not in the Tags cell).
+- Empty state text is an in-table row or `.app-empty-state` card, with a clear
+  next action (e.g. link to Import).
+
+### Forms & filters
+
+- `.form-label`, `.form-control` / `.form-select` (soft filled, 12px radius,
+  accent focus ring). Keep inputs inside `.mb-3` spacing.
+- Filters sit in `.app-filter-card > .app-toolbar`; pill controls
+  (`.app-pill`, `.app-filter-select`), result count in `.app-count-pill` pushed
+  right with `ms-auto`.
+- Validation errors appear next to the form/field; never use browser alerts.
+
+### Modals, dropdowns, toasts, alerts
+
+- All modals use `.modal-dialog.modal-dialog-centered`; global modal styling
+  supplies radius/shadow, no divider lines.
+- Account menu and filter menus use Bootstrap dropdowns with `data-bs-toggle="dropdown"`.
+- Success feedback uses `util/toast.js` (`.toast-body`); errors use
+  `.alert.alert-danger` in the nearest `#*-alert` region; warnings use
+  `.alert-warning`. Never mix toast and alert for the same failure.
+
+### Tag chips
+
+- Always render through `partials/tag-chip.hbs` (or `tag-chips.js#chipHtml`):
+  `.badge.rounded-pill.app-tag` containing an `.app-tag-dot` with the tag's
+  colour and the tag name in neutral ink. Never put arbitrary colour behind the
+  label text.
+
+### Empty, loading, error states
+
+- Loading: centered `.spinner-border` (accent colour); inside a button use
+  `spinner-border-sm` inheriting button text colour.
+- Empty: `.app-empty-state` (white card, centered, icon optional) with a
+  concrete action link.
+- Error: `.alert.alert-danger` + a Retry button (`#*-retry`).
+
+## 5. Charts
+
+- Only `js/components/chart.js` imports Chart.js. Views pass data through it and
+  use `chart.PALETTE`: expense `#f26422`, income `#1f9d7a`, net `#16181d`,
+  untagged `#9aa1ac`, other `#d1d5db`, grid `#eceef2`, tick `#7c8492`.
+- Every chart sits in an `.app-card` with a title and the equivalent table on
+  the page; the canvas wrapper has `role="img"` and an `aria-label`.
+- Destroy the previous chart before creating a new one; `maintainAspectRatio:
+  false` inside a fixed-height wrapper.
+
+## 6. Auth screens
+
+- Full-screen `.auth-layout`: orange hero + white `.auth-panel` / `.auth-card`
+  on desktop only.
+- **At `≤ 991.98px` the hero is hidden entirely**; the form panel fills the
+  viewport. No compact banner.
+- Form ids/behaviour follow `004-auth.md`; keep `#auth-error` / `#auth-notice`
+  inside the card.
+
+## 7. Responsive & accessibility
+
+- Breakpoints: `≤ 991.98px` auth stacks/hides hero; `≤ 767.98px` sidebar rail
+  and compact topbar.
+- Active nav uses both `.active` and `aria-current="page"`; decorative icons
+  are `aria-hidden="true" focusable="false"`; interactive icons need an
+  accessible name.
+- Visible `:focus-visible` ring (`2px solid var(--buu-accent)`); never remove
+  outlines.
+- Do not rely on colour alone (chips have text + dot; status badges have text).
+- Respect `prefers-reduced-motion: reduce` for transitions.
+
+## 8. Writing a UI spec (checklist)
+
+Every new/changed UI spec in `docs/requirements/` should state:
+
+1. Which existing layout pattern it uses (shell + cards, filter card, card-header
+   actions, auth layout) or why a new pattern is needed.
+2. The exact template(s) and partial(s) touched, and the DOM contract: new ids,
+   `data-*` hooks, classes tests will assert.
+3. The button hierarchy/sizes used (primary/secondary/destructive, `btn-sm`).
+4. Table/empty/loading/error behaviour if it adds a list or form.
+5. Responsive behaviour (desktop vs mobile) and accessibility notes.
+6. Acceptance criteria with tiers per `AGENTS.md` §Browser acceptance testing
+   (`[unit]` / `[api]` / `[browser]` / `[browser-manual]`), naming concrete
+   selectors/classes for `[browser]` items.
+7. Any new dependency (should be none unless justified) and confirmation that
+   all existing DOM hooks/routes/API calls are preserved.

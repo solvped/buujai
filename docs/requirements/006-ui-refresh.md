@@ -8,6 +8,8 @@
 > Supersedes: the **visual styling, shell layout, and chart colours** in the
 > §UI spec of `001`–`005`. Their routes, DOM ids, `data-*` hooks, copy where
 > explicitly asserted by tests, events, API calls, and behaviour are unchanged.
+> Related: `docs/style-guide.md` — living component/layout rules distilled from
+> this spec for future specs and views.
 
 ## Summary & motivation
 

@@ -135,15 +135,17 @@ Rules:
 - Prefer Bun built-ins and the standard library over dependencies.
 - Write tests with `bun test` for services (CSV parsing, tagging, report math),
   REST routes (`tests/*.route.test.js`), and UI behaviour (`tests/browser/`).
-- **UI design system (see `docs/requirements/006-ui-refresh.md`).** Visual
-  styling is centralised in `src/client/css/app.css` via the `--buu-*` design
-  tokens; templates combine Bootstrap 5 utility/component classes with
-  `.app-*` classes. No new CSS framework, build step, icon font, external font
-  or CDN. Inline SVG icons come from the sprite injected by
-  `js/util/icons.js`. Authenticated views render inside the app shell
-  (`#app-nav` sidebar, `#app-topbar`, `#app` content); auth views use the
-  split auth layout and hide the shell. Keep all existing DOM ids and `data-*`
-  hooks stable — they are the browser-test contract.
+- **UI design system (see `docs/style-guide.md` and
+  `docs/requirements/006-ui-refresh.md`).** Visual styling is centralised in
+  `src/client/css/app.css` via the `--buu-*` design tokens; templates combine
+  Bootstrap 5 utility/component classes with `.app-*` classes. No new CSS
+  framework, build step, icon font, external font or CDN. Inline SVG icons come
+  from the sprite injected by `js/util/icons.js`. Authenticated views render
+  inside the app shell (`#app-nav` sidebar, `#app-topbar`, `#app` content);
+  auth views use the split auth layout (hero hidden at compact widths) and hide
+  the shell. Keep all existing DOM ids and `data-*` hooks stable — they are the
+  browser-test contract. Follow `docs/style-guide.md` for cards, card-header
+  actions, table row actions, filters, buttons, and new-view checklists.
 
 ## Browser acceptance testing
 
