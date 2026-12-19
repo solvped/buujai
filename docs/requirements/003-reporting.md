@@ -4,7 +4,10 @@
 > Owner: javascript-architect
 > Depends on: `001-csv-import.md` (owns the `transactions` DDL),
 > `002-tagging-rules.md` (owns tag semantics)
-> Related: `004-auth.md` (written)
+> Related: `004-auth.md` (written);
+> `006-ui-refresh.md` — supersedes the visual styling, shell placement and
+> chart colours below (see its §006.4/§006.5); all APIs, data hooks and report
+> math stay
 
 ## Summary & motivation
 
@@ -399,12 +402,16 @@ Client state is local to `views/reports.js`:
   touch `Chart` directly.
 - **Bar chart** (yearly): 12 categories, expense by default. Y axis formatted
   with `formatMinor`. `maintainAspectRatio: false` inside a fixed-height
-  Bootstrap container.
+  Bootstrap container. Colours (updated by `006-ui-refresh.md` §006.5): the
+  expense series uses `#f26422`, income `#1f9d7a`, net `#16181d`, sourced from
+  `chart.PALETTE`. Bars are rounded (`borderRadius: 8`), with subtle grid/tick
+  colours from the palette.
 - **Doughnut** (yearly + monthly): `expenseMinor` by tag plus untagged. Tag
-  colours come from `tags.color`; the untagged slice uses Bootstrap secondary
-  (`#6c757d`). When more than 8 slices exist, the 8 largest are kept and the rest
-  aggregate into a single "Other" slice (colour `#adb5bd`); the accompanying
-  table still lists every tag.
+  colours come from `tags.color`; the untagged slice uses `#9aa1ac`. When more
+  than 8 slices exist, the 8 largest are kept and the rest aggregate into a
+  single "Other" slice (colour `#d1d5db`); the accompanying table still lists
+  every tag. `006-ui-refresh.md` §006.5 adds `cutout: '70%'`, white slice
+  borders, and a point-style bottom legend.
 - **Lifecycle:** every re-render calls `chart.destroy(canvas)` before creating a
   new chart, so switching year/month/filter does not leak canvas contexts.
 - **Accessibility:** each canvas is wrapped in a container with
@@ -415,13 +422,16 @@ Client state is local to `views/reports.js`:
 ### Bootstrap 5 components
 
 `card` + `card-body` for the totals cards (`display-6` figures, `text-success`
-for income, `text-danger` for expenses), `row row-cols-1 row-cols-md-3 g-3` for
-the card grid, `table table-sm table-hover align-middle` for all tables,
-`badge rounded-pill` tag chips, `dropdown` + `form-check` checkboxes for the tag
-filter, `btn-group` for the expense/income/net toggle, `breadcrumb` on the
-monthly view, `pagination` for the transaction list, `spinner-border` while
-loading, `alert alert-danger` for errors, `text-body-tertiary` for dimmed
-zero rows, `progress` for the top-of-page loading bar.
+for income; expenses use the default ink colour after `006`, not `text-danger`),
+`row row-cols-1 row-cols-md-3 g-3` for the card grid,
+`table table-sm table-hover align-middle` for all tables, `badge rounded-pill`
+tag chips, `dropdown` + `form-check` checkboxes for the tag filter, `btn-group`
+for the expense/income/net toggle, `breadcrumb` on the monthly view,
+`pagination` for the transaction list, `spinner-border` while loading,
+`alert alert-danger` for errors, `text-body-tertiary` for dimmed zero rows,
+`progress` for the top-of-page loading bar. `006-ui-refresh.md` §006.4 defines
+the modern shell, card/toolbar wrappers and visual treatments; markup hooks
+above stay.
 
 ### Events
 

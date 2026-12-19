@@ -1,15 +1,21 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f26422" />
     <title>Buujai</title>
     <link rel="stylesheet" href="/vendor/bootstrap.min.css" />
     <link rel="stylesheet" href="/css/app.css" />
   </head>
   <body>
-    <div id="app-nav"></div>
-    <main id="app" class="container py-4"></main>
+    <div id="app-shell" class="app-shell">
+      <div id="app-nav" class="app-sidebar-host"></div>
+      <div class="app-main">
+        <header id="app-topbar" class="app-topbar"></header>
+        <main id="app" class="app-content"></main>
+      </div>
+    </div>
 
     <script src="/vendor/require.js"></script>
     <script>

@@ -1,12 +1,15 @@
 /**
  * Auth views: `#/login` and `#/setup`.
  */
-define(['../api', '../util/session', 'hbs!templates/login', 'hbs!templates/setup'], function (
-  api,
-  session,
-  loginTpl,
-  setupTpl
-) {
+define(
+  [
+    '../api',
+    '../util/session',
+    'hbs!templates/partials/auth-hero',
+    'hbs!templates/login',
+    'hbs!templates/setup',
+  ],
+  function (api, session, authHeroTpl, loginTpl, setupTpl) {
   'use strict';
 
   /** @type {HTMLElement|null} */

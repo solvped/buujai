@@ -1,5 +1,6 @@
 /**
- * Hash router with the session guard. Mounts a view per route.
+ * Hash router with the session guard. Mounts a view per route and renders the
+ * authenticated app shell (sidebar + topbar) or the split auth layout.
  *
  * Boot waits for `GET /api/session` (via the session util) before rendering the
  * first view. Every route runs the guard: `#/setup` when no account exists,
@@ -17,6 +18,7 @@ define(
     './util/session',
     './api',
     'hbs!templates/partials/app-nav',
+    'hbs!templates/partials/app-topbar',
   ],
   function (
     importView,
@@ -27,11 +29,20 @@ define(
     authView,
     session,
     api,
-    appNavTpl
+    appNavTpl,
+    appTopbarTpl
   ) {
     'use strict';
 
     var IMPORT_HASH = '#/import';
+
+    var NAV_ITEMS = [
+      { key: 'overview', label: 'Overview', href: '#/reports', icon: 'overview' },
+      { key: 'transactions', label: 'Transactions', href: '#/transactions', icon: 'transactions' },
+      { key: 'import', label: 'Import', href: '#/import', icon: 'import' },
+      { key: 'tags', label: 'Tags', href: '#/tags', icon: 'tags' },
+      { key: 'rules', label: 'Rules', href: '#/rules', icon: 'rules' },
+    ];
 
     // Order matters: auth routes before `#/`; the catch-all `#/` must come last.
     var ROUTES = [
@@ -66,11 +77,48 @@ define(
       return hash.indexOf(IMPORT_HASH) === 0;
     }
 
+    function isAuthPath(hash) {
+      var path = pathOf(hash);
+      return path === '#/login' || path === '#/setup';
+    }
+
     function matchRoute(hash) {
       for (var i = 0; i < ROUTES.length; i++) {
-        if (hash.indexOf(ROUTES[i].hash) === 0) return ROUTES[i];
+        var route = ROUTES[i];
+        if (route.hash === '#/') {
+          if (hash === '#/' || hash.indexOf('#/?') === 0) return route;
+        } else if (hash.indexOf(route.hash) === 0) {
+          return route;
+        }
       }
       return null;
+    }
+
+    /**
+     * Derive the active nav key and topbar title from the hash path. Query
+     * strings are ignored; longest-specific prefix wins.
+     * @param {string} hash
+     * @returns {{key: string|null, title: string}}
+     */
+    function navMeta(hash) {
+      var path = pathOf(hash);
+      if (path === '' || path === '#' || path === '#/') return { key: 'overview', title: 'Overview' };
+      var candidates = [
+        { prefix: '#/transactions', key: 'transactions', title: 'Transactions' },
+        { prefix: '#/import', key: 'import', title: 'Import' },
+        { prefix: '#/tags', key: 'tags', title: 'Tags' },
+        { prefix: '#/rules', key: 'rules', title: 'Rules' },
+        { prefix: '#/reports', key: 'overview', title: 'Overview' },
+      ];
+      candidates.sort(function (a, b) {
+        return b.prefix.length - a.prefix.length;
+      });
+      for (var i = 0; i < candidates.length; i++) {
+        if (path.indexOf(candidates[i].prefix) === 0) {
+          return { key: candidates[i].key, title: candidates[i].title };
+        }
+      }
+      return { key: null, title: 'Buujai' };
     }
 
     /**
@@ -94,13 +142,49 @@ define(
       return null;
     }
 
-    function renderNav() {
+    function renderChrome(hash) {
+      var shell = document.getElementById('app-shell');
       var navEl = document.getElementById('app-nav');
-      if (!navEl) return;
+      var topbarEl = document.getElementById('app-topbar');
+      var authRoute = isAuthPath(hash);
+
+      if (shell) shell.classList.toggle('app-shell--auth', authRoute);
+
+      if (authRoute) {
+        if (navEl) navEl.innerHTML = '';
+        if (topbarEl) topbarEl.innerHTML = '';
+        return;
+      }
+
       var state = session.getState();
-      navEl.innerHTML = appNavTpl({ authenticated: state.authenticated, user: state.user });
-      var logout = navEl.querySelector('#logout-button');
-      if (logout) logout.addEventListener('click', handleLogout);
+      var meta = navMeta(hash);
+
+      if (navEl) {
+        navEl.innerHTML = appNavTpl({
+          items: NAV_ITEMS.map(function (item) {
+            return {
+              key: item.key,
+              label: item.label,
+              href: item.href,
+              icon: item.icon,
+              active: item.key === meta.key,
+            };
+          }),
+        });
+      }
+
+      if (topbarEl) {
+        var user = state.user || {};
+        var email = user.email ? String(user.email) : '';
+        topbarEl.innerHTML = appTopbarTpl({
+          title: meta.title,
+          authenticated: state.authenticated,
+          user: user,
+          avatarInitial: email ? email.charAt(0).toUpperCase() : 'B',
+        });
+        var logout = topbarEl.querySelector('#logout-button');
+        if (logout) logout.addEventListener('click', handleLogout);
+      }
     }
 
     function handleLogout() {
@@ -136,7 +220,7 @@ define(
       var route = matchRoute(hash);
       if (current && current.unmount) current.unmount();
       current = route ? route.view : null;
-      renderNav();
+      renderChrome(hash);
       if (current) {
         current.mount(mountEl);
         return;

@@ -1,58 +1,61 @@
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h1 class="h3 mb-0">Transactions</h1>
-  <button type="button" class="btn btn-danger" id="bulk-delete-button" disabled>Delete selected</button>
-</div>
-
 <div id="transactions-alert"></div>
 
-<div class="table-responsive">
-  <table class="table table-hover align-middle">
-    <thead>
-      <tr>
-        <th style="width: 2rem">
-          <input type="checkbox" class="form-check-input" id="select-all-transactions" aria-label="Select all" />
-        </th>
-        <th>Date</th>
-        <th>Title</th>
-        <th class="text-end">Amount</th>
-        <th>Tags</th>
-        <th class="text-end">Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {{#each transactions}}
-        <tr data-transaction-id="{{this.id}}">
-          <td>
-            <input
-              type="checkbox"
-              class="form-check-input"
-              data-action="select-transaction"
-              data-transaction-id="{{this.id}}"
-              aria-label="Select transaction {{this.id}}"
-            />
-          </td>
-          <td class="text-nowrap">{{this.occurredOn}}</td>
-          <td>{{this.title}}</td>
-          <td class="text-end text-nowrap">{{this.amountDisplay}}</td>
-          <td>
-            <span data-tags-for="{{this.id}}">
-              {{#each this.tags}}{{> tag-chip}}{{/each}}
-            </span>
-            <button type="button" class="btn btn-sm btn-outline-secondary" data-action="edit-tags" data-transaction-id="{{this.id}}">Edit tags</button>
-          </td>
-          <td class="text-end text-nowrap">
-            <div class="btn-group btn-group-sm">
-              <button type="button" class="btn btn-sm btn-outline-secondary" data-action="edit-transaction" data-transaction-id="{{this.id}}">Edit</button>
-              <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete-transaction" data-transaction-id="{{this.id}}">Delete</button>
-            </div>
-          </td>
+<div class="app-card">
+  <div class="app-card-head">
+    <h2 class="app-card-title">All transactions</h2>
+    <div class="app-toolbar">
+      <button type="button" class="btn btn-sm btn-outline-danger" id="bulk-delete-button" disabled>Delete selected</button>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead>
+        <tr>
+          <th style="width: 2rem">
+            <input type="checkbox" class="form-check-input" id="select-all-transactions" aria-label="Select all" />
+          </th>
+          <th>Date</th>
+          <th>Title</th>
+          <th class="text-end">Amount</th>
+          <th>Tags</th>
+          <th class="text-end">Actions</th>
         </tr>
-      {{/each}}
-      {{#unless transactions.length}}
-        <tr><td colspan="6" class="text-muted text-center py-4">No transactions yet. Import a CSV first.</td></tr>
-      {{/unless}}
-    </tbody>
-  </table>
+      </thead>
+      <tbody>
+        {{#each transactions}}
+          <tr data-transaction-id="{{this.id}}">
+            <td>
+              <input
+                type="checkbox"
+                class="form-check-input"
+                data-action="select-transaction"
+                data-transaction-id="{{this.id}}"
+                aria-label="Select transaction {{this.id}}"
+              />
+            </td>
+            <td class="text-nowrap">{{this.occurredOn}}</td>
+            <td>{{this.title}}</td>
+            <td class="text-end text-nowrap{{#if this.income}} text-success{{/if}}">{{this.amountDisplay}}</td>
+            <td>
+              <span data-tags-for="{{this.id}}">
+                {{#each this.tags}}{{> tag-chip}}{{/each}}
+              </span>
+            </td>
+            <td class="text-end text-nowrap">
+              <div class="btn-group btn-group-sm">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-action="edit-transaction" data-transaction-id="{{this.id}}">Edit</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-action="edit-tags" data-transaction-id="{{this.id}}">Edit tags</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete-transaction" data-transaction-id="{{this.id}}">Delete</button>
+              </div>
+            </td>
+          </tr>
+        {{/each}}
+        {{#unless transactions.length}}
+          <tr><td colspan="6" class="text-muted text-center py-4">No transactions yet. Import a CSV first.</td></tr>
+        {{/unless}}
+      </tbody>
+    </table>
+  </div>
 </div>
 
 <div id="transactions-modals"></div>

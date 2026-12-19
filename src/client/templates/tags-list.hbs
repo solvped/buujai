@@ -1,42 +1,45 @@
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h1 class="h3 mb-0">Tags</h1>
-  <button type="button" class="btn btn-primary" id="new-tag">New tag</button>
-</div>
-
 <div id="tags-alert"></div>
 
-<div class="table-responsive">
-  <table class="table table-hover align-middle">
-    <thead>
-      <tr>
-        <th style="width: 3rem"></th>
-        <th>Name</th>
-        <th class="text-end">Transactions</th>
-        <th class="text-end">Rules</th>
-        <th class="text-end">Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {{#each tags}}
-        <tr data-tag-id="{{this.id}}">
-          <td><span class="d-inline-block rounded-circle" style="width: 1rem; height: 1rem; background-color: {{this.color}}"></span></td>
-          <td>{{this.name}}</td>
-          <td class="text-end">{{this.transactionCount}}</td>
-          <td class="text-end">{{this.ruleCount}}</td>
-          <td class="text-end">
-            <div class="btn-group btn-group-sm">
-              <button type="button" class="btn btn-outline-secondary" data-action="edit">Edit</button>
-              <button type="button" class="btn btn-outline-secondary" data-action="merge">Merge into&hellip;</button>
-              <button type="button" class="btn btn-outline-danger" data-action="delete">Delete</button>
-            </div>
-          </td>
+<div class="app-card">
+  <div class="app-card-head">
+    <h2 class="app-card-title">All tags</h2>
+    <div class="app-toolbar">
+      <button type="button" class="btn btn-sm btn-primary" id="new-tag">New tag</button>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead>
+        <tr>
+          <th style="width: 3rem"></th>
+          <th>Name</th>
+          <th class="text-end">Transactions</th>
+          <th class="text-end">Rules</th>
+          <th class="text-end">Actions</th>
         </tr>
-      {{/each}}
-      {{#unless tags.length}}
-        <tr><td colspan="5" class="text-muted text-center py-4">No tags yet.</td></tr>
-      {{/unless}}
-    </tbody>
-  </table>
+      </thead>
+      <tbody>
+        {{#each tags}}
+          <tr data-tag-id="{{this.id}}">
+            <td><span class="d-inline-block rounded-circle" style="width: 1rem; height: 1rem; background-color: {{this.color}}"></span></td>
+            <td>{{this.name}}</td>
+            <td class="text-end">{{this.transactionCount}}</td>
+            <td class="text-end">{{this.ruleCount}}</td>
+            <td class="text-end">
+              <div class="btn-group btn-group-sm">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-action="edit">Edit</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-action="merge">Merge into&hellip;</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete">Delete</button>
+              </div>
+            </td>
+          </tr>
+        {{/each}}
+        {{#unless tags.length}}
+          <tr><td colspan="5" class="text-muted text-center py-4">No tags yet.</td></tr>
+        {{/unless}}
+      </tbody>
+    </table>
+  </div>
 </div>
 
 <div id="tags-modals"></div>

@@ -22,9 +22,10 @@ define([
    */
   function chipHtml(tag) {
     return (
-      '<span class="badge rounded-pill me-1" style="background-color: ' +
-      escapeHtml(tag.color || '#6c757d') +
-      '">' +
+      '<span class="badge rounded-pill app-tag">' +
+      '<span class="app-tag-dot" style="background-color: ' +
+      escapeHtml(tag.color || '#9aa1ac') +
+      '"></span>' +
       escapeHtml(tag.name) +
       '</span>'
     );

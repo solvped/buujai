@@ -5,6 +5,8 @@
 > Depends on: `001-csv-import.md` (transactions DDL, fingerprint rule),
 > `002-tagging-rules.md` (rule engine + manual tag semantics),
 > `004-auth.md` (all endpoints sit behind the session gate)
+> Related: `006-ui-refresh.md` — supersedes the visual styling in §UI spec;
+> all ids, `data-*` hooks and behaviours stay
 
 ## Summary & motivation
 

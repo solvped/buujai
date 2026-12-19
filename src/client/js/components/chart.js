@@ -9,8 +9,17 @@ define(['chart', '../util/money'], function (Chart, money) {
   'use strict';
 
   var MAX_SLICES = 8;
-  var OTHER_COLOR = '#adb5bd';
-  var UNTAGGED_COLOR = '#6c757d';
+
+  var PALETTE = {
+    expense: '#f26422',
+    income: '#1f9d7a',
+    net: '#16181d',
+    untagged: '#9aa1ac',
+    other: '#d1d5db',
+    grid: '#eceef2',
+    tick: '#7c8492',
+    surface: '#ffffff',
+  };
 
   /** @type {WeakMap<HTMLCanvasElement, object>} */
   var instances = new WeakMap();
@@ -42,8 +51,21 @@ define(['chart', '../util/money'], function (Chart, money) {
     var other = sorted.slice(limit).reduce(function (sum, item) {
       return sum + item.value;
     }, 0);
-    head.push({ label: 'Other', value: other, color: OTHER_COLOR });
+    head.push({ label: 'Other', value: other, color: PALETTE.other });
     return head;
+  }
+
+  /**
+   * @returns {object} shared dark tooltip styling
+   */
+  function tooltipStyle() {
+    return {
+      backgroundColor: PALETTE.net,
+      titleColor: PALETTE.surface,
+      bodyColor: PALETTE.surface,
+      cornerRadius: 10,
+      padding: 12,
+    };
   }
 
   /**
@@ -52,6 +74,12 @@ define(['chart', '../util/money'], function (Chart, money) {
    */
   function bar(canvas, opts) {
     destroy(canvas);
+    var tooltip = tooltipStyle();
+    tooltip.callbacks = {
+      label: function (context) {
+        return money.formatMinor(context.parsed.y, opts.currency);
+      },
+    };
     var instance = new Chart(canvas.getContext('2d'), {
       type: 'bar',
       data: {
@@ -60,7 +88,10 @@ define(['chart', '../util/money'], function (Chart, money) {
           {
             label: opts.label || '',
             data: opts.values,
-            backgroundColor: opts.color || '#0d6efd',
+            backgroundColor: opts.color || PALETTE.expense,
+            borderRadius: 8,
+            borderSkipped: false,
+            maxBarThickness: 28,
           },
         ],
       },
@@ -69,18 +100,20 @@ define(['chart', '../util/money'], function (Chart, money) {
         maintainAspectRatio: false,
         plugins: {
           legend: { display: false },
-          tooltip: {
-            callbacks: {
-              label: function (context) {
-                return money.formatMinor(context.parsed.y, opts.currency);
-              },
-            },
-          },
+          tooltip: tooltip,
         },
         scales: {
+          x: {
+            grid: { display: false },
+            border: { display: false },
+            ticks: { color: PALETTE.tick },
+          },
           y: {
             beginAtZero: opts.beginAtZero !== false,
+            grid: { color: PALETTE.grid },
+            border: { display: false },
             ticks: {
+              color: PALETTE.tick,
               callback: function (value) {
                 return money.formatMinor(value, opts.currency);
               },
@@ -100,9 +133,15 @@ define(['chart', '../util/money'], function (Chart, money) {
   function doughnut(canvas, opts) {
     destroy(canvas);
     var items = opts.labels.map(function (label, i) {
-      return { label: label, value: opts.values[i], color: opts.colors[i] || UNTAGGED_COLOR };
+      return { label: label, value: opts.values[i], color: opts.colors[i] || PALETTE.untagged };
     });
     var sliced = bucket(items);
+    var tooltip = tooltipStyle();
+    tooltip.callbacks = {
+      label: function (context) {
+        return context.label + ': ' + money.formatMinor(context.parsed, opts.currency);
+      },
+    };
     var instance = new Chart(canvas.getContext('2d'), {
       type: 'doughnut',
       data: {
@@ -117,22 +156,26 @@ define(['chart', '../util/money'], function (Chart, money) {
             backgroundColor: sliced.map(function (item) {
               return item.color;
             }),
-            borderWidth: 1,
+            borderColor: PALETTE.surface,
+            borderWidth: 2,
           },
         ],
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        cutout: '70%',
         plugins: {
-          legend: { position: 'bottom' },
-          tooltip: {
-            callbacks: {
-              label: function (context) {
-                return context.label + ': ' + money.formatMinor(context.parsed, opts.currency);
-              },
+          legend: {
+            position: 'bottom',
+            labels: {
+              usePointStyle: true,
+              boxWidth: 8,
+              color: '#4b5260',
+              padding: 16,
             },
           },
+          tooltip: tooltip,
         },
       },
     });
@@ -140,5 +183,12 @@ define(['chart', '../util/money'], function (Chart, money) {
     return instance;
   }
 
-  return { bar: bar, doughnut: doughnut, destroy: destroy, bucket: bucket, UNTAGGED_COLOR: UNTAGGED_COLOR };
+  return {
+    bar: bar,
+    doughnut: doughnut,
+    destroy: destroy,
+    bucket: bucket,
+    PALETTE: PALETTE,
+    UNTAGGED_COLOR: PALETTE.untagged,
+  };
 });

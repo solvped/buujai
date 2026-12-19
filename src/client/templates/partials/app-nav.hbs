@@ -1,22 +1,19 @@
-<nav class="navbar navbar-expand bg-dark navbar-dark">
-  <div class="container">
-    <a class="navbar-brand" href="#/import">Buujai</a>
-    <ul class="navbar-nav me-auto">
-      <li class="nav-item"><a class="nav-link" href="#/import">Import</a></li>
-      <li class="nav-item"><a class="nav-link" href="#/transactions">Transactions</a></li>
-      <li class="nav-item"><a class="nav-link" href="#/tags">Tags</a></li>
-      <li class="nav-item"><a class="nav-link" href="#/rules">Rules</a></li>
-      <li class="nav-item"><a class="nav-link" href="#/reports">Reports</a></li>
-    </ul>
-    {{#if authenticated}}
-      <div class="dropdown">
-        <button class="btn btn-outline-light btn-sm dropdown-toggle" type="button" id="nav-user-menu" data-bs-toggle="dropdown" aria-expanded="false">
-          <span id="nav-user-email">{{user.email}}</span>
-        </button>
-        <ul class="dropdown-menu dropdown-menu-end">
-          <li><button type="button" class="dropdown-item" id="logout-button">Log out</button></li>
-        </ul>
-      </div>
-    {{/if}}
-  </div>
+<a class="app-brand" href="#/reports" aria-label="Buujai overview">
+  <span class="app-brand-mark" aria-hidden="true">B</span>
+  <span class="app-brand-name">Buujai</span>
+</a>
+<nav aria-label="Primary" class="app-nav">
+  <ul class="app-nav-list">
+    {{#each items}}
+      <li>
+        <a class="app-nav-link{{#if active}} active{{/if}}" href="{{href}}"
+           data-nav="{{key}}" aria-label="{{label}}" title="{{label}}"{{#if active}} aria-current="page"{{/if}}>
+          <svg class="app-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <use href="#icon-{{icon}}"></use>
+          </svg>
+          <span class="app-nav-label">{{label}}</span>
+        </a>
+      </li>
+    {{/each}}
+  </ul>
 </nav>

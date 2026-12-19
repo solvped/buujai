@@ -609,7 +609,7 @@ define([
     var wrapper = document.createElement('div');
     wrapper.innerHTML =
       '<div class="modal fade" tabindex="-1">' +
-      '<div class="modal-dialog"><div class="modal-content">' +
+      '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
       '<div class="modal-header"><h5 class="modal-title">Discard this import?</h5></div>' +
       '<div class="modal-body"><p>The staged import has not been committed yet.</p></div>' +
       '<div class="modal-footer">' +

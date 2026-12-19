@@ -401,7 +401,7 @@ define([
       return series === 'expense' ? m.expenseMinor : series === 'income' ? m.incomeMinor : m.netMinor;
     });
     var label = series === 'expense' ? 'Expenses' : series === 'income' ? 'Income' : 'Net';
-    var color = series === 'expense' ? '#dc3545' : series === 'income' ? '#198754' : '#0d6efd';
+    var color = chart.PALETTE[series];
 
     chart.bar(canvas, {
       labels: data.months.map(function (m) {
@@ -429,12 +429,12 @@ define([
       return row.expenseMinor;
     });
     var colors = rows.map(function (row) {
-      return row.color || '#6c757d';
+      return row.color || chart.PALETTE.untagged;
     });
     if (untagged && untagged.expenseMinor > 0) {
       labels.push('Untagged');
       values.push(untagged.expenseMinor);
-      colors.push('#6c757d');
+      colors.push(chart.PALETTE.untagged);
     }
     var total = values.reduce(function (sum, value) {
       return sum + value;

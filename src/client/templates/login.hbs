@@ -1,7 +1,9 @@
-<div class="min-vh-100 d-flex align-items-center justify-content-center">
-  <div class="card" style="max-width: 24rem; width: 100%">
-    <div class="card-body p-4">
-      <h1 class="h4 mb-3 text-center">Sign in to Buujai</h1>
+<div class="auth-layout">
+  {{> auth-hero}}
+  <section class="auth-panel">
+    <div class="auth-card">
+      <h1 class="auth-title">Sign in to Buujai</h1>
+      <p class="auth-subtitle">Welcome back. Enter your details to continue.</p>
       {{#if notice}}
         <div id="auth-notice" class="alert alert-warning">{{notice}}</div>
       {{/if}}
@@ -22,5 +24,5 @@
         </button>
       </form>
     </div>
-  </div>
+  </section>
 </div>

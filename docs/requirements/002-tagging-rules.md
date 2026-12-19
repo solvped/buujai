@@ -5,7 +5,9 @@
 > Depends on: `001-csv-import.md` (owns the `tags`, `tag_rules`,
 > `transaction_tags` table definitions and import-time matching semantics)
 > Related: `003-reporting.md` (written) — consumes tags for grouping;
-> `004-auth.md` (written) — authenticates every endpoint
+> `004-auth.md` (written) — authenticates every endpoint;
+> `006-ui-refresh.md` — supersedes the visual styling in §UI spec (tag-chip
+> markup changes to a neutral pill + colour dot; all hooks/behaviour stay)
 
 ## Summary & motivation
 

@@ -1,27 +1,48 @@
 <div class="row row-cols-1 row-cols-md-3 g-3 mb-2">
   <div class="col">
-    <div class="card h-100">
+    <div class="card stat-card h-100" data-stat="expense">
       <div class="card-body">
-        <div class="text-body-secondary text-uppercase small">Expenses</div>
-        <div class="display-6 text-danger">{{totals.expenseDisplay}}</div>
+        <div class="stat-card-head">
+          <span class="stat-label text-uppercase">Expenses</span>
+          <span class="stat-icon stat-icon--expense" aria-hidden="true">
+            <svg class="app-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <use href="#icon-expense"></use>
+            </svg>
+          </span>
+        </div>
+        <div class="display-6">{{totals.expenseDisplay}}</div>
       </div>
     </div>
   </div>
   <div class="col">
-    <div class="card h-100">
+    <div class="card stat-card h-100" data-stat="income">
       <div class="card-body">
-        <div class="text-body-secondary text-uppercase small">Income</div>
+        <div class="stat-card-head">
+          <span class="stat-label text-uppercase">Income</span>
+          <span class="stat-icon stat-icon--income" aria-hidden="true">
+            <svg class="app-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <use href="#icon-income"></use>
+            </svg>
+          </span>
+        </div>
         <div class="display-6 text-success">{{totals.incomeDisplay}}</div>
       </div>
     </div>
   </div>
   <div class="col">
-    <div class="card h-100">
+    <div class="card stat-card h-100" data-stat="net">
       <div class="card-body">
-        <div class="text-body-secondary text-uppercase small">Net</div>
+        <div class="stat-card-head">
+          <span class="stat-label text-uppercase">Net</span>
+          <span class="stat-icon stat-icon--net" aria-hidden="true">
+            <svg class="app-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <use href="#icon-net"></use>
+            </svg>
+          </span>
+        </div>
         <div class="display-6">{{totals.netDisplay}}</div>
       </div>
     </div>
   </div>
 </div>
-<p class="text-body-secondary">{{totals.transactionCount}} transaction(s)</p>
+<p class="text-body-secondary app-meta">{{totals.transactionCount}} transaction(s)</p>

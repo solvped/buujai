@@ -154,7 +154,13 @@ export async function createEnv(opts) {
   };
 
   const document = win.document;
-  document.body.innerHTML = '<div id="app-nav"></div><main id="app" class="container py-4"></main>';
+  document.body.innerHTML =
+    '<div id="app-shell" class="app-shell">' +
+    '<div id="app-nav" class="app-sidebar-host"></div>' +
+    '<div class="app-main">' +
+    '<header id="app-topbar" class="app-topbar"></header>' +
+    '<main id="app" class="app-content"></main>' +
+    '</div></div>';
 
   const db = opts && opts.db ? opts.db : openDatabase(':memory:');
   const seedAuthenticated = !(opts && opts.auth === false);

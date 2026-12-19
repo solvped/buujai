@@ -6,7 +6,9 @@
 > Related: `002-tagging-rules.md` (rule CRUD + re-apply — written),
 > `003-reporting.md` (yearly/monthly overview — written),
 > `004-auth.md` (sessions/users — written),
-> `005-transaction-editing.md` (edit/delete — written)
+> `005-transaction-editing.md` (edit/delete — written),
+> `006-ui-refresh.md` (visual styling/shell — supersedes the visual guidance in
+> §UI spec; all ids, `data-*` hooks and behaviour stay)
 
 ## Summary & motivation
 

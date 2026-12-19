@@ -70,7 +70,10 @@ define([
       .then(function (results) {
         state.tags = results[1].items;
         state.transactions = results[0].items.map(function (tx) {
-          return Object.assign({}, tx, { amountDisplay: format.formatMinor(tx.amountMinor, tx.currency) });
+          return Object.assign({}, tx, {
+            amountDisplay: format.formatMinor(tx.amountMinor, tx.currency),
+            income: tx.amountMinor > 0,
+          });
         });
         pruneSelection();
         render();

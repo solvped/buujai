@@ -4,6 +4,9 @@
 > Owner: javascript-architect
 > Depends on: `001-csv-import.md`, `002-tagging-rules.md`, `003-reporting.md`
 > (all endpoints defined there become authenticated)
+> Related: `006-ui-refresh.md` — supersedes the visual shell/auth styling in
+> §UI spec (split auth layout; `#nav-user-email`/`#logout-button` move to
+> `partials/app-topbar.hbs`; ids and flows stay)
 
 ## Summary & motivation
 
@@ -302,7 +305,8 @@ drives the redirect to `#/login`).
 | ----- | -------- | -------- |
 | `#/login` | `templates/login.hbs` | Email + password form, error alert, submit with spinner |
 | `#/setup` | `templates/setup.hbs` | Email + password + confirm-password form, error alert, submit with spinner |
-| shared | `templates/partials/app-nav.hbs` (existing nav updated) | Add `#nav-user-email` and `#logout-button` when authenticated |
+| shared | `templates/partials/app-nav.hbs` (sidebar after `006`) | Sidebar navigation links (no user controls) |
+| shared | `templates/partials/app-topbar.hbs` (added by `006`) | `#app-topbar-title`, `#nav-user-menu`, `#nav-user-email`, `#logout-button` when authenticated |
 
 Form DOM ids (used by the browser suite):
 - login: `#login-form`, `#login-email`, `#login-password`, `#login-submit`,
@@ -353,11 +357,13 @@ Form DOM ids (used by the browser suite):
 
 ### Bootstrap 5 components
 
-Centered `card` on a muted background (`min-vh-100 d-flex align-items-center`),
-`form-control` inputs with `form-label`, `btn btn-primary` submit with
+After `006-ui-refresh.md` §006.2: full-screen split `.auth-layout` with a
+branded `.auth-hero` panel (left) and a white `.auth-panel` / `.auth-card`
+(right); `form-control` inputs with `form-label`, `btn btn-primary` submit with
 `spinner-border spinner-border-sm` while busy, `alert alert-danger` for
-`#auth-error`, `alert alert-warning` for `#auth-notice`, `dropdown` in the nav
-for the account menu.
+`#auth-error`, `alert alert-warning` for `#auth-notice`. The account menu
+(`dropdown`, `#nav-user-menu`, `#nav-user-email`, `#logout-button`) lives in
+the app-shell topbar (`partials/app-topbar.hbs`), not the sidebar.
 
 ## Edge cases
 
