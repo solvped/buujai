@@ -125,6 +125,16 @@ function monthRange(year, month) {
 }
 
 /**
+ * Number of calendar days in a month, handling leap years.
+ * @param {number} year
+ * @param {number} month 1-12
+ * @returns {number}
+ */
+function daysInMonth(year, month) {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/**
  * SQL predicate for the resolved filter, expressed against a table alias.
  * @param {string} alias
  * @param {{tags: number[], untagged: boolean, noFilter: boolean}} filter
@@ -237,6 +247,43 @@ function untaggedTotalsFor(db, from, to, filter) {
   return totalsJson(row);
 }
 
+/**
+ * Per-day totals for a month, zero-filled across every calendar day.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} year
+ * @param {number} month
+ * @param {string} from
+ * @param {string} to
+ * @param {object} filter
+ * @returns {Array<object>}
+ */
+function dayTotalsFor(db, year, month, from, to, filter) {
+  const rows = db
+    .query(
+      `SELECT occurred_on, COUNT(*) AS transaction_count, ${EXPENSE_SUM}, ${INCOME_SUM}, ${NET_SUM}
+         FROM transactions
+        WHERE occurred_on >= ? AND occurred_on < ? AND ${filterSql('transactions', filter)}
+        GROUP BY occurred_on`
+    )
+    .all(from, to, ...filterParams(filter));
+  const byDate = new Map(rows.map((row) => [row.occurred_on, row]));
+  const totalDays = daysInMonth(year, month);
+  const days = [];
+  for (let day = 1; day <= totalDays; day++) {
+    const date = `${year}-${pad2(month)}-${pad2(day)}`;
+    const row = byDate.get(date);
+    days.push({
+      day,
+      date,
+      expenseMinor: row ? row.expense_minor : 0,
+      incomeMinor: row ? row.income_minor : 0,
+      netMinor: row ? row.net_minor : 0,
+      transactionCount: row ? row.transaction_count : 0,
+    });
+  }
+  return days;
+}
+
 // ---------------------------------------------------------------------------
 // reports
 // ---------------------------------------------------------------------------
@@ -345,6 +392,7 @@ export function monthlyReport(db, { year, month, filter, limit, offset }) {
       totals: totalsFor(db, from, to, filter),
       byTag: tagTotalsFor(db, from, to, filter),
       untagged: untaggedTotalsFor(db, from, to, filter),
+      days: dayTotalsFor(db, year, month, from, to, filter),
       transactions,
       transactionsTotal,
       transactionsOffset: offset,

@@ -28,6 +28,7 @@ describe('006 UI refresh — design tokens & offline assets', () => {
       '--buu-accent': '#f26422',
       '--buu-accent-strong': '#c94812',
       '--buu-radius-card': '20px',
+      '--buu-control-height': '2.375rem',
       '--buu-sidebar-width': '248px',
       '--buu-rail-width': '64px',
     };
@@ -35,6 +36,24 @@ describe('006 UI refresh — design tokens & offline assets', () => {
       const pattern = new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*:\\s*' + value + '\\s*;');
       expect(pattern.test(css)).toBe(true);
     }
+  });
+
+  test('007.3 app.css styles .app-pill--dark with the ink background and white text', () => {
+    const css = read('css/app.css');
+    const match = /\.app-pill--dark\s*\{([^}]*)\}/.exec(css);
+    expect(match).toBeTruthy();
+    const block = match[1];
+    expect(block).toMatch(/background-color\s*:\s*var\(--buu-ink\)/);
+    expect(block).toMatch(/border-color\s*:\s*var\(--buu-ink\)/);
+    expect(block).toMatch(/color\s*:\s*#fff(?:fff)?\b/i);
+  });
+
+  test('007.3 report controls share the unified pill control height contract', () => {
+    const css = read('css/app.css');
+    expect(css).toMatch(/\.app-filter-select\s*\{[^}]*height\s*:\s*var\(--buu-control-height\)/);
+    expect(css).toMatch(/\.app-count-pill\s*\{[^}]*height\s*:\s*var\(--buu-control-height\)/);
+    expect(css).toMatch(/\.app-segmented\s*\{[^}]*height\s*:\s*var\(--buu-control-height\)/);
+    expect(css).toMatch(/\.app-card-head \.app-pill[^{]*\{[^}]*height\s*:\s*var\(--buu-control-height\)/);
   });
 
   test('no external http/https stylesheet, script, font, or @import URL exists', () => {

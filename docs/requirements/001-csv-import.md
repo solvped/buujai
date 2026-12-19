@@ -9,6 +9,9 @@
 > `005-transaction-editing.md` (edit/delete — written),
 > `006-ui-refresh.md` (visual styling/shell — supersedes the visual guidance in
 > §UI spec; all ids, `data-*` hooks and behaviour stay)
+> Revised by: `009-pii-redaction.md` — removes raw CSV persistence, changes the
+> import API to carry `content` per request, and adds client-side PII redaction
+> (see `§Revision 001.1`).
 
 ## Summary & motivation
 
@@ -106,7 +109,7 @@ Money is stored as **integer minor units** (cents). Dates are stored as ISO
 | `id` | integer PK | yes | autoincrement |
 | `filename` | text | yes | as supplied by client; sanitised to basename, max 255 chars |
 | `byte_size` | integer | yes | byte length of the uploaded text (UTF-8) |
-| `raw_content` | text | yes | decoded CSV text, kept until commit/discard/GC |
+| `raw_content` | text | no | **removed by `009`**; never stored. Fresh schemas have no column; legacy values are cleared/dropped on migration |
 | `detected_delimiter` | text(1) | no | `,` `;` `\t` `\|` |
 | `detected_encoding` | text | yes | `utf-8`, `utf-16le`, `utf-16be`, `latin-1`; default `utf-8` |
 | `status` | text | yes | `staged` \| `committed` \| `discarded` \| `failed`; default `staged` |
@@ -933,6 +936,35 @@ toggle, `spinner-border` for busy states, `modal` for discard confirmation,
   proceeds.
 - **Empty file / header-only file** — `422 EMPTY_FILE` on create; header-only
   → `422 NO_VALID_ROWS` on commit.
+
+## Revision 001.1 — raw CSV removal & content-per-request API (009)
+
+Status: ready for implementation on top of the implemented 001.
+
+`009-pii-redaction.md` supersedes the following 001 clauses:
+
+1. **`import_batches.raw_content` is removed.** Raw CSV is never persisted on
+   the server (fresh schema has no column; legacy values are cleared/dropped,
+   staged/failed batches become `discarded`, `PRAGMA secure_delete = ON`, one
+   `VACUUM` after cleanup). `001`'s lifecycle table row “committed | raw present
+   until GC” no longer applies; only metadata (counts, status, mapping options,
+   generic warnings, filename, timestamps) is retained.
+2. **Content supplied per request.** The browser holds the decoded CSV in
+   wizard memory only. `POST /api/imports` still accepts `content` for structure
+   detection but stores nothing. `preview` and `commit` take `content` in the
+   request body; `GET /api/imports/:id/records/:record` becomes
+   `POST /api/imports/:id/records/:record` with `{ content }`.
+   `GET /api/imports/:id` returns stored metadata only (detection fields null).
+   Errors/codes gain `422 INVALID_CONTENT` / `413 UPLOAD_TOO_LARGE` on content
+   endpoints.
+3. **Redaction integration.** The wizard may send a scrubbed CSV whose mapped
+   title cells are already redacted client-side; server parsing, fingerprints,
+   duplicate detection, and tag matching therefore operate on the redacted
+   title. No server-side rule storage or rule application exists.
+4. **Superseded criteria.** Any 001 acceptance criterion asserting stored raw
+   content, GET-based record/structure re-detection, or the old preview/commit
+   payloads is replaced by `009`'s criteria and the updated
+   `tests/imports.route.test.js` / `tests/browser/import.ui.test.js`.
 
 ## Acceptance criteria
 

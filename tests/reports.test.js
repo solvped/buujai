@@ -110,20 +110,51 @@ describe('aggregation math', () => {
   });
 });
 
-describe('monthly response omits per-day breakdown', () => {
-  test('monthlyReport has no days property', () => {
+describe('monthly per-day breakdown', () => {
+  test('monthlyReport returns zero-filled days with per-day totals', () => {
     const db = openDatabase(':memory:');
     addTx(db, { occurredOn: '2026-03-02', amountMinor: -1000 });
+    addTx(db, { occurredOn: '2026-03-02', amountMinor: -500 });
+    addTx(db, { occurredOn: '2026-03-15', amountMinor: 2000 });
     const report = monthly(db, 2026, 3);
-    expect('days' in report).toBe(false);
-    expect(report.transactions).toHaveLength(1);
-    expect(report.totals.expenseMinor).toBe(1000);
+    expect(report.transactions).toHaveLength(3);
+    expect(report.totals.expenseMinor).toBe(1500);
+    expect(report.days).toHaveLength(31);
+    expect(report.days[0]).toEqual({
+      day: 1,
+      date: '2026-03-01',
+      expenseMinor: 0,
+      incomeMinor: 0,
+      netMinor: 0,
+      transactionCount: 0,
+    });
+    expect(report.days[1]).toEqual({
+      day: 2,
+      date: '2026-03-02',
+      expenseMinor: 1500,
+      incomeMinor: 0,
+      netMinor: -1500,
+      transactionCount: 2,
+    });
+    expect(report.days[14]).toEqual({
+      day: 15,
+      date: '2026-03-15',
+      expenseMinor: 0,
+      incomeMinor: 2000,
+      netMinor: 2000,
+      transactionCount: 1,
+    });
+    expect(report.days.map((entry) => entry.day)).toEqual(Array.from({ length: 31 }, (_, i) => i + 1));
   });
 
-  test('the leap-day handling is gone for February 2028', () => {
+  test('days handles leap-year February and zero-fills in order', () => {
     const db = openDatabase(':memory:');
-    const report = monthly(db, 2028, 2);
-    expect('days' in report).toBe(false);
+    const leap = monthly(db, 2028, 2);
+    const nonLeap = monthly(db, 2026, 2);
+    expect(leap.days).toHaveLength(29);
+    expect(leap.days[28]).toMatchObject({ day: 29, date: '2028-02-29', transactionCount: 0 });
+    expect(nonLeap.days).toHaveLength(28);
+    expect(nonLeap.days[27]).toMatchObject({ day: 28, date: '2026-02-28', transactionCount: 0 });
   });
 
   test('the day-table template is removed and unreferenced', () => {

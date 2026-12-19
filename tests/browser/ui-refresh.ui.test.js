@@ -237,9 +237,10 @@ describe('006 UI refresh — reports styling & charts', () => {
     }
     const doughnutCard = env.$('#tag-doughnut').closest('.app-card');
     expect(doughnutCard).toBeTruthy();
-    const tagRow = env.$$('#app table tbody tr').find((tr) => tr.hasAttribute('data-filter-tag'));
-    expect(tagRow).toBeTruthy();
-    expect(doughnutCard.contains(tagRow)).toBe(true);
+    const tagPill = env.$('#app #tag-legend button[data-filter-tag]');
+    expect(tagPill).toBeTruthy();
+    expect(doughnutCard.contains(tagPill)).toBe(true);
+    expect(doughnutCard.querySelector('table')).toBeNull();
 
     const filterCard = env.$('.app-card.app-filter-card');
     expect(filterCard).toBeTruthy();
@@ -279,7 +280,7 @@ describe('006 UI refresh — reports styling & charts', () => {
     expect(env.$('#series-toggle [data-series="net"]').classList.contains('active')).toBe(true);
   });
 
-  test('doughnut options use the 70% cutout, white borders and point-style bottom legend', async () => {
+  test('doughnut options use the 70% cutout, white borders and no built-in legend', async () => {
     const { db } = reportDb();
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#monthly-bar') && activeDoughnut(env), { label: 'doughnut' });
@@ -288,9 +289,8 @@ describe('006 UI refresh — reports styling & charts', () => {
     expect(doughnut.options.cutout).toBe('70%');
     expect(doughnut.data.datasets[0].borderColor).toBe('#ffffff');
     expect(doughnut.data.datasets[0].borderWidth).toBe(2);
-    expect(doughnut.options.plugins.legend.position).toBe('bottom');
-    expect(doughnut.options.plugins.legend.labels.usePointStyle).toBe(true);
-    expect(doughnut.options.plugins.legend.labels.boxWidth).toBe(8);
+    expect(doughnut.options.plugins.legend.display).toBe(false);
+    expect(env.$('#by-tag-card #tag-legend')).toBeTruthy();
   });
 
   test('monthly detail has the context label, cards and pagination footer, and no breadcrumb or Days card', async () => {
@@ -310,6 +310,10 @@ describe('006 UI refresh — reports styling & charts', () => {
     expect(env.$('#report-month').closest('.app-filter-card')).toBe(filterCard);
     expect(filterCard.querySelector('.display-6')).toBeNull();
     expect(env.$('#tag-doughnut').closest('.app-card')).toBeTruthy();
+    expect(env.$('#daily-line').closest('.app-card')).toBeTruthy();
+    expect(env.$('#monthly-daily-card')).toBeTruthy();
+    expect(env.$('#monthly-by-tag-card .app-tag-total')).toBeTruthy();
+    expect(env.$$('.display-6').length).toBe(3);
     expect(env.$$('h2.app-card-title').some((h) => h.textContent.trim() === 'Days')).toBe(false);
 
     const transactionsCard = env.$('#monthly-transactions-card');
@@ -319,7 +323,7 @@ describe('006 UI refresh — reports styling & charts', () => {
     expect(transactionsCard.contains(env.$('#page-next'))).toBe(true);
   });
 
-  test('empty year shows the app-empty-state with 12 month rows in their card and no chart', async () => {
+  test('empty year shows the app-empty-state, filter and totals cards with no Months card or chart', async () => {
     const env = await createEnv({ hash: '#/reports/2030', db: openDatabase(':memory:') });
     await env.waitFor(() => env.$('.app-empty-state'), { label: 'empty state' });
 
@@ -327,10 +331,13 @@ describe('006 UI refresh — reports styling & charts', () => {
     expect(empty).toBeTruthy();
     expect(empty.textContent).toContain('No transactions for 2030.');
     expect(empty.querySelector('a[href="#/import"]')).toBeTruthy();
+    expect(env.$$('.stat-card').length).toBe(3);
+    expect(env.$('.app-card.app-filter-card')).toBeTruthy();
     expect(env.Chart.instances.length).toBe(0);
-    expect(env.$$('th[data-month]').length).toBe(12);
-    expect(env.$$('tr[data-metric]').length).toBe(4);
-    expect(env.$('table.app-month-table').closest('.app-card')).toBeTruthy();
+    expect(env.$('#months-card')).toBeNull();
+    expect(env.$('table.app-month-table')).toBeNull();
+    expect(env.$$('th[data-month]').length).toBe(0);
+    expect(env.$$('tr[data-metric]').length).toBe(0);
   });
 });
 

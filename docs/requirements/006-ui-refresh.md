@@ -14,6 +14,9 @@
 > `008-list-pagination-and-actions.md` — see `§Revision 006.3` for the report
 > layout/filter/tag-table/empty-state and list-pagination/row-action details
 > superseded by those specs.
+> Also revised by `009-pii-redaction.md` — sidebar grows to 6 items with
+> `Privacy` + `#/privacy`, new privacy/redaction view styles (see
+> `§Revision 006.4`).
 
 ## Summary & motivation
 
@@ -910,6 +913,29 @@ Status: ready for implementation on top of 006.1/006.2.
 - **§006.6 transactions/tags/rules:** each list is paginated at 50 rows with
   `partials/pagination.hbs` (`#page-prev`/`#page-next`, `pageStart–pageEnd of
   total`); the existing card-head action placement and row action styles stay.
+
+## Revision 006.4 — Privacy view & 6-item nav (009)
+
+Status: ready for implementation on top of 006.1–006.3.
+
+- **Sidebar/nav:** add a 6th item `{ key: 'privacy', label: 'Privacy',
+  href: '#/privacy', icon: 'privacy' }`; add `icon-privacy` to the sprite.
+  `#/privacy` renders `views/privacy.js` with topbar title `Privacy`.
+  006's “5 nav links”/“five existing areas” contract is superseded; update
+  `ui-refresh.ui.test.js` nav assertions accordingly.
+- **Privacy view styling:** use the standard shell/cards style — `.app-card`
+  with `.app-card-head`/`.app-card-title` and card-header actions
+  (`#new-redaction-rule`, `#scrub-existing-button`), a `.table-responsive`
+  rules table with `btn-group.btn-group-sm` row actions (Up/Down/Edit
+  `btn-sm btn-outline-secondary`, Delete `btn-sm btn-outline-danger`), masked
+  pattern text (`••••••`) with a `btn btn-sm btn-link` Show/Hide toggle,
+  centered Bootstrap modals (`redaction-rule-form`, delete/reset/scrub-preview),
+  `.alert.alert-warning` for the locked-vault notice, `.alert.alert-danger`
+  for errors, and `spinner-border spinner-border-sm` on busy confirm buttons.
+- **Import warning:** `#import-redaction-warning` is an `.alert.alert-warning`
+  inside the Map/Preview content; no new layout pattern.
+- **No new dependencies/tokens/charts.** See `009-pii-redaction.md` §UI spec for
+  all DOM hooks and acceptance criteria.
 
 ## Open questions
 

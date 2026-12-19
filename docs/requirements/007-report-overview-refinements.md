@@ -10,6 +10,16 @@
 > details where contradicted below).
 > Related: `008-list-pagination-and-actions.md` — owns the monthly
 > transactions table row actions (replacing "Open") and list pagination.
+> Revision: `§Revision 007.1` at the end refines the chart controls (Last 3/6
+> months dropdown), replaces the By tag table with a compact clickable legend
+> + series toggle, and adds a Daily spending chart beside By tag on the monthly
+> view (re-adding `days` to the monthly API). `§Revision 007.2` further changes
+> Daily spending to a smooth line/area chart (smooth curve, point markers,
+> subtle gradient fill) and moves the By tag legend to the right of the
+> doughnut with a total under the pie.
+> `§Revision 007.3` makes tag/untagged legend filters toggle off on second
+> click, hides the Months card for empty years, and unifies report control
+> heights/styles (including a dark `Last N months` pill).
 
 ## Summary & motivation
 
@@ -657,3 +667,620 @@ their assertions; new/extended coverage is in `tests/reports.test.js`,
 - None blocking. Follow-up ideas deliberately out of scope: per-series max
   scaling for the trailing chart window, server-side pagination for tags/rules,
   configurable compact tag/month counts.
+
+## Revision 007.1 — chart controls, compact By tag & Daily spending
+
+Status: ready for implementation on top of the implemented 007.
+
+### 1. Monthly spending: explicit Last 3 / Last 6 months dropdown
+
+Supersedes `§Chart month window` and the adaptive-width/resize parts of 007.
+
+- The card head of `#monthly-spending-card` has the title left and a
+  `.app-toolbar` on the right containing:
+  - the existing `#series-toggle` segmented control (Expenses / Income / Net;
+    `data-series`/`active` unchanged), and
+  - a new pill dropdown:
+    ```html
+    <div class="dropdown">
+      <button type="button" class="btn btn-outline-secondary app-pill dropdown-toggle"
+              id="range-toggle" data-bs-toggle="dropdown" aria-expanded="false">Last 6 months</button>
+      <ul class="dropdown-menu dropdown-menu-end" id="range-menu" aria-labelledby="range-toggle">
+        <li><button type="button" class="dropdown-item" data-range="3">Last 3 months</button></li>
+        <li><button type="button" class="dropdown-item active" data-range="6">Last 6 months</button></li>
+      </ul>
+    </div>
+    ```
+- `state.range` is `6` by default; allowed values `[3, 6]`; it resets to `6`
+  on mount. The `#range-toggle` text is `Last 3 months` / `Last 6 months`; the
+  matching `[data-range]` item carries `active`.
+- Clicking `[data-range="3"]` or `[data-range="6"]` updates `state.range`,
+  updates the button text/active state, and re-renders the bar chart from
+  cached `yearly` data with the trailing `state.range` months of the selected
+  year — **no network request**. `#series-toggle` preserves the selected range.
+- Remove the adaptive width calculation, `monthCount()`, `PX_PER_MONTH`, the
+  `resize` listener, and the card-width measurement. `js/util/report-window.js`
+  now exports `{ RANGES: [3, 6], DEFAULT_RANGE: 6, trailingMonths }` only;
+  `trailingMonths(months, count)` returns the last `count` entries (for 12
+  months: 3 → Oct–Dec, 6 → Jul–Dec).
+- Full month labels remain on the chart; the 12-month table remains unaffected.
+- Empty year still renders no chart card, so `#range-toggle` is absent.
+
+### 2. By tag card: series toggle + compact clickable legend (no table)
+
+Supersedes 007's `tr[data-filter-tag]` table/legend contract for tags.
+
+- Remove the table below the pie chart and delete
+  `templates/partials/tag-breakdown-table.hbs`; add
+  `templates/partials/tag-legend.hbs`.
+- Card head (`#by-tag-card` on yearly, `#monthly-by-tag-card` on monthly):
+  title `By tag` left, and a `.app-toolbar` on the right with a segmented
+  series toggle:
+  ```html
+  <div class="btn-group app-segmented" id="tag-series-toggle" role="group" aria-label="By tag series">
+    <button type="button" class="btn active" data-tag-series="expense">Expenses</button>
+    <button type="button" class="btn" data-tag-series="income">Income</button>
+    <button type="button" class="btn" data-tag-series="net">Net</button>
+  </div>
+  ```
+- `state.tagSeries` is `'expense'` by default; clicking a button updates it,
+  toggles `active`, and re-renders the doughnut and legend from cached data —
+  no network request. Reset to `'expense'` on mount; reset `tagsExpanded` on
+  series change.
+- Doughnut values use the selected series: `expenseMinor` (positive magnitude),
+  `incomeMinor` (positive), or `netMinor` (signed). Because Chart.js doughnut
+  arcs cannot be negative, the chart wrapper computes arcs from `Math.abs(value)`
+  for `net` and tooltips/legend display the signed value
+  (`formatSignedMinor`); expenses/income use `formatMinor`. The doughnut still
+  uses the existing top-8 + "Other" bucketing, cutout `70%`, white borders and
+  `chart.PALETTE`; call it with `showLegend: false` so there is only **one**
+  legend (the DOM one below). `js/components/chart.js#doughnut` accepts
+  `showLegend` (default `true`; when `false`, set `plugins.legend.display =
+  false`) and `signed` (when `true`, tooltip labels use `formatSignedMinor`).
+- Compact DOM legend (`partials/tag-legend.hbs`, `#tag-legend`):
+  ```html
+  <div class="app-tag-legend" id="tag-legend">
+    <!-- per visible tag: -->
+    <button type="button" class="app-tag-legend-item" data-filter-tag="{{tagId}}" aria-label="Filter by {{name}}">
+      {{> tag-chip}} <span class="app-tag-legend-value">{{valueDisplay}}</span>
+    </button>
+    <!-- collapsed with >5 tags: -->
+    <button type="button" class="app-tag-legend-item app-tag-legend-others"
+            data-action="toggle-tags" aria-expanded="false">
+      <span class="badge rounded-pill bg-secondary">Others</span>
+      <span class="app-tag-legend-value">{{others.valueDisplay}}</span>
+    </button>
+    <!-- expanded with >5 tags: -->
+    <button type="button" class="app-tag-legend-item" data-action="toggle-tags" aria-expanded="true">Show fewer</button>
+    <!-- when untagged.transactionCount > 0: -->
+    <button type="button" class="app-tag-legend-item" data-filter-untagged="true" aria-label="Filter untagged transactions">
+      <span class="badge rounded-pill bg-secondary">Untagged</span>
+      <span class="app-tag-legend-value">{{untagged.valueDisplay}}</span>
+    </button>
+  </div>
+  ```
+- Tag rows for the legend are ordered by the selected series descending, then
+  name ascending (expense default matches the API's `tagTotals` order). Top 5
+  are shown; collapsed `Others` aggregates the remaining tags' selected-series
+  value; `Untagged` uses the untagged bucket's selected-series value. Values
+  are formatted with `formatMinor` (expense/income) or `formatSignedMinor`
+  (net). Include the tag name via `tag-chip` plus the formatted value in the
+  button text.
+- Clicking a `[data-filter-tag]` legend button sets
+  `filter = { tags: [tagId], untagged: false }` and navigates (month/year
+  preserved); clicking `[data-filter-untagged]` sets
+  `filter = { tags: [], untagged: true }`. `Others`/`Show fewer`
+  (`[data-action="toggle-tags"]`) toggles `state.tagsExpanded` and re-renders
+  from cached data with no network request. Native `<button>` elements provide
+  keyboard activation; keep the same reset-on-mount/year/month/filter rules.
+- If the selected series has a total of 0 across all tags and untagged
+  (`sum(tag values) + untagged value === 0`), do not create a doughnut for that
+  series; render `<p id="tag-series-empty" class="text-body-secondary">No
+  {{seriesLabel}} by tag.</p>` in place of the canvas (legend still renders).
+- The yearly `#by-tag-card` keeps doughnut stacked above `#tag-legend`; the
+  monthly card uses the same stacked layout inside its side-by-side column.
+  CSS: `.app-tag-legend` is a wrapped flex row (`display:flex; flex-wrap:wrap;
+  gap:.35rem .5rem`) of compact pill-like buttons with muted value text; no
+  table markup remains.
+
+### 3. Monthly view: Daily spending beside By tag
+
+Supersedes 007's monthly `isEmpty`-only card list and restores `days` in the
+monthly API response.
+
+- **API `GET /api/reports/monthly`** again returns `days` with the exact `003`
+  shape: one entry per calendar day of the month (28/29/30/31, leap years
+  handled) in order:
+  ```json
+  "days": [
+    { "day": 1, "date": "2026-03-01", "expenseMinor": 4210, "incomeMinor": 0, "netMinor": -4210, "transactionCount": 2 }
+  ]
+  ```
+  `days` is computed by the same `dayTotals` aggregation and zero-fill helper as
+  `003`; `daysInMonth` returns. 007's “days is absent” API criteria are
+  superseded; the day *table* stays deleted.
+- **Monthly template** (`reports-monthly.hbs`): when non-empty, render a
+  two-column row (`row row-cols-1 row-cols-lg-2 g-3 align-items-stretch`) with:
+  - `<section class="app-card h-100" id="monthly-daily-card">` — card head title
+    `Daily spending` + `#daily-series-toggle` (segmented `Expenses` /
+    `Income` / `Net`, buttons `data-daily-series="expense|income|net"`), chart
+    wrapper `role="img"` with `aria-label="Expenses by day for March 2026"` and
+    `<canvas id="daily-bar">` (same fixed-height style as `#monthly-bar`).
+  - `<section class="app-card h-100" id="monthly-by-tag-card">` — the compact
+    By tag card (doughnut + `#tag-series-toggle` + `#tag-legend`).
+  Below the row, the full-width `#monthly-transactions-card` renders the
+  paginated transactions table/footer as before.
+- Daily chart: bar chart of the selected series over `days` (labels are day
+  numbers `1`…`days.length`; values from `expenseMinor` / `incomeMinor` /
+  `netMinor`; net may be negative and renders as negative bars; `beginAtZero`
+  as in the yearly bar chart; EXPENSE palette color `#f26422`, income
+  `#1f9d7a`, net `#16181d`). `state.dailySeries` defaults to `'expense'`;
+  toggling re-renders `#daily-bar` from cached `monthly` data with no network
+  request; `resize`/destroy lifecycle is handled like the yearly chart. Update
+  the wrapper `aria-label` to `{{Series}} by day for {{Month}} {{year}}`.
+- **Empty month** (filtered/totals `transactionCount === 0`): still render only
+  `#reports-alert`, the filter card, the three totals cards and
+  `.app-empty-state`; hide both `#monthly-daily-card` and
+  `#monthly-by-tag-card` (along with `#monthly-transactions-card`) and create no
+  charts.
+- Yearly overview layout is otherwise unchanged: `#monthly-spending-card` +
+  `#by-tag-card` side by side, then the transposed Months table; empty year
+  still renders empty state + month table only.
+
+### State & RequireJS updates
+
+`views/reports.js` state additions/changes:
+
+```js
+{
+  series: 'expense',        // yearly Monthly spending
+  range: 6,                 // yearly Monthly spending: 3 | 6
+  tagSeries: 'expense',     // By tag doughnut (yearly & monthly)
+  dailySeries: 'expense',   // monthly Daily spending
+  tagsExpanded: false,
+  // existing year/month/filter/yearly/monthly/page/busy/error stay
+}
+```
+
+- Add `'hbs!templates/partials/tag-legend'` dependency; remove
+  `'hbs!templates/partials/tag-breakdown-table'` (delete that template).
+- Remove `report-window.monthCount`/resize wiring; use
+  `reportWindow.trailingMonths(data.months, state.range)`.
+- Add `renderDailyBarChart()` and wire `#daily-series-toggle`;
+  `renderDoughnut()` takes the selected series/labels/values/colors and passes
+  `showLegend:false`, `signed: tagSeries === 'net'`; wire
+  `#tag-series-toggle` for both yearly and monthly views (same ids/hooks; only
+  one view mounted at a time).
+- Empty month hides all chart cards; do not attempt to render `#daily-bar` or
+  `#tag-doughnut` when absent.
+- `#tag-legend` clicks use the existing tag-filter handlers; `data-filter-tag`
+  moves from table rows to legend buttons; `data-filter-untagged` moves to the
+  Untagged legend button.
+
+### Acceptance criteria deltas (007.1)
+
+The updated suites are `tests/reports.test.js` /
+`tests/reports.route.test.js` (days restored, no adaptive window),
+`tests/reportWindow.test.js` (new exports), and
+`tests/browser/reports.ui.test.js` / `ui-refresh.ui.test.js` (controls, legend,
+daily chart, updated selectors). The superseded 007 criteria about
+`monthCount`, resize-driven month counts, `tr[data-filter-tag]` table rows, and
+“no `days` key” are replaced by the following.
+
+`[unit]`
+
+- [ ] `[unit]` Given `report-window`, then `RANGES === [3, 6]`,
+      `DEFAULT_RANGE === 6`, `trailingMonths(months, 3)` returns months 10–12,
+      `trailingMonths(months, 6)` returns 7–12, and no `monthCount` export
+      exists.
+- [ ] `[unit]` Given `monthlyReport(...)`, then `days` is present with the
+      month's length and per-day totals; February 2028 has 29 entries and
+      February 2026 has 28; days are zero-filled in order.
+- [ ] `[unit]` Given tag legend view-model helpers, then tags are ordered by the
+      selected series descending then name ascending, top 5 are visible,
+      `Others` sums the hidden selected-series values, and net values are
+      formatted signed.
+
+`[api]`
+
+- [ ] `[api]` Given `GET /api/reports/monthly?year=2026&month=3`, then `days`
+      has 31 entries with the `003` shape and totals still cover the whole
+      month.
+- [ ] `[api]` Given February 2028/2026, then `days.length` is 29/28
+      respectively.
+- [ ] `[api]` All other 007/008 report route behavior remains unchanged.
+
+`[browser]`
+
+- [ ] `[browser]` Given `#/reports/2026` with data, then
+      `#monthly-spending-card` contains `#range-toggle` reading `Last 6 months`,
+      `#range-menu [data-range="3"]` and `[data-range="6"]`, and the bar chart
+      shows the last 6 months (`July`…`December`); clicking
+      `[data-range="3"]` rebuilds the chart with only `October`…`December` and
+      changes the button text to `Last 3 months`, with no new fetch; toggling
+      `#series-toggle [data-series="income"]` keeps the 3-month window.
+- [ ] `[browser]` Given 7 tags with different expenses, then the By tag card
+      renders `#tag-doughnut` (chart options include
+      `plugins.legend.display === false`), a `#tag-series-toggle` with 3
+      buttons, and `#tag-legend` with 5 `button[data-filter-tag]` items, a
+      `button[data-action="toggle-tags"]` reading `Others` with the summed value
+      of the hidden tags, and a `button[data-filter-untagged="true"]`; there is
+      no `table`/`tr[data-filter-tag]` in the card.
+- [ ] `[browser]` Given the By tag legend, when I click a tag pill, then the URL
+      filters to that tag and the report refetches; clicking Untagged filters
+      `untagged=1`; clicking `Others` expands to all tag pills plus
+      `Show fewer` (no fetch) and clicking `Show fewer` collapses back.
+- [ ] `[browser]` Given the By tag series toggle, when I click
+      `[data-tag-series="income"]`, then the doughnut and legend re-render from
+      the income values with no fetch and the button is `active`; switching to
+      `net` renders signed values in the legend and does not destroy/leak chart
+      instances; when the selected series total is 0, `#tag-series-empty` shows
+      and no doughnut instance is active.
+- [ ] `[browser]` Given a non-empty month `#/reports/2026/03`, then
+      `#monthly-daily-card` and `#monthly-by-tag-card` are `.app-card.h-100`
+      siblings in one `.row.row-cols-lg-2`; `#daily-bar` is a bar chart with
+      `days.length` labels/values matching the API `days` expenses;
+      `#daily-series-toggle` switches to income/net and rebuilds the chart from
+      cached data with no fetch; the By tag card has the compact legend and
+      toggle; `#monthly-transactions-card` remains below with pagination.
+- [ ] `[browser]` Given an empty month, then `#monthly-daily-card` and
+      `#monthly-by-tag-card` (and transcripts card) are absent; only filter,
+      totals cards, and `.app-empty-state` render; no charts are created.
+- [ ] `[browser]` Existing empty-year, transposed month table, filter card,
+      context label, month select, clear filters, pagination, and
+      `ui-refresh.ui.test.js` cases remain green with updated selectors
+      (`button[data-filter-tag]`, `#tag-legend`, chart legend display false).
+
+`[browser-manual]`
+
+- [ ] Given a real browser, the Monthly spending card head fits the title,
+      Expenses/Income/Net segmented toggle, and dark `Last 6 months` pill
+      dropdown at desktop and mobile widths without wrapping awkwardly; the
+      dropdown menu opens/closes with the app's dropdown styling.
+- [ ] Given a real canvas, the By tag doughnut has no built-in chart legend
+      duplication; the DOM legend wraps compactly, shows tag chips + values, and
+      is clearly clickable; `Others` expansion does not jump the layout.
+- [ ] Given the monthly view, Daily spending and By tag are equal-height
+      side-by-side cards on desktop and stack on mobile; the 31 daily bars are
+      legible with readable tick labels; empty months show only filter/totals/
+      empty state.
+- [ ] Given the daily chart, negative net bars render below the zero line
+      correctly and the chart tooltips show signed/rounded currency values.
+
+## Revision 007.2 — line-chart Daily spending & right-side tag legend
+
+Status: ready for implementation on top of 007.1.
+
+### 1. Daily spending becomes a smooth line/area chart
+
+Supersedes 007.1's bar chart for Daily spending (`#daily-bar`).
+
+- **Why:** the 31-bar daily chart reads as empty/spiky in real data and the
+  user wants a Savings-Growth-style smooth line/area chart.
+- New `chart.line(canvas, opts)` in `js/components/chart.js` (Chart.js `type:
+  'line'`) used only by Daily spending. Options:
+  - one dataset: `data: opts.values`, `borderColor: opts.color`,
+    `backgroundColor`: translucent fill derived from `opts.color` (alpha ~0.12;
+    create a top-to-bottom canvas gradient when `ctx.createLinearGradient`
+    exists, otherwise fall back to the translucent colour), `fill: true`,
+    `tension: 0.35`, `cubicInterpolationMode: 'monotone'`,
+    `borderWidth: 2.5`, `pointRadius: 3`, `pointHoverRadius: 5`,
+    `pointBackgroundColor: opts.color`, `pointBorderColor: PALETTE.surface`,
+    `pointBorderWidth: 2`, `pointHitRadius: 12`.
+  - `plugins.legend.display: false`; dark ink tooltip (`tooltipStyle()`), label
+    formatted with `money.formatMinor` (and signed when `opts.signed`), title
+    from `opts.tooltipTitle(context)` when supplied, else `context.label`.
+  - scales: x grid hidden, border hidden, ticks `PALETTE.tick`, `autoSkip: true`,
+    `maxTicksLimit: 8`, `maxRotation: 0`; y grid `PALETTE.grid`, border hidden,
+    ticks formatted with `money.formatMinor`/signed, `beginAtZero:
+    opts.beginAtZero !== false`.
+  - destroy-before-create lifecycle identical to `bar`/`doughnut`; tracked in
+    `activeCanvases` so toggling series/month/filters never leaks instances.
+- **Canvas/hook:** replace `<canvas id="daily-bar">` with
+  `<canvas id="daily-line">` inside `#monthly-daily-card`. Keep
+  `#monthly-daily-card`, `#daily-series-toggle [data-daily-series]`, and the
+  wrapper `role="img"`/`aria-label`.
+- **Data:** labels are day numbers `1..days.length`; values are `expenseMinor` /
+  `incomeMinor` / `netMinor` from `data.days` for `state.dailySeries`. Tooltip
+  title is `<Month> <day>` (e.g. `March 5`). `beginAtZero` is `true` for
+  expense/income and `false` for net (line may cross zero). No new API fields:
+  the restored `days` array is the source.
+- **Empty/zero series:** if `days` is missing/empty or every value for the
+  selected `dailySeries` is `0`, do not create a chart; render
+  `<p id="daily-series-empty" class="text-body-secondary">No {{dailySeriesLabel}}
+  by day.</p>` in the chart area instead (e.g. an income toggle in a month with
+  only expenses). The card, toggle, and aria/title stay in place; switching to a
+  series with data renders the line chart.
+- `#daily-series-toggle` still re-renders from cached `monthly` data with no
+  network request; month/filter/pagination refetches recreate the chart. Empty
+  month still hides the daily card entirely.
+- Remove the daily bar chart usage; `chart.bar` remains for Monthly spending.
+
+### 2. By tag card: doughnut left, vertical legend right, total under pie
+
+Supersedes 007.1's stacked doughnut-over-wrapped-legend layout and legend
+markup/styles.
+
+- **Both** `#by-tag-card` (yearly) and `#monthly-by-tag-card` (monthly) body:
+  ```html
+  <div class="row g-3 align-items-center">
+    <div class="col-12 col-sm-5">
+      <div class="report-chart" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 220px">
+        <canvas id="tag-doughnut"></canvas>
+      </div>
+      <!-- or #tag-series-empty when hasTagSeries is false -->
+      <div class="app-tag-total" id="tag-total">
+        <span class="app-tag-total-label">Total {{tagSeriesLabel}}</span>
+        <span class="app-tag-total-value">{{tagTotalDisplay}}</span>
+      </div>
+    </div>
+    <div class="col-12 col-sm-7">
+      {{> tag-legend}}
+    </div>
+  </div>
+  ```
+  - Side-by-side at `≥576px` (including the half-width desktop cards); stacks
+    on small screens. Card head keeps the title `By tag` and
+    `#tag-series-toggle` (Expenses/Income/Net).
+  - `#tag-total` uses the selected series' **period total** from
+    `data.totals` (`expenseMinor`, `incomeMinor`, `netMinor`), formatted with
+    `formatMinor` (expense/income) or `formatSignedMinor` (net), so it matches
+    the totals card above. Label is `Total Expenses` / `Total Income` /
+    `Total Net`. Do **not** use `.display-6` for this value (006 asserts
+    exactly three `.display-6` on reports); use
+    `.app-tag-total-value` (e.g. 1.35rem, weight 700).
+- **Legend markup** (`partials/tag-legend.hbs`): vertical list of full-width,
+  borderless list buttons (not pill chips), each with a coloured circular icon
+  + stacked name and value:
+  ```hbs
+  <div class="app-tag-legend" id="tag-legend">
+    {{#each legend.tags}}
+      <button type="button" class="app-tag-legend-item" data-filter-tag="{{this.tagId}}" aria-label="Filter by {{this.name}}">
+        <span class="app-tag-legend-icon" style="background-color: {{this.color}}" aria-hidden="true"></span>
+        <span class="app-tag-legend-text">
+          <span class="app-tag-legend-name">{{this.name}}</span>
+          <span class="app-tag-legend-value">{{this.valueDisplay}}</span>
+        </span>
+      </button>
+    {{/each}}
+    {{#if legend.showOthers}}
+      <button type="button" class="app-tag-legend-item app-tag-legend-others" data-action="toggle-tags" aria-expanded="false">
+        <span class="app-tag-legend-icon app-tag-legend-icon--other" aria-hidden="true"></span>
+        <span class="app-tag-legend-text">
+          <span class="app-tag-legend-name">Others</span>
+          <span class="app-tag-legend-value">{{legend.others.valueDisplay}}</span>
+        </span>
+      </button>
+    {{/if}}
+    {{#if legend.showCollapse}}
+      <button type="button" class="app-tag-legend-item app-tag-legend-collapse" data-action="toggle-tags" aria-expanded="true">
+        <span class="app-tag-legend-text"><span class="app-tag-legend-name">Show fewer</span></span>
+      </button>
+    {{/if}}
+    {{#if legend.untagged.transactionCount}}
+      <button type="button" class="app-tag-legend-item" data-filter-untagged="true" aria-label="Filter untagged transactions">
+        <span class="app-tag-legend-icon app-tag-legend-icon--untagged" aria-hidden="true"></span>
+        <span class="app-tag-legend-text">
+          <span class="app-tag-legend-name">Untagged</span>
+          <span class="app-tag-legend-value">{{legend.untagged.valueDisplay}}</span>
+        </span>
+      </button>
+    {{/if}}
+  </div>
+  ```
+  - Tag rows keep the existing sort (selected series desc, name asc), top 5,
+    expandable `Others` aggregate, and Untagged bucket semantics.
+  - `Others`/`Untagged` icons use CSS classes (`.app-tag-legend-icon--other`,
+    `.app-tag-legend-icon--untagged`) with muted token colours rather than
+    inline hex; tag icons use the tag's `color` (validated `#RRGGBB`).
+  - Buttons remain native `<button>`s (keyboard accessible) and keep
+    `data-filter-tag`, `data-filter-untagged`, and
+    `data-action="toggle-tags"` hooks.
+  - The doughnut still passes `showLegend: false` (DOM legend is the only
+    legend); tooltips/legend show signed net values with abs arcs.
+- **Styles (`app.css`)**: `.app-tag-legend` becomes a vertical flex column
+  (`gap: .45rem`); `.app-tag-legend-item` is a full-width transparent/soft
+  button with `text-align: left`, `border: none`, padding `.35rem .5rem`,
+  border-radius 12px, hover/focus `--buu-surface-hover`; `.app-tag-legend-icon`
+  is a 28px circle (`flex: 0 0 auto`); `.app-tag-legend-text` is a vertical
+  flex column; `.app-tag-legend-name` uses ink weight 600 (wraps long names),
+  `.app-tag-legend-value` uses `--buu-muted` smaller text. Remove the old pill
+  border/inline-chip look; `.app-tag-legend-collapse` is a compact text-only
+  button. `.app-tag-total` is centered below the doughnut with a small muted
+  uppercase label and a larger ink value.
+- Both cards should align their left chart column and right legend column; the
+  legend must not overflow the card at half-width desktop.
+
+### Acceptance criteria deltas (007.2)
+
+Update `tests/browser/reports.ui.test.js` and `ui-refresh.ui.test.js`; no API
+changes are introduced (the `days` array from 007.1 remains).
+
+`[browser]`
+
+- [ ] `[browser]` Given a non-empty month `#/reports/2026/03`, then
+      `#monthly-daily-card` contains `canvas#daily-line` (no `#daily-bar`) and
+      the Chart instance for it has `type === 'line'`, labels `1..days.length`,
+      values equal to the monthly response's day `expenseMinor` values, and
+      dataset options `fill === true`, `tension === 0.35`,
+      `cubicInterpolationMode === 'monotone'`, `pointRadius === 3`,
+      `borderColor === '#f26422'`; the wrapper `aria-label` is
+      `Expenses by day for March 2026`.
+- [ ] `[browser]` Given the daily line chart, when I click
+      `#daily-series-toggle [data-daily-series="income"]`, then a new line
+      chart is created from the income values, the previous chart is destroyed,
+      no network request is made, and the aria-label becomes
+      `Income by day for March 2026`; switching to `net` uses `#16181d` and
+      signed values (and no empty message when data exists).
+- [ ] `[browser]` Given a month with only expenses and the daily toggle set to
+      income, then `#daily-series-empty` reads `No Income by day.`, no line chart
+      is active for that toggle, and switching back to expenses recreates the
+      line chart.
+- [ ] `[browser]` Given 7 tags, then `#by-tag-card` (and
+      `#monthly-by-tag-card`) body has a `.row` with the doughnut column
+      (`.col-sm-5`) on the left and `#tag-legend` column (`.col-sm-7`) on the
+      right; `#tag-total` is below the doughnut in the left column showing
+      `Total Expenses` and the formatted period expense total matching the
+      totals card; the value uses `.app-tag-total-value` and there are still
+      exactly three `.display-6` elements on the page.
+- [ ] `[browser]` Given a tag legend item, then it renders
+      `.app-tag-legend-icon` + `.app-tag-legend-name` + `.app-tag-legend-value`
+      (no `.app-tag` chip pill inside), still has `data-filter-tag`, and keeps
+      the compact legend behavior (top 5, `Others` expand/collapse, Untagged,
+      filter navigation, series toggle) from 007.1; `Others` and `Untagged`
+      icons use the modifier classes.
+- [ ] `[browser]` Given the series toggle on By tag, switching series updates
+      the doughnut, legend values, and `#tag-total` label/value (e.g.
+      `Total Income`) from cached data with no fetch.
+- [ ] `[browser]` Given an empty month, then `#monthly-daily-card` and
+      `#monthly-by-tag-card` remain absent and no charts are created (unchanged
+      from 007.1).
+- [ ] `[browser]` All prior report tests (range dropdown, transposed month
+      table, filter card/context, compact tag filtering, pagination, empty year)
+      remain green after updating selectors from `#daily-bar`/bar assertions to
+      `#daily-line`/line assertions and legend markup assertions.
+
+`[browser-manual]`
+
+- [ ] In a real browser, Daily spending renders a smooth orange (or teal/dark
+      for income/net) area-line with point markers and a subtle gradient fill,
+      dark tooltip, readable x-axis day ticks, and no jagged/blank frame.
+- [ ] The By tag doughnut sits left of a vertical legend of icon + name +
+      value rows; long tag names wrap without breaking alignment; the total
+      label/value is centered under the pie; 5 legend rows fit in the half-width
+      card at 1440px and stack cleanly on mobile.
+- [ ] `Others`/`Untagged` icons and tag-colour circles are visually distinct;
+      no duplicate Chart.js legend appears below the doughnut.
+
+## Revision 007.3 — toggleable tag filter, hide empty Months card, consistent controls
+
+Status: ready for implementation on top of 007.2.
+
+### 1. Tag/Untagged legend filter buttons toggle on second click
+
+Supersedes 007.1/007.2 where clicking a legend tag always replaced the filter.
+
+- Clicking a tag legend button (`button[data-filter-tag="<id>"]`):
+  - If the current filter is **exactly** that tag (`filter.tags.length === 1 &&
+    filter.tags[0] === id && !filter.untagged`), clear the filter:
+    `filter = { tags: [], untagged: false }`.
+  - Otherwise set the filter to that single tag:
+    `filter = { tags: [id], untagged: false }`.
+  - Both cases reset `tagsExpanded = false`, `page.offset = 0`, and navigate
+    (quarter month path preserved; the URL query is added/removed accordingly).
+- Clicking the Untagged button (`button[data-filter-untagged]`):
+  - If the current filter is untagged-only (`filter.untagged &&
+    filter.tags.length === 0`), clear the filter
+    (`filter = { tags: [], untagged: false }`).
+  - Otherwise set `filter = { tags: [], untagged: true }`.
+- Active filter indication: the matching legend button gets class `active` and
+  `aria-pressed="true"`; all other legend filter buttons get
+  `aria-pressed="false"` (no `active`). `tagLegend.buildLegend` view model (or the
+  report view) sets these booleans from the current `state.filter` for the
+  selected tags/untagged. Existing `data-filter-tag` / `data-filter-untagged`
+  hooks stay.
+- The existing filter-card Tags dropdown/Untagged checkbox keep their existing
+  OR/union semantics; only the legend's single-tag click is a toggle.
+
+### 2. Hide the Months card when the year has no data
+
+Supersedes 007's “empty year still renders the 12-row month table”.
+
+- In `reports-yearly.hbs`, wrap the `Months` card in `{{#unless isEmpty}}` and
+  give it `id="months-card"`. When `isEmpty` is true (year has no matching
+  transactions, including filtered-to-nothing), render only:
+  `#reports-alert`, the filter card, the three totals cards, and
+  `.app-empty-state` (with `Import a CSV` CTA). Do **not** render
+  `#months-card`, the transposed table, or any chart cards.
+- Empty month behavior is unchanged (no months card exists there).
+- Non-empty year still renders the Months card below the side-by-side chart
+  cards as before.
+
+### 3. Consistent report control styling & dark range pill
+
+Unifies the sizes/styles of report filter and card-header controls.
+
+- Add design token `--buu-control-height: 2.375rem` (38px) in `app.css` `:root`
+  (and document it in `docs/style-guide.md`).
+- All pill controls in the report filter card and report card headers share the
+  same height, pill radius, horizontal padding, font size/weight, and vertical
+  alignment:
+  - `#report-year` and `#report-month` (`.form-select.app-filter-select`),
+  - the Tags dropdown button and `#clear-filters` (`.btn.app-pill`),
+  - `.app-count-pill`,
+  - `#range-toggle` (`.btn.app-pill.app-pill--dark.dropdown-toggle`),
+  - `.app-segmented` toggles (`#series-toggle`, `#tag-series-toggle`,
+    `#daily-series-toggle`).
+- CSS contract:
+  - `.app-filter-select`, `.app-filter-card .app-pill`, `.app-count-pill`,
+    `.app-card-head .app-pill`, and `.app-segmented` use
+    `height: var(--buu-control-height); box-sizing: border-box;` with
+    `display: inline-flex; align-items: center;` where applicable; selects use
+    `padding: 0 2.25rem 0 .95rem; line-height: 1.2;`; pill buttons/count use
+    `padding: 0 .95rem; font-size: .82rem; font-weight: 600; line-height: 1.2;`.
+  - `.app-segmented` keeps padding `.2rem` and its inner `.btn` fills the
+    height (`height: 100%; display: inline-flex; align-items: center;
+    padding: 0 .9rem; font-size: .8rem; line-height: 1;`).
+  - The `#range-toggle` (and class `.app-pill--dark`) uses a dark
+    pill: `background-color: var(--buu-ink); border-color: var(--buu-ink);
+    color: #fff;` (Bootstrap overrides with `!important` where needed),
+    hover/focus background `var(--buu-ink-soft)` with white text, and a white
+    caret via `currentColor`. Keep `.app-pill` radius `999px`.
+  - Sibling controls are the same size: the series toggle, tag/daily series
+    toggles, and range dropdown all equal `--buu-control-height`; no card-header
+    control is visually taller/shorter than its siblings.
+- Update `reports-yearly.hbs` `#range-toggle` classes to
+  `btn app-pill app-pill--dark dropdown-toggle` (remove `btn-outline-secondary`).
+
+### Acceptance criteria deltas (007.3)
+
+Update `tests/browser/reports.ui.test.js` and `ui-refresh.ui.test.js` (and add
+CSS/token checks to `tests/uiTokens.test.js` if appropriate).
+
+`[unit]`
+
+- [ ] `[unit]` Given `src/client/css/app.css`, then `:root` defines
+      `--buu-control-height: 2.375rem` and `.app-pill--dark` uses
+      `--buu-ink` with white text.
+
+`[browser]`
+
+- [ ] `[browser]` Given `#/reports/2026` with a tag legend, when I click
+      `button[data-filter-tag="<id>"]`, then the URL gains `?tags=<id>` and the
+      button has `active` + `aria-pressed="true"`; clicking the same button
+      again removes the query string (`#/reports/2026`), the filter clears, and
+      the button no longer has `active`/has `aria-pressed="false"`.
+- [ ] `[browser]` Given a different filter tag is selected, clicking another
+      legend tag replaces the filter with that tag (query has only the new id);
+      clicking the active tag clears both tags and untagged.
+- [ ] `[browser]` Given the Untagged legend button, clicking it sets
+      `?untagged=1` with `active`/`aria-pressed="true"`; clicking it again
+      clears the query and filter (same on monthly view preserving the month
+      path).
+- [ ] `[browser]` Given an empty year `#/reports/2030`, then `#months-card` and
+      any `tr[data-metric]` rows are absent; only filter card, three totals
+      cards, and `.app-empty-state` (message + Import CTA) render; no chart
+      instances are created. A non-empty year still renders `#months-card` with
+      its transposed table.
+- [ ] `[browser]` Given `#/reports/2026` with data, then `#range-toggle` has
+      classes `app-pill` and `app-pill--dark` (not `btn-outline-secondary`) and
+      the same computed/CSS control-height contract as the sibling
+      `#series-toggle`; `#report-year`, `#report-month`, Tags button,
+      `#clear-filters`, and `.app-count-pill` all share the
+      `.app-filter-card` pill control styling (all carry the expected classes
+      and the CSS token is defined).
+- [ ] `[browser]` All existing report tests (range dropdown, series toggles,
+      daily line chart, compact legend/total, transposed month table, filter
+      card/context, pagination, tag filtering) remain green after updating
+      toggle/empty-year expectations.
+
+`[browser-manual]`
+
+- [ ] In a real browser, the `Last 6 months` pill is dark ink with white text
+      and a white caret, matches the height of the
+      Expenses/Income/Net segmented toggle beside it, and all report filter-card
+      controls (Year/Month selects, Tags, Clear, count pill) have the same
+      pill height and visual weight.
+- [ ] Active legend filter items (tag or Untagged) are visually distinguishable
+      from inactive items beyond colour alone (e.g. highlight/background/pressed
+      state).

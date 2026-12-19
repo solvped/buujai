@@ -6,19 +6,61 @@
 {{#if isEmpty}}
   {{> empty-state}}
 {{else}}
-  <section class="app-card" id="monthly-by-tag-card">
-    <div class="app-card-head">
-      <h2 class="app-card-title">By tag</h2>
-    </div>
-    <div class="row g-4 align-items-center">
-      <div class="col-md-5">
-        <div class="report-chart" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 280px">
-          <canvas id="tag-doughnut"></canvas>
+  <div class="row row-cols-1 row-cols-lg-2 g-3 align-items-stretch">
+    <div class="col">
+      <section class="app-card h-100" id="monthly-daily-card">
+        <div class="app-card-head">
+          <h2 class="app-card-title">Daily spending</h2>
+          <div class="app-toolbar">
+            <div class="btn-group app-segmented" id="daily-series-toggle" role="group" aria-label="Daily spending series">
+              <button type="button" class="btn{{#if dailyIsExpense}} active{{/if}}" data-daily-series="expense">Expenses</button>
+              <button type="button" class="btn{{#if dailyIsIncome}} active{{/if}}" data-daily-series="income">Income</button>
+              <button type="button" class="btn{{#if dailyIsNet}} active{{/if}}" data-daily-series="net">Net</button>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="col-md-7">{{> tag-breakdown-table}}</div>
+        <div class="report-chart" role="img" aria-label="{{dailyAriaLabel}}" style="height: 300px">
+          {{#if hasDailySeries}}
+            <canvas id="daily-line"></canvas>
+          {{else}}
+            <p id="daily-series-empty" class="text-body-secondary">No {{dailySeriesLabel}} by day.</p>
+          {{/if}}
+        </div>
+      </section>
     </div>
-  </section>
+    <div class="col">
+      <section class="app-card h-100" id="monthly-by-tag-card">
+        <div class="app-card-head">
+          <h2 class="app-card-title">By tag</h2>
+          <div class="app-toolbar">
+            <div class="btn-group app-segmented" id="tag-series-toggle" role="group" aria-label="By tag series">
+              <button type="button" class="btn{{#if tagIsExpense}} active{{/if}}" data-tag-series="expense">Expenses</button>
+              <button type="button" class="btn{{#if tagIsIncome}} active{{/if}}" data-tag-series="income">Income</button>
+              <button type="button" class="btn{{#if tagIsNet}} active{{/if}}" data-tag-series="net">Net</button>
+            </div>
+          </div>
+        </div>
+        <div class="row g-3 align-items-center">
+          <div class="col-12 col-sm-5">
+            {{#if hasTagSeries}}
+              <div class="report-chart" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 220px">
+                <canvas id="tag-doughnut"></canvas>
+              </div>
+            {{else}}
+              <p id="tag-series-empty" class="text-body-secondary">No {{tagSeriesLabel}} by tag.</p>
+            {{/if}}
+            <div class="app-tag-total" id="tag-total">
+              <span class="app-tag-total-label">Total {{tagSeriesLabel}}</span>
+              <span class="app-tag-total-value">{{tagTotalDisplay}}</span>
+            </div>
+          </div>
+          <div class="col-12 col-sm-7">
+            {{> tag-legend}}
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
 
   <section class="app-card" id="monthly-transactions-card">
     <div class="app-card-head">

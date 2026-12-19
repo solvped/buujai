@@ -1,0 +1,34 @@
+<div class="app-tag-legend" id="tag-legend">
+  {{#each legend.tags}}
+    <button type="button" class="app-tag-legend-item{{#if this.active}} active{{/if}}" data-filter-tag="{{this.tagId}}" aria-label="Filter by {{this.name}}" aria-pressed="{{#if this.active}}true{{else}}false{{/if}}">
+      <span class="app-tag-legend-icon" style="background-color: {{this.color}}" aria-hidden="true"></span>
+      <span class="app-tag-legend-text">
+        <span class="app-tag-legend-name">{{this.name}}</span>
+        <span class="app-tag-legend-value">{{this.valueDisplay}}</span>
+      </span>
+    </button>
+  {{/each}}
+  {{#if legend.showOthers}}
+    <button type="button" class="app-tag-legend-item app-tag-legend-others" data-action="toggle-tags" aria-expanded="false">
+      <span class="app-tag-legend-icon app-tag-legend-icon--other" aria-hidden="true"></span>
+      <span class="app-tag-legend-text">
+        <span class="app-tag-legend-name">Others</span>
+        <span class="app-tag-legend-value">{{legend.others.valueDisplay}}</span>
+      </span>
+    </button>
+  {{/if}}
+  {{#if legend.showCollapse}}
+    <button type="button" class="app-tag-legend-item app-tag-legend-collapse" data-action="toggle-tags" aria-expanded="true">
+      <span class="app-tag-legend-text"><span class="app-tag-legend-name">Show fewer</span></span>
+    </button>
+  {{/if}}
+  {{#if legend.untagged.transactionCount}}
+    <button type="button" class="app-tag-legend-item{{#if legend.untagged.active}} active{{/if}}" data-filter-untagged="true" aria-label="Filter untagged transactions" aria-pressed="{{#if legend.untagged.active}}true{{else}}false{{/if}}">
+      <span class="app-tag-legend-icon app-tag-legend-icon--untagged" aria-hidden="true"></span>
+      <span class="app-tag-legend-text">
+        <span class="app-tag-legend-name">Untagged</span>
+        <span class="app-tag-legend-value">{{legend.untagged.valueDisplay}}</span>
+      </span>
+    </button>
+  {{/if}}
+</div>

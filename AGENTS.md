@@ -84,10 +84,15 @@ require(['api'], function (api) {
   api.session.logout()
   api.transactions.get({ year: 2026, month: 3 })
   api.transactions.update({ id, occurredOn, title, amountMinor })
+  api.transactions.updateTitles({ updates: [{ id, title }] })
   api.transactions.delete({ id })
   api.imports.create({ filename, content })
-  api.imports.preview({ id, options })
-  api.imports.commit({ id, options })
+  api.imports.preview({ id, content, options })
+  api.imports.commit({ id, content, options })
+  api.imports.record({ id, record, content })
+  api.redactionRules.get()
+  api.redactionRules.save({ version, alg, iv, ciphertext })
+  api.redactionRules.delete({})
   api.tags.list()
   api.tags.create({ name, color })
   api.tagRules.create({ tagId, match, pattern })
@@ -155,9 +160,29 @@ Rules:
   targets and full-order rule reorder keep working). Report views keep the
   filter card with `#report-context` (`Overview · YYYY` / `Month YYYY`) and
   `#report-month`; the yearly month table is transposed with clickable month
-  column headers; the monthly report has no days breakdown and no breadcrumb;
-  monthly transaction rows reuse the same Edit / Edit tags / Delete row actions
-  as the transactions list via `js/components/transaction-actions.js`.
+  column headers; the monthly report has no days table and no breadcrumb
+  (it shows Daily spending + By tag side by side; `days` is restored in the
+  monthly API for that chart; Daily spending is a smooth line/area chart
+  `#daily-line` via `chart.line`); Monthly spending has an Expenses/Income/Net
+  toggle plus a dark Last 3/6 months pill dropdown; By tag is a doughnut
+  (left) + series toggle + vertical clickable DOM legend on the right
+  (`#tag-legend`, no table) with the period total under the pie (`#tag-total`);
+  clicking an active tag/Untagged legend button toggles that filter off; an
+  empty year hides the Months card; report pill/segmented controls share
+  `--buu-control-height`; monthly transaction rows reuse the same Edit / Edit
+  tags / Delete row actions as the transactions list via
+  `js/components/transaction-actions.js`.
+- **PII redaction & raw content (see `009-pii-redaction.md`).** Raw CSV content
+  is **never stored on the server**: the import wizard holds it in browser
+  memory and sends `content` on `create`/`preview`/`commit`/`record`;
+  `import_batches.raw_content` is gone (legacy values cleared/vacuumed with
+  `secure_delete = ON`). Redaction rules are validated/applied only in the
+  browser; before storage they are encrypted with AES-GCM using a key kept in
+  browser `localStorage` (`buujai.redaction.key.v1`) and persisted as an opaque
+  `redaction_vault` blob (`api.redactionRules.get/save/delete`). The server
+  never sees plaintext patterns. The `#/privacy` view masks patterns by default
+  and hosts the client-side scrub of existing titles via
+  `api.transactions.updateTitles`. Redaction is title-only.
 
 ## Browser acceptance testing
 

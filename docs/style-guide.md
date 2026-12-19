@@ -49,6 +49,7 @@ variables reliably).
 | Card radius | `--buu-radius-card` | `20px` |
 | Pill/control radius | `--buu-radius-control` | `999px` |
 | Input radius | `--buu-radius-field` | `12px` |
+| Unified pill/control height | `--buu-control-height` | `2.375rem` |
 | Sidebar / rail width | `--buu-sidebar-width` / `--buu-rail-width` | `248px` / `64px` |
 | Card / popover shadow | `--buu-shadow-card` / `--buu-shadow-pop` | see `app.css` |
 | Font stack | `--buu-font-sans` | system UI stack |
@@ -89,6 +90,10 @@ for destructive actions and errors.
 - Pill radius (`--buu-radius-control`), weight 600.
 - **Primary action:** `.btn btn-primary` (one per area — e.g. "New rule").
 - **Secondary / neutral:** `.btn btn-outline-secondary` or `.btn-secondary`.
+- **Dark pill control:** `.app-pill.app-pill--dark` (ink background, white text
+  and caret) for compact header selectors such as `#range-toggle`; all sibling
+  pill/segmented controls in a report toolbar share `--buu-control-height`
+  (`2.375rem`) and pill radius.
 - **Destructive:** `.btn btn-outline-danger` for buttons in lists/cards;
   `.btn btn-danger` only for final confirmation inside a destructive modal.
 - **Sizes:** card-header actions and row actions use `btn-sm`. A page's primary
@@ -136,19 +141,29 @@ for destructive actions and errors.
   keeping the year.
 - **Yearly overview:** `#monthly-spending-card` and `#by-tag-card` sit side by
   side in `.row.row-cols-1.row-cols-lg-2` (stacked below `lg`), each
-  `.app-card.h-100`. The bar chart shows trailing months adapted to card width
-  (`js/util/report-window.js`; default 6). The tag table is compact: top 5 tags
-  by expense, an expandable `Others` row, and the Untagged row; rows are
-  clickable to filter (`tr[data-filter-tag]`, `tr[data-filter-untagged]`) — no
-  Filter button column.
+  `.app-card.h-100`. Monthly spending has the Expenses/Income/Net `#series-toggle`
+  plus a pill dropdown `#range-toggle` / `#range-menu` (`Last 3 months` /
+  `Last 6 months`, default 6; trailing months of the selected year; no adaptive
+  width/resize logic). By tag is a doughnut (`showLegend: false`) on the left
+  and a vertical clickable **DOM legend** on the right (`#tag-legend`, `.row`
+  with `.col-sm-5` chart + `#tag-total`, `.col-sm-7` legend), with
+  `#tag-series-toggle` (Expenses/Income/Net): icon + name + value rows, top 5 +
+  expandable `Others` + Untagged — no table element. Net doughnut slices use
+  absolute magnitudes and show signed values in legend/tooltips.
 - **Month table** is transposed: months are columns with clickable
   `th[data-month] button.app-month-link` headers; body rows are
   `tr[data-metric="expense|income|net|count"]` with a first-column label.
-- **Monthly detail:** no Days card/table. Empty month shows only the filter
-  card, three totals cards, and `.app-empty-state` with a `btn btn-primary btn-sm`
-  Import CTA; the by-tag and transactions cards are hidden. Non-empty month
-  shows by-tag + transactions cards; transaction rows use the shared Actions
-  group and pagination footer.
+- **Monthly detail:** no Days table, but a `Daily spending` **line/area** chart
+  card (`#monthly-daily-card`, `#daily-line`, `#daily-series-toggle`) sits beside
+  the compact By tag card (`#monthly-by-tag-card`) in a two-column row; `days`
+  is present in the monthly API response for this chart. Empty month shows only
+  the filter card, three totals cards, and `.app-empty-state` with a
+  `btn btn-primary btn-sm` Import CTA; the daily, by-tag and transactions cards
+  are hidden. Non-empty month shows daily + by-tag + transactions cards;
+  transaction rows use the shared Actions group and pagination footer. Empty
+  years hide the Months card (only filter, totals, empty state); tag/untagged
+  legend buttons toggle the filter off on a second click and show an active
+  state.
 
 ### Privacy & redaction
 

@@ -10,7 +10,10 @@
 > `008-list-pagination-and-actions.md` — adds pagination to the Transactions
 > page, extracts the shared edit/tag/delete action component, and reuses those
 > actions on monthly report transaction rows (reversing the "editing from the
-> monthly report" non-goal below)
+> monthly report" non-goal below);
+> `009-pii-redaction.md` — adds `POST /api/transactions/update-titles` for
+> browser-driven PII scrubbing of existing titles (recomputes fingerprint and
+> rule tags, reports missing ids)
 
 ## Summary & motivation
 

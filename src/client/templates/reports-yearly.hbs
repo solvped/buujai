@@ -11,10 +11,19 @@
       <section class="app-card h-100" id="monthly-spending-card">
         <div class="app-card-head">
           <h2 class="app-card-title">Monthly spending</h2>
-          <div class="btn-group app-segmented" id="series-toggle" role="group" aria-label="Chart series">
-            <button type="button" class="btn{{#if isExpense}} active{{/if}}" data-series="expense">Expenses</button>
-            <button type="button" class="btn{{#if isIncome}} active{{/if}}" data-series="income">Income</button>
-            <button type="button" class="btn{{#if isNet}} active{{/if}}" data-series="net">Net</button>
+          <div class="app-toolbar">
+            <div class="btn-group app-segmented" id="series-toggle" role="group" aria-label="Chart series">
+              <button type="button" class="btn{{#if isExpense}} active{{/if}}" data-series="expense">Expenses</button>
+              <button type="button" class="btn{{#if isIncome}} active{{/if}}" data-series="income">Income</button>
+              <button type="button" class="btn{{#if isNet}} active{{/if}}" data-series="net">Net</button>
+            </div>
+            <div class="dropdown">
+              <button type="button" class="btn app-pill app-pill--dark dropdown-toggle" id="range-toggle" data-bs-toggle="dropdown" aria-expanded="false">{{rangeLabel}}</button>
+              <ul class="dropdown-menu dropdown-menu-end" id="range-menu" aria-labelledby="range-toggle">
+                <li><button type="button" class="dropdown-item{{#if isRange3}} active{{/if}}" data-range="3">Last 3 months</button></li>
+                <li><button type="button" class="dropdown-item{{#if isRange6}} active{{/if}}" data-range="6">Last 6 months</button></li>
+              </ul>
+            </div>
           </div>
         </div>
         <div class="report-chart" role="img" aria-label="{{barAriaLabel}}" style="height: 300px">
@@ -26,23 +35,44 @@
       <section class="app-card h-100" id="by-tag-card">
         <div class="app-card-head">
           <h2 class="app-card-title">By tag</h2>
-        </div>
-        {{#if hasTagExpense}}
-          <div class="report-chart mb-3" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 280px">
-            <canvas id="tag-doughnut"></canvas>
+          <div class="app-toolbar">
+            <div class="btn-group app-segmented" id="tag-series-toggle" role="group" aria-label="By tag series">
+              <button type="button" class="btn{{#if tagIsExpense}} active{{/if}}" data-tag-series="expense">Expenses</button>
+              <button type="button" class="btn{{#if tagIsIncome}} active{{/if}}" data-tag-series="income">Income</button>
+              <button type="button" class="btn{{#if tagIsNet}} active{{/if}}" data-tag-series="net">Net</button>
+            </div>
           </div>
-        {{/if}}
-        {{> tag-breakdown-table}}
+        </div>
+        <div class="row g-3 align-items-center">
+          <div class="col-12 col-sm-5">
+            {{#if hasTagSeries}}
+              <div class="report-chart" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 220px">
+                <canvas id="tag-doughnut"></canvas>
+              </div>
+            {{else}}
+              <p id="tag-series-empty" class="text-body-secondary">No {{tagSeriesLabel}} by tag.</p>
+            {{/if}}
+            <div class="app-tag-total" id="tag-total">
+              <span class="app-tag-total-label">Total {{tagSeriesLabel}}</span>
+              <span class="app-tag-total-value">{{tagTotalDisplay}}</span>
+            </div>
+          </div>
+          <div class="col-12 col-sm-7">
+            {{> tag-legend}}
+          </div>
+        </div>
       </section>
     </div>
   </div>
 {{/if}}
 
-<section class="app-card">
-  <div class="app-card-head">
-    <h2 class="app-card-title">Months</h2>
-  </div>
-  {{> month-table}}
-</section>
+{{#unless isEmpty}}
+  <section class="app-card" id="months-card">
+    <div class="app-card-head">
+      <h2 class="app-card-title">Months</h2>
+    </div>
+    {{> month-table}}
+  </section>
+{{/unless}}
 
 <div id="reports-modals"></div>

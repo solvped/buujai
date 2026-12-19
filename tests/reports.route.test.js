@@ -141,7 +141,7 @@ describe('GET /api/reports/monthly', () => {
     expect((await body(res)).error.code).toBe('INVALID_MONTH');
   });
 
-  test('returns both breakdowns and no days key', async () => {
+  test('returns both breakdowns and 31 days in the 003 shape', async () => {
     const { db, req } = setup();
     const tag = addTag(db, 'a');
     addTx(db, { occurredOn: '2026-03-02', amountMinor: -1000, tags: [tag] });
@@ -150,8 +150,26 @@ describe('GET /api/reports/monthly', () => {
     const res = await req('GET', '/api/reports/monthly?year=2026&month=3');
     expect(res.status).toBe(200);
     const { data } = await body(res);
-    expect('days' in data).toBe(false);
+    expect(data.days).toHaveLength(31);
+    expect(data.days[1]).toEqual({
+      day: 2,
+      date: '2026-03-02',
+      expenseMinor: 1000,
+      incomeMinor: 0,
+      netMinor: -1000,
+      transactionCount: 1,
+    });
+    expect(data.days[0]).toEqual({
+      day: 1,
+      date: '2026-03-01',
+      expenseMinor: 0,
+      incomeMinor: 0,
+      netMinor: 0,
+      transactionCount: 0,
+    });
     expect(data.totals).toBeDefined();
+    expect(data.totals.expenseMinor).toBe(1500);
+    expect(data.totals.transactionCount).toBe(2);
     expect(data.byTag).toHaveLength(1);
     expect(data.untagged).toBeDefined();
     expect(data.transactions).toHaveLength(2);
@@ -182,11 +200,13 @@ describe('GET /api/reports/monthly', () => {
     expect((await body(res)).error.code).toBe('INVALID_PAGINATION');
   });
 
-  test('days is absent for February in a leap and a non-leap year', async () => {
+  test('days has 29 entries for February 2028 and 28 for February 2026', async () => {
     const { req } = setup();
     const leap = (await body(await req('GET', '/api/reports/monthly?year=2028&month=2'))).data;
     const nonLeap = (await body(await req('GET', '/api/reports/monthly?year=2026&month=2'))).data;
-    expect('days' in leap).toBe(false);
-    expect('days' in nonLeap).toBe(false);
+    expect(leap.days).toHaveLength(29);
+    expect(leap.days[28].date).toBe('2028-02-29');
+    expect(nonLeap.days).toHaveLength(28);
+    expect(nonLeap.days[27].date).toBe('2026-02-28');
   });
 });
