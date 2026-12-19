@@ -29,6 +29,7 @@ describe('006 UI refresh — design tokens & offline assets', () => {
       '--buu-accent-strong': '#c94812',
       '--buu-radius-card': '20px',
       '--buu-control-height': '2.375rem',
+      '--buu-info-soft': '#eaf2ff',
       '--buu-sidebar-width': '248px',
       '--buu-rail-width': '64px',
     };
@@ -54,6 +55,26 @@ describe('006 UI refresh — design tokens & offline assets', () => {
     expect(css).toMatch(/\.app-count-pill\s*\{[^}]*height\s*:\s*var\(--buu-control-height\)/);
     expect(css).toMatch(/\.app-segmented\s*\{[^}]*height\s*:\s*var\(--buu-control-height\)/);
     expect(css).toMatch(/\.app-card-head \.app-pill[^{]*\{[^}]*height\s*:\s*var\(--buu-control-height\)/);
+  });
+
+  test('009.3 app.css defines standalone admonition cards with info/warning/danger modifiers', () => {
+    const css = read('css/app.css');
+    const base = /\.app-admonition\s*\{([^}]*)\}/.exec(css);
+    expect(base).toBeTruthy();
+    expect(base[1]).toMatch(/border-radius\s*:\s*var\(--buu-radius-card\)/);
+    expect(base[1]).toMatch(/padding\s*:\s*1\.25rem\s+1\.5rem/);
+    expect(base[1]).toMatch(/box-shadow\s*:\s*var\(--buu-shadow-card\)/);
+    const info = /\.app-admonition--info\s*\{([^}]*)\}/.exec(css);
+    expect(info).toBeTruthy();
+    expect(info[1]).toMatch(/background-color\s*:\s*var\(--buu-info-soft\)/);
+    const warning = /\.app-admonition--warning\s*\{([^}]*)\}/.exec(css);
+    expect(warning).toBeTruthy();
+    expect(warning[1]).toMatch(/background-color\s*:\s*var\(--buu-warning-soft\)/);
+    expect(css).toMatch(/\.app-admonition--warning\s+strong\s*\{[^}]*color\s*:\s*var\(--buu-warning\)/);
+    const danger = /\.app-admonition--danger\s*\{([^}]*)\}/.exec(css);
+    expect(danger).toBeTruthy();
+    expect(danger[1]).toMatch(/background-color\s*:\s*var\(--buu-danger-soft\)/);
+    expect(css).toMatch(/\.app-admonition--danger\s+strong\s*\{[^}]*color\s*:\s*var\(--buu-danger\)/);
   });
 
   test('no external http/https stylesheet, script, font, or @import URL exists', () => {

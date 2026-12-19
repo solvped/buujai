@@ -5,11 +5,12 @@ define(
   [
     '../api',
     '../util/session',
+    '../components/redaction-vault',
     'hbs!templates/partials/auth-hero',
     'hbs!templates/login',
     'hbs!templates/setup',
   ],
-  function (api, session, authHeroTpl, loginTpl, setupTpl) {
+  function (api, session, vault, authHeroTpl, loginTpl, setupTpl) {
   'use strict';
 
   /** @type {HTMLElement|null} */
@@ -113,22 +114,28 @@ define(
         fail('Password must be at least 8 characters');
         return;
       }
-      startRequest(api.session.setup({ email: email, password: password }));
+      startRequest(api.session.setup({ email: email, password: password }), password);
       return;
     }
 
-    startRequest(api.session.login({ email: email, password: password }));
+    startRequest(api.session.login({ email: email, password: password }), password);
   }
 
-  function startRequest(promise) {
+  function startRequest(promise, password) {
     busy = true;
     render();
     promise
       .then(function (data) {
-        busy = false;
-        session.setUser(data && data.user ? data.user : null, data ? data.expiresAt : null);
-        session.clearNotice();
-        window.location.hash = readNext();
+        // Auto-unlock the password-derived redaction vault before navigating;
+        // failures resolve without blocking login.
+        return vault.autoUnlock(password).catch(function () {
+          return null;
+        }).then(function () {
+          busy = false;
+          session.setUser(data && data.user ? data.user : null, data ? data.expiresAt : null);
+          session.clearNotice();
+          window.location.hash = readNext();
+        });
       })
       .catch(function (err) {
         busy = false;

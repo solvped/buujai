@@ -5,6 +5,7 @@ import {
   updateTransaction,
   deleteTransaction,
   deleteTransactions,
+  updateTransactionTitles,
 } from '../services/transactions.js';
 
 /**
@@ -182,6 +183,18 @@ export async function remove(req, { params, db }) {
 export async function bulkDelete(req, { db }) {
   const body = await readJson(req);
   return ok(deleteTransactions(db, body.ids));
+}
+
+/**
+ * `POST /api/transactions/update-titles` — bulk title-only update used by the
+ * client-side PII scrub. Atomic; recomputes fingerprints and rule tags.
+ * @param {Request} req
+ * @param {{db: import('bun:sqlite').Database}} ctx
+ * @returns {Promise<Response>}
+ */
+export async function updateTitles(req, { db }) {
+  const body = await readJson(req);
+  return ok(updateTransactionTitles(db, body ? body.updates : undefined));
 }
 
 /**

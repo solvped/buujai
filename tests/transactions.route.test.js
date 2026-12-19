@@ -166,8 +166,8 @@ describe('DELETE /api/transactions/:id', () => {
     const batchId = Number(
       db
         .query(
-          `INSERT INTO import_batches (filename, byte_size, raw_content, status, imported_count, created_at)
-           VALUES ('x.csv', 10, 'x', 'committed', 5, ?)`
+          `INSERT INTO import_batches (filename, byte_size, status, imported_count, created_at)
+           VALUES ('x.csv', 10, 'committed', 5, ?)`
         )
         .run(now()).lastInsertRowid
     );
@@ -232,6 +232,122 @@ describe('POST /api/transactions/bulk-delete', () => {
     const res = await req('POST', '/api/transactions/bulk-delete', { ids: [1] }, { authenticated: false });
     expect(res.status).toBe(401);
     expect((await body(res)).error.code).toBe('UNAUTHENTICATED');
+  });
+});
+
+describe('POST /api/transactions/update-titles', () => {
+  test('updates a title and recomputes the 001 fingerprint', async () => {
+    const { fingerprint } = await import('../src/server/services/import.js');
+    const { db, req } = setup();
+    const id = addTx(db, { title: 'Payment John Smith', occurredOn: '2026-03-02', amountMinor: -4210 });
+
+    const res = await req('POST', '/api/transactions/update-titles', {
+      updates: [{ id, title: 'Payment ***' }],
+    });
+    expect(res.status).toBe(200);
+    const { data } = await body(res);
+    expect(data).toEqual({ updated: 1, updatedIds: [id], missingIds: [] });
+
+    const row = db.query('SELECT * FROM transactions WHERE id = ?').get(id);
+    expect(row.title).toBe('Payment ***');
+    expect(row.occurred_on).toBe('2026-03-02');
+    expect(row.amount_minor).toBe(-4210);
+    expect(row.currency).toBe('EUR');
+    expect(row.fingerprint).toBe(
+      fingerprint({ occurredOn: '2026-03-02', title: 'Payment ***', amountMinor: -4210, currency: 'EUR' })
+    );
+  });
+
+  test('re-evaluates enabled rule tags and leaves manual tags untouched', async () => {
+    const { db, req } = setup();
+    const groceries = addTag(db, 'groceries');
+    const manualTag = addTag(db, 'manual');
+    addRule(db, groceries, 'REWE');
+    const id = addTx(db, { title: 'REWE John Smith' });
+    assign(db, id, groceries, 'rule');
+    assign(db, id, manualTag, 'manual');
+
+    const res = await req('POST', '/api/transactions/update-titles', {
+      updates: [{ id, title: '*** John Smith' }],
+    });
+    expect(res.status).toBe(200);
+    const rows = db
+      .query('SELECT tag_id, source FROM transaction_tags WHERE transaction_id = ? ORDER BY tag_id')
+      .all(id);
+    expect(rows).toEqual([{ tag_id: manualTag, source: 'manual' }]);
+
+    // A title that starts matching adds a rule tag.
+    const id2 = addTx(db, { title: 'Cafe' });
+    const res2 = await req('POST', '/api/transactions/update-titles', {
+      updates: [{ id: id2, title: 'REWE Markt' }],
+    });
+    expect(res2.status).toBe(200);
+    const rows2 = db.query('SELECT tag_id, source FROM transaction_tags WHERE transaction_id = ?').all(id2);
+    expect(rows2).toEqual([{ tag_id: groceries, source: 'rule' }]);
+  });
+
+  test('reports missing ids while still updating existing ones', async () => {
+    const { db, req } = setup();
+    const id = addTx(db, { title: 'One' });
+    const res = await req('POST', '/api/transactions/update-titles', {
+      updates: [
+        { id, title: 'Redacted' },
+        { id: 999, title: 'Ghost' },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const { data } = await body(res);
+    expect(data).toEqual({ updated: 1, updatedIds: [id], missingIds: [999] });
+    expect(db.query('SELECT title FROM transactions WHERE id = ?').get(id).title).toBe('Redacted');
+  });
+
+  test('invalid payloads are rejected atomically with the spec error codes', async () => {
+    const { db, req } = setup();
+    const id = addTx(db, { title: 'Original' });
+    const before = db.query('SELECT * FROM transactions WHERE id = ?').get(id);
+
+    const cases = [
+      [{ updates: [] }, 'INVALID_UPDATES'],
+      [{ updates: new Array(501).fill({ id: 1, title: 'x' }) }, 'INVALID_UPDATES'],
+      [{ updates: [{ id, title: 'A' }, { id, title: 'B' }] }, 'INVALID_UPDATES'],
+      [{ updates: [{ id, title: 'A', extra: true }] }, 'INVALID_UPDATES'],
+      [{ updates: [{ id: 0, title: 'A' }] }, 'INVALID_UPDATES'],
+      [{ updates: [{ id, title: 'A' }, { id: 'bad', title: 'B' }] }, 'INVALID_UPDATES'],
+      [{ updates: [{ id, title: '   ' }] }, 'MISSING_TITLE'],
+      [{ updates: [{ id, title: 'x'.repeat(513) }] }, 'TITLE_TOO_LONG'],
+    ];
+    for (const [payload, code] of cases) {
+      const res = await req('POST', '/api/transactions/update-titles', payload);
+      expect(res.status).toBe(422);
+      expect((await body(res)).error.code).toBe(code);
+    }
+    const after = db.query('SELECT * FROM transactions WHERE id = ?').get(id);
+    expect(after).toEqual(before);
+  });
+
+  test('malformed JSON is 400 and unauthenticated is 401', async () => {
+    const { db, req } = setup();
+    const id = addTx(db);
+    const unauth = await req(
+      'POST',
+      '/api/transactions/update-titles',
+      { updates: [{ id, title: 'X' }] },
+      { authenticated: false }
+    );
+    expect(unauth.status).toBe(401);
+    expect((await body(unauth)).error.code).toBe('UNAUTHENTICATED');
+
+    const fetch = createFetchHandler(db);
+    const auth = seedAuth(db);
+    const malformed = await fetch(
+      new Request('http://localhost/api/transactions/update-titles', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: auth.cookie },
+        body: '{bad json',
+      })
+    );
+    expect(malformed.status).toBe(400);
+    expect((await malformed.json()).error.code).toBe('MALFORMED_JSON');
   });
 });
 

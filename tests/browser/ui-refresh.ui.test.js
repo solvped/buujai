@@ -36,7 +36,7 @@ function reportDb() {
 }
 
 describe('006 UI refresh — shell, navigation & icons', () => {
-  test('authenticated boot renders the shell, 5 nav links, Overview title and one h1', async () => {
+  test('authenticated boot renders the shell, 6 nav links, Overview title and one h1', async () => {
     const { db } = reportDb();
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#monthly-bar'), { label: 'yearly report rendered' });
@@ -52,7 +52,12 @@ describe('006 UI refresh — shell, navigation & icons', () => {
       '#/import',
       '#/tags',
       '#/rules',
+      '#/privacy',
     ]);
+    const privacyLink = env.$('#app-nav a.app-nav-link[data-nav="privacy"]');
+    expect(privacyLink).toBeTruthy();
+    expect(privacyLink.getAttribute('href')).toBe('#/privacy');
+    expect(privacyLink.querySelector('svg.app-icon use[href="#icon-privacy"]')).toBeTruthy();
     expect(env.$('#app-topbar-title').textContent.trim()).toBe('Overview');
 
     const overview = env.$('#app-nav a.app-nav-link[data-nav="overview"]');
@@ -88,6 +93,7 @@ describe('006 UI refresh — shell, navigation & icons', () => {
       ['#/import', 'Import', 'import'],
       ['#/tags', 'Tags', 'tags'],
       ['#/rules', 'Rules', 'rules'],
+      ['#/privacy', 'Privacy', 'privacy'],
     ];
     for (const [hash, title, key] of expected) {
       await env.goto(hash);
@@ -96,7 +102,7 @@ describe('006 UI refresh — shell, navigation & icons', () => {
       });
       expect(env.$$('#app-nav a.app-nav-link.active').map((a) => a.getAttribute('data-nav'))).toEqual([key]);
       expect(env.$('#app-nav')).toBeTruthy();
-      expect(env.$$('#app-nav a.app-nav-link').length).toBe(5);
+      expect(env.$$('#app-nav a.app-nav-link').length).toBe(6);
     }
   });
 

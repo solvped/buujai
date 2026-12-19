@@ -13,9 +13,11 @@ define(
     './views/transactions',
     './views/tags',
     './views/rules',
+    './views/privacy',
     './views/reports',
     './views/auth',
     './util/session',
+    './components/redaction-vault',
     './api',
     'hbs!templates/partials/app-nav',
     'hbs!templates/partials/app-topbar',
@@ -25,9 +27,11 @@ define(
     transactionsView,
     tagsView,
     rulesView,
+    privacyView,
     reportsView,
     authView,
     session,
+    vault,
     api,
     appNavTpl,
     appTopbarTpl
@@ -42,6 +46,7 @@ define(
       { key: 'import', label: 'Import', href: '#/import', icon: 'import' },
       { key: 'tags', label: 'Tags', href: '#/tags', icon: 'tags' },
       { key: 'rules', label: 'Rules', href: '#/rules', icon: 'rules' },
+      { key: 'privacy', label: 'Privacy', href: '#/privacy', icon: 'privacy' },
     ];
 
     // Order matters: auth routes before `#/`; the catch-all `#/` must come last.
@@ -52,6 +57,7 @@ define(
       { hash: '#/transactions', view: transactionsView },
       { hash: '#/tags', view: tagsView },
       { hash: '#/rules', view: rulesView },
+      { hash: '#/privacy', view: privacyView },
       { hash: '#/reports', view: reportsView },
       { hash: '#/', view: reportsView },
     ];
@@ -108,6 +114,7 @@ define(
         { prefix: '#/import', key: 'import', title: 'Import' },
         { prefix: '#/tags', key: 'tags', title: 'Tags' },
         { prefix: '#/rules', key: 'rules', title: 'Rules' },
+        { prefix: '#/privacy', key: 'privacy', title: 'Privacy' },
         { prefix: '#/reports', key: 'overview', title: 'Overview' },
       ];
       candidates.sort(function (a, b) {
@@ -192,6 +199,7 @@ define(
         .logout()
         .catch(function () {})
         .then(function () {
+          vault.clearMemory();
           session.clear();
           session.clearNotice();
           window.location.hash = '#/login';
@@ -205,6 +213,7 @@ define(
       setTimeout(function () {
         handlingUnauthenticated = false;
         if (!session.getState().authenticated) return;
+        vault.clearMemory();
         session.clear();
         session.setNotice('Your session expired. Please sign in again.');
         var hash = normalizeHash();

@@ -154,6 +154,42 @@ export async function login(req, { db }) {
 }
 
 /**
+ * `POST /api/session/verify` (authenticated) — check the current account
+ * password without creating, extending, rotating, or deleting the session.
+ * Used only before creating the password-derived redaction vault.
+ * @param {Request} req
+ * @param {{db: import('bun:sqlite').Database, user: {id: number}}} ctx
+ * @returns {Promise<Response>}
+ */
+export async function verify(req, { db, user }) {
+  const body = await readJson(req);
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ApiError('INVALID_PASSWORD', 'Password is required', 422);
+  }
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== 'password') {
+    throw new ApiError('INVALID_PASSWORD', 'Request must contain only password', 422);
+  }
+  if (typeof body.password !== 'string' || body.password === '') {
+    throw new ApiError('INVALID_PASSWORD', 'Password is required', 422);
+  }
+
+  const account = db.query('SELECT id, password_hash FROM users WHERE id = ?').get(user.id);
+  let valid = false;
+  if (account) {
+    try {
+      valid = await verifyPassword(body.password, account.password_hash);
+    } catch {
+      valid = false;
+    }
+  }
+  if (!valid) {
+    throw new ApiError('INVALID_PASSWORD', 'Incorrect password', 401);
+  }
+  return ok({ valid: true });
+}
+
+/**
  * `POST /api/session/logout` (public, idempotent) — delete the current session.
  * @param {Request} req
  * @param {{db: import('bun:sqlite').Database}} ctx

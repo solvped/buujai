@@ -82,6 +82,7 @@ require(['api'], function (api) {
   api.session.setup({ email, password })
   api.session.login({ email, password })
   api.session.logout()
+  api.session.verify({ password })
   api.transactions.get({ year: 2026, month: 3 })
   api.transactions.update({ id, occurredOn, title, amountMinor })
   api.transactions.updateTitles({ updates: [{ id, title }] })
@@ -91,7 +92,7 @@ require(['api'], function (api) {
   api.imports.commit({ id, content, options })
   api.imports.record({ id, record, content })
   api.redactionRules.get()
-  api.redactionRules.save({ version, alg, iv, ciphertext })
+  api.redactionRules.save({ version: 2, alg: 'AES-GCM', kdf: 'PBKDF2-SHA-256', iterations, salt, iv, ciphertext })
   api.redactionRules.delete({})
   api.tags.list()
   api.tags.create({ name, color })
@@ -156,8 +157,11 @@ Rules:
   `templates/partials/pagination.hbs` (`#page-prev` / `#page-next`,
   `pageStart–pageEnd of total`, 50 rows per page; footer hidden when `total` is
   0). Transactions paginate server-side via the existing `limit`/`offset` API;
-  Tags and Rules paginate their full in-memory lists client-side (so merge
-  targets and full-order rule reorder keep working). Report views keep the
+  Tags, Rules, and the Privacy redaction-rules table paginate their full
+  in-memory lists client-side (so merge targets and full-order rule reorder
+  keep working). List actions belong in the table card's `.app-card-head`
+  `.app-toolbar` (secondary actions left of the primary action, e.g.
+  `#scrub-existing-button` left of `#new-redaction-rule` on Privacy). Report views keep the
   filter card with `#report-context` (`Overview · YYYY` / `Month YYYY`) and
   `#report-month`; the yearly month table is transposed with clickable month
   column headers; the monthly report has no days table and no breadcrumb
@@ -177,12 +181,30 @@ Rules:
   memory and sends `content` on `create`/`preview`/`commit`/`record`;
   `import_batches.raw_content` is gone (legacy values cleared/vacuumed with
   `secure_delete = ON`). Redaction rules are validated/applied only in the
-  browser; before storage they are encrypted with AES-GCM using a key kept in
-  browser `localStorage` (`buujai.redaction.key.v1`) and persisted as an opaque
-  `redaction_vault` blob (`api.redactionRules.get/save/delete`). The server
-  never sees plaintext patterns. The `#/privacy` view masks patterns by default
-  and hosts the client-side scrub of existing titles via
-  `api.transactions.updateTitles`. Redaction is title-only.
+  browser. Before storage the rule list is encrypted with AES-256-GCM under a
+  key **derived from the account password** (PBKDF2-SHA-256, random per-vault
+  salt, 600 000 iterations); only the derived non-extractable `CryptoKey` and
+  decrypted rules live in JS memory for the page session — **no key is stored
+  in browser storage**. Logging in auto-unlocks the vault from the typed
+  password; a page reload with an active session locks it. While locked, only
+  standalone full-yellow admonition cards are shown on `#/privacy`
+  (`#vault-locked-card`) and `#/import` (`#import-vault-locked-card`; copy says
+  rules are required to import) — Import is blocked until unlocked, with no
+  unredacted/skip path; `#/transactions`, reports, tags and rules stay usable.
+  Admonition cards (`.app-admonition--info|--warning|--danger`, see
+  `docs/style-guide.md`) are standalone coloured cards with no white wrapper and
+  bold key phrases only; `#privacy-info-admonition` sits above the rules card.
+  All forms live in modals: the shared `#vault-password-modal` is the only
+  unlock form on both Privacy and Import, and closes before the rule form opens
+  (never stack modals). Vault creation verifies the password via
+  `api.session.verify`. The server stores an opaque `redaction_vault` blob
+  plus non-secret KDF params (`api.redactionRules.get/save/delete`) and never
+  sees plaintext patterns; any vault row means rules exist (deleting the last
+  rule deletes the row). The `#/privacy` view is one `Redaction rules` card with
+  `#scrub-existing-button` left of `#new-redaction-rule`, a paginated rule table
+  with plaintext patterns visible while unlocked, and hosts the client-side
+  scrub of existing titles via `api.transactions.updateTitles`. Redaction is
+  title-only. See `009-pii-redaction.md` (Revision 009.2).
 
 ## Browser acceptance testing
 

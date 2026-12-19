@@ -1,0 +1,19 @@
+<div class="modal fade" id="redaction-delete-modal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Delete redaction rule</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="redaction-delete-alert"></div>
+        <p id="redaction-delete-text">Delete this redaction rule? This cannot be undone.</p>
+        <p class="text-body-secondary mb-0">Pattern: <code>{{pattern}}</code></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="redaction-delete-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="redaction-delete-confirm">Delete</button>
+      </div>
+    </div>
+  </div>
+</div>

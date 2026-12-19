@@ -181,35 +181,33 @@ function loadBatch(db, id) {
 }
 
 /**
- * @param {object} batch
- * @returns {object}
+ * Read the CSV `content` supplied per request and enforce the upload limit.
+ * Content is parsed in memory and never persisted.
+ * @param {object} body
+ * @returns {string}
+ * @throws {ApiError} `INVALID_CONTENT`, `UPLOAD_TOO_LARGE`
  */
-function structureForBatch(batch) {
-  if (batch.raw_content == null) {
-    throw new ApiError('IMPORT_DISCARDED', `Import ${batch.id} has no stored content`, 409);
+function requireContent(body) {
+  if (!body || typeof body.content !== 'string') {
+    throw new ApiError('INVALID_CONTENT', 'content is required and must be a string', 422);
   }
-  return detectStructure(batch.raw_content);
+  const byteSize = Buffer.byteLength(body.content, 'utf8');
+  if (byteSize > MAX_UPLOAD_BYTES) {
+    throw new ApiError('UPLOAD_TOO_LARGE', `Upload exceeds the ${MAX_UPLOAD_BYTES} byte limit`, 413);
+  }
+  return body.content;
 }
 
 /**
- * @param {object} batch
- * @returns {object}
+ * @param {string[][]} records
+ * @returns {number}
  */
-function storedStructure(batch) {
-  return {
-    delimiter: batch.detected_delimiter,
-    delimiterConfidence: null,
-    columnCount: null,
-    modalColumnCount: null,
-    recordTotal: null,
-    recordCount: batch.row_count,
-    headerCandidates: null,
-    suggestedHeaderRow: null,
-    suggestedMapping: null,
-    detectedDateFormat: null,
-    detectedDecimalFormat: null,
-    warnings: batch.warnings_json ? JSON.parse(batch.warnings_json) : [],
-  };
+function maxColumnCount(records) {
+  let max = 0;
+  for (const record of records) {
+    if (record.length > max) max = record.length;
+  }
+  return max;
 }
 
 /**
@@ -244,10 +242,10 @@ export async function create(req, { db }) {
   const result = db
     .query(
       `INSERT INTO import_batches
-         (filename, byte_size, raw_content, detected_delimiter, detected_encoding, status, row_count, warnings_json, created_at)
-       VALUES (?, ?, ?, ?, ?, 'staged', ?, ?, ?)`
+         (filename, byte_size, detected_delimiter, detected_encoding, status, row_count, warnings_json, created_at)
+       VALUES (?, ?, ?, ?, 'staged', ?, ?, ?)`
     )
-    .run(filename, byteSize, content, structure.delimiter, encoding, structure.recordCount, JSON.stringify(warnings), now);
+    .run(filename, byteSize, structure.delimiter, encoding, structure.recordCount, JSON.stringify(warnings), now);
 
   return created({
     importId: Number(result.lastInsertRowid),
@@ -260,23 +258,39 @@ export async function create(req, { db }) {
 }
 
 /**
- * `GET /api/imports/:id` — return the structure of a staged batch.
+ * `GET /api/imports/:id` — return stored metadata only. Content is never
+ * stored on the server, so structure-derived fields are `null`.
  * @param {Request} req
  * @param {{params: Record<string,string>, db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
 export async function get(req, { params, db }) {
   const batch = loadBatch(db, params.id);
-  const structure = batch.status === 'discarded' ? storedStructure(batch) : structureForBatch(batch);
   return ok({
     importId: batch.id,
     filename: batch.filename,
     byteSize: batch.byte_size,
     encoding: batch.detected_encoding,
-    ...structure,
     status: batch.status,
+    rowCount: batch.row_count,
+    importedCount: batch.imported_count,
+    duplicateCount: batch.duplicate_count,
+    errorCount: batch.error_count,
+    delimiter: batch.detected_delimiter,
     createdAt: batch.created_at,
+    committedAt: batch.committed_at,
     options: batch.options_json ? JSON.parse(batch.options_json) : null,
+    warnings: batch.warnings_json ? JSON.parse(batch.warnings_json) : [],
+    delimiterConfidence: null,
+    columnCount: null,
+    modalColumnCount: null,
+    recordTotal: null,
+    recordCount: batch.row_count,
+    headerCandidates: null,
+    suggestedHeaderRow: null,
+    suggestedMapping: null,
+    detectedDateFormat: null,
+    detectedDecimalFormat: null,
   });
 }
 
@@ -332,14 +346,14 @@ export async function discard(req, { params, db }) {
   if (batch.status === 'committed') {
     throw new ApiError('IMPORT_ALREADY_COMMITTED', `Import ${batch.id} is already committed`, 409);
   }
-  db.query(`UPDATE import_batches SET raw_content = NULL, status = 'discarded' WHERE id = ?`).run(batch.id);
+  db.query(`UPDATE import_batches SET status = 'discarded' WHERE id = ?`).run(batch.id);
   return noContent();
 }
 
 /**
- * `GET /api/imports/:id/records/:record` — one record's cells by 1-based record
- * number. Lets the wizard label columns for a header row outside the first 10
- * `headerCandidates`.
+ * `POST /api/imports/:id/records/:record` — one record's cells by 1-based record
+ * number, parsed from the supplied `content`. Lets the wizard label columns for
+ * a header row outside the first 10 `headerCandidates`. Content is not stored.
  * @param {Request} req
  * @param {{params: Record<string,string>, db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
@@ -349,15 +363,19 @@ export async function record(req, { params, db }) {
   if (batch.status === 'discarded') {
     throw new ApiError('IMPORT_DISCARDED', `Import ${batch.id} has been discarded`, 409);
   }
-  const structure = structureForBatch(batch);
+  const body = await readJson(req);
+  const content = requireContent(body);
+  const delimiter = batch.detected_delimiter || ',';
+  const { records } = parse(content, { delimiter });
+  const recordTotal = records.length;
   const raw = String(params.record);
   const recordNumber = /^\d+$/.test(raw) ? Number(raw) : NaN;
-  if (!Number.isInteger(recordNumber) || recordNumber < 1 || recordNumber > structure.recordTotal) {
-    throw new ApiError('INVALID_RECORD', `record must be an integer in [1, ${structure.recordTotal}]`, 422);
+  if (!Number.isInteger(recordNumber) || recordNumber < 1 || recordNumber > recordTotal) {
+    throw new ApiError('INVALID_RECORD', `record must be an integer in [1, ${recordTotal}]`, 422);
   }
-  const { records } = parse(batch.raw_content, { delimiter: structure.delimiter });
+  const columnCount = maxColumnCount(records);
   const cells = (records[recordNumber - 1] || [])
-    .slice(0, structure.columnCount)
+    .slice(0, columnCount)
     .map((cell) => String(cell).slice(0, 200));
   return ok({ record: recordNumber, cells });
 }
@@ -377,12 +395,13 @@ export async function preview(req, { params, db }) {
     throw new ApiError('IMPORT_DISCARDED', `Import ${batch.id} has been discarded`, 409);
   }
   const body = await readJson(req);
-  const structure = structureForBatch(batch);
+  const content = requireContent(body);
+  const structure = detectStructure(content);
 
   validateOptionsShape(body.options);
   const options = resolveOptions(body.options || {}, structure);
   validateHeaderRow(options.headerRow, structure.recordTotal);
-  const columnCount = resolveColumnCount(batch.raw_content, options);
+  const columnCount = resolveColumnCount(content, options);
   validateMapping(options.mapping, { requireMapping: true, columnCount });
 
   let limit = body.limit === undefined ? PREVIEW_PAGE_SIZE : body.limit;
@@ -395,7 +414,7 @@ export async function preview(req, { params, db }) {
     rules: loadEnabledRules(db),
     tagNames: loadTagNames(db),
   };
-  const { rows, summary, warnings } = buildRows(batch.raw_content, options, context);
+  const { rows, summary, warnings } = buildRows(content, options, context);
 
   db.query('UPDATE import_batches SET options_json = ?, warnings_json = ? WHERE id = ?').run(
     JSON.stringify(options),
@@ -430,12 +449,13 @@ export async function commit(req, { params, db, user }) {
     throw new ApiError('IMPORT_DISCARDED', `Import ${batch.id} has been discarded`, 409);
   }
   const body = await readJson(req);
-  const structure = structureForBatch(batch);
+  const content = requireContent(body);
+  const structure = detectStructure(content);
 
   validateOptionsShape(body.options);
   const options = resolveOptions(body.options || {}, structure);
   validateHeaderRow(options.headerRow, structure.recordTotal);
-  const columnCount = resolveColumnCount(batch.raw_content, options);
+  const columnCount = resolveColumnCount(content, options);
   validateMapping(options.mapping, { requireMapping: true, columnCount });
 
   const started = Date.now();
@@ -444,7 +464,7 @@ export async function commit(req, { params, db, user }) {
     rules: loadEnabledRules(db),
     tagNames: loadTagNames(db),
   };
-  const { rows, summary, warnings } = buildRows(batch.raw_content, options, context);
+  const { rows, summary, warnings } = buildRows(content, options, context);
 
   if (summary.valid === 0 && summary.duplicates === 0) {
     throw new ApiError('NO_VALID_ROWS', 'Every record is invalid; nothing to import', 422);

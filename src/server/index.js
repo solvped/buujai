@@ -8,6 +8,7 @@ import * as tags from './routes/tags.js';
 import * as tagRules from './routes/tagRules.js';
 import * as transactions from './routes/transactions.js';
 import * as reports from './routes/reports.js';
+import * as redactionRules from './routes/redactionRules.js';
 
 /** Root of the statically served frontend. */
 const CLIENT_DIR = new URL('../client/', import.meta.url);
@@ -18,14 +19,19 @@ const ROUTES = [
   { method: 'POST', path: '/api/session/setup', handler: session.setup },
   { method: 'POST', path: '/api/session/login', handler: session.login },
   { method: 'POST', path: '/api/session/logout', handler: session.logout },
+  { method: 'POST', path: '/api/session/verify', handler: session.verify },
 
   { method: 'POST', path: '/api/imports', handler: imports.create },
   { method: 'GET', path: '/api/imports', handler: imports.list },
   { method: 'POST', path: '/api/imports/:id/preview', handler: imports.preview },
   { method: 'POST', path: '/api/imports/:id/commit', handler: imports.commit },
-  { method: 'GET', path: '/api/imports/:id/records/:record', handler: imports.record },
+  { method: 'POST', path: '/api/imports/:id/records/:record', handler: imports.record },
   { method: 'GET', path: '/api/imports/:id', handler: imports.get },
   { method: 'DELETE', path: '/api/imports/:id', handler: imports.discard },
+
+  { method: 'GET', path: '/api/redaction-rules', handler: redactionRules.get },
+  { method: 'PUT', path: '/api/redaction-rules', handler: redactionRules.save },
+  { method: 'DELETE', path: '/api/redaction-rules', handler: redactionRules.remove },
 
   { method: 'GET', path: '/api/tags', handler: tags.list },
   { method: 'POST', path: '/api/tags', handler: tags.create },
@@ -45,6 +51,7 @@ const ROUTES = [
 
   { method: 'GET', path: '/api/transactions', handler: transactions.list },
   { method: 'POST', path: '/api/transactions/bulk-delete', handler: transactions.bulkDelete },
+  { method: 'POST', path: '/api/transactions/update-titles', handler: transactions.updateTitles },
   { method: 'GET', path: '/api/transactions/:id', handler: transactions.get },
   { method: 'PUT', path: '/api/transactions/:id', handler: transactions.update },
   { method: 'DELETE', path: '/api/transactions/:id', handler: transactions.remove },

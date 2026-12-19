@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { openDatabase } from '../src/server/db/index.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Database } from 'bun:sqlite';
+import { openDatabase, runGc, STAGED_BATCH_TTL_DAYS } from '../src/server/db/index.js';
 import { createFetchHandler } from '../src/server/index.js';
-import { MAX_UPLOAD_BYTES } from '../src/server/services/import.js';
+import { MAX_UPLOAD_BYTES, fingerprint } from '../src/server/services/import.js';
 import { seedAuth } from './helpers/auth.js';
 
 /** Build an isolated app (in-memory DB + fetch handler) with an authenticated session. */
@@ -83,7 +87,7 @@ describe('POST /api/imports/:id/preview', () => {
   test('rejects unknown option keys with 422 UNKNOWN_OPTION', async () => {
     const { req } = setup();
     const id = await createImport(req);
-    const res = await req('POST', `/api/imports/${id}/preview`, { options: { bogus: 1 } });
+    const res = await req('POST', `/api/imports/${id}/preview`, { content: SIMPLE_CSV, options: { bogus: 1 } });
     expect(res.status).toBe(422);
     expect((await body(res)).error.code).toBe('UNKNOWN_OPTION');
   });
@@ -92,6 +96,7 @@ describe('POST /api/imports/:id/preview', () => {
     const { req } = setup();
     const id = await createImport(req);
     const res = await req('POST', `/api/imports/${id}/preview`, {
+      content: SIMPLE_CSV,
       options: { mapping: { date: 0, title: 1 } },
     });
     expect(res.status).toBe(422);
@@ -102,6 +107,7 @@ describe('POST /api/imports/:id/preview', () => {
     const { req } = setup();
     const id = await createImport(req);
     const res = await req('POST', `/api/imports/${id}/preview`, {
+      content: SIMPLE_CSV,
       options: { mapping: { date: 0, title: 1, amount: 9 } },
     });
     expect(res.status).toBe(422);
@@ -112,6 +118,7 @@ describe('POST /api/imports/:id/preview', () => {
     const { req } = setup();
     const id = await createImport(req);
     const res = await req('POST', `/api/imports/${id}/preview`, {
+      content: SIMPLE_CSV,
       options: { mapping: { date: 0, title: 0, amount: 2 } },
     });
     expect(res.status).toBe(422);
@@ -129,7 +136,7 @@ describe('POST /api/imports/:id/preview', () => {
       '',
     ].join('\n');
     const id = await createImport(req, csv);
-    const res = await req('POST', `/api/imports/${id}/preview`, { options: {} });
+    const res = await req('POST', `/api/imports/${id}/preview`, { content: csv, options: {} });
     expect(res.status).toBe(200);
     const { data } = await body(res);
     expect(data.summary).toEqual({ totalRecords: 4, valid: 2, duplicates: 1, errors: 1 });
@@ -150,7 +157,7 @@ describe('POST /api/imports/:id/preview', () => {
     const rows = ['date,title,amount'];
     for (let i = 1; i <= 15; i++) rows.push(`2026-03-${String(i).padStart(2, '0')},Shop ${i},-${i}.00`);
     const id = await createImport(req, rows.join('\n'));
-    const res = await req('POST', `/api/imports/${id}/preview`, { options: {}, limit: 10, offset: 0 });
+    const res = await req('POST', `/api/imports/${id}/preview`, { content: rows.join('\n'), options: {}, limit: 10, offset: 0 });
     const { data } = await body(res);
     expect(data.rows).toHaveLength(10);
     expect(data.rowsTotal).toBe(15);
@@ -159,7 +166,7 @@ describe('POST /api/imports/:id/preview', () => {
 
   test('404 for a nonexistent import', async () => {
     const { req } = setup();
-    const res = await req('POST', '/api/imports/9999/preview', { options: {} });
+    const res = await req('POST', '/api/imports/9999/preview', { content: SIMPLE_CSV, options: {} });
     expect(res.status).toBe(404);
     expect((await body(res)).error.code).toBe('IMPORT_NOT_FOUND');
   });
@@ -177,7 +184,7 @@ describe('POST /api/imports/:id/commit', () => {
       '',
     ].join('\n');
     const id = await createImport(req, csv);
-    const res = await req('POST', `/api/imports/${id}/commit`, { options: {} });
+    const res = await req('POST', `/api/imports/${id}/commit`, { content: csv, options: {} });
     expect(res.status).toBe(200);
     const { data } = await body(res);
     expect(data.imported).toBe(2);
@@ -193,18 +200,18 @@ describe('POST /api/imports/:id/commit', () => {
   test('committing an already committed batch is 409', async () => {
     const { req } = setup();
     const id = await createImport(req);
-    await req('POST', `/api/imports/${id}/commit`, { options: {} });
-    const again = await req('POST', `/api/imports/${id}/commit`, { options: {} });
+    await req('POST', `/api/imports/${id}/commit`, { content: SIMPLE_CSV, options: {} });
+    const again = await req('POST', `/api/imports/${id}/commit`, { content: SIMPLE_CSV, options: {} });
     expect(again.status).toBe(409);
     expect((await body(again)).error.code).toBe('IMPORT_ALREADY_COMMITTED');
-    const preview = await req('POST', `/api/imports/${id}/preview`, { options: {} });
+    const preview = await req('POST', `/api/imports/${id}/preview`, { content: SIMPLE_CSV, options: {} });
     expect(preview.status).toBe(409);
   });
 
   test('NO_VALID_ROWS when every record is invalid, inserting nothing', async () => {
     const { db, req } = setup();
     const id = await createImport(req, 'date,title,amount\nbad,bad,bad\n');
-    const res = await req('POST', `/api/imports/${id}/commit`, { options: {} });
+    const res = await req('POST', `/api/imports/${id}/commit`, { content: 'date,title,amount\nbad,bad,bad\n', options: {} });
     expect(res.status).toBe(422);
     expect((await body(res)).error.code).toBe('NO_VALID_ROWS');
     expect(db.query('SELECT COUNT(*) AS c FROM transactions').get().c).toBe(0);
@@ -219,7 +226,7 @@ describe('POST /api/imports/:id/commit', () => {
        WHEN NEW.title = 'BOOM' BEGIN SELECT RAISE(ABORT, 'boom'); END;`
     );
 
-    const res = await req('POST', `/api/imports/${id}/commit`, { options: {} });
+    const res = await req('POST', `/api/imports/${id}/commit`, { content: csv, options: {} });
     expect(res.status).toBe(500);
     expect((await body(res)).error.code).toBe('IMPORT_FAILED');
     expect(db.query('SELECT COUNT(*) AS c FROM transactions').get().c).toBe(0);
@@ -230,7 +237,7 @@ describe('POST /api/imports/:id/commit', () => {
     const { db, req } = setup();
     const csv = 'date,title,amount\n2026-03-01,REWE,-42.10\n2026-03-01,rewe,-42.10\n';
     const id = await createImport(req, csv);
-    const res = await req('POST', `/api/imports/${id}/commit`, { options: { duplicates: 'import' } });
+    const res = await req('POST', `/api/imports/${id}/commit`, { content: 'date,title,amount\n2026-03-01,REWE,-42.10\n2026-03-01,rewe,-42.10\n', options: { duplicates: 'import' } });
     const { data } = await body(res);
     expect(data.imported).toBe(2);
     expect(data.duplicatesImported).toBe(1);
@@ -253,7 +260,7 @@ describe('POST /api/imports/:id/commit', () => {
       rows.push(`2026-03-${String(i).padStart(2, '0')},${title},-${i}.00`);
     }
     const id = await createImport(req, rows.join('\n'));
-    const res = await req('POST', `/api/imports/${id}/commit`, { options: { applyTagRules: true } });
+    const res = await req('POST', `/api/imports/${id}/commit`, { content: rows.join('\n'), options: { applyTagRules: true } });
     const { data } = await body(res);
     expect(data.imported).toBe(10);
     expect(data.tagsApplied).toEqual({ groceries: 3 });
@@ -264,7 +271,7 @@ describe('POST /api/imports/:id/commit', () => {
   test('with no matching rules untagged equals imported and tagsApplied is empty', async () => {
     const { req } = setup();
     const id = await createImport(req);
-    const res = await req('POST', `/api/imports/${id}/commit`, { options: {} });
+    const res = await req('POST', `/api/imports/${id}/commit`, { content: SIMPLE_CSV, options: {} });
     const { data } = await body(res);
     expect(data.imported).toBe(2);
     expect(data.tagsApplied).toEqual({});
@@ -273,7 +280,7 @@ describe('POST /api/imports/:id/commit', () => {
 
   test('404 for a nonexistent import', async () => {
     const { req } = setup();
-    const res = await req('POST', '/api/imports/9999/commit', { options: {} });
+    const res = await req('POST', '/api/imports/9999/commit', { content: SIMPLE_CSV, options: {} });
     expect(res.status).toBe(404);
   });
 });
@@ -284,15 +291,16 @@ describe('DELETE /api/imports/:id', () => {
     const id = await createImport(req);
     const res = await req('DELETE', `/api/imports/${id}`);
     expect(res.status).toBe(204);
-    const row = db.query('SELECT status, raw_content FROM import_batches WHERE id = ?').get(id);
+    const row = db.query('SELECT status FROM import_batches WHERE id = ?').get(id);
     expect(row.status).toBe('discarded');
-    expect(row.raw_content).toBeNull();
+    const columns = db.query('PRAGMA table_info(import_batches)').all().map((c) => c.name);
+    expect(columns).not.toContain('raw_content');
   });
 
   test('discarding a committed batch is 409', async () => {
     const { req } = setup();
     const id = await createImport(req);
-    await req('POST', `/api/imports/${id}/commit`, { options: {} });
+    await req('POST', `/api/imports/${id}/commit`, { content: SIMPLE_CSV, options: {} });
     const res = await req('DELETE', `/api/imports/${id}`);
     expect(res.status).toBe(409);
     expect((await body(res)).error.code).toBe('IMPORT_ALREADY_COMMITTED');
@@ -311,11 +319,11 @@ describe('batch lifecycle', () => {
     const id = await createImport(req);
     await req('DELETE', `/api/imports/${id}`);
 
-    const preview = await req('POST', `/api/imports/${id}/preview`, { options: {} });
+    const preview = await req('POST', `/api/imports/${id}/preview`, { content: SIMPLE_CSV, options: {} });
     expect(preview.status).toBe(409);
     expect((await body(preview)).error.code).toBe('IMPORT_DISCARDED');
 
-    const commit = await req('POST', `/api/imports/${id}/commit`, { options: {} });
+    const commit = await req('POST', `/api/imports/${id}/commit`, { content: SIMPLE_CSV, options: {} });
     expect(commit.status).toBe(409);
     expect((await body(commit)).error.code).toBe('IMPORT_DISCARDED');
   });
@@ -349,12 +357,12 @@ describe('batch lifecycle', () => {
        WHEN NEW.title = 'BOOM' BEGIN SELECT RAISE(ABORT, 'boom'); END;`
     );
 
-    const failed = await req('POST', `/api/imports/${id}/commit`, { options: {} });
+    const failed = await req('POST', `/api/imports/${id}/commit`, { content: csv, options: {} });
     expect(failed.status).toBe(500);
     expect(db.query('SELECT status FROM import_batches WHERE id = ?').get(id).status).toBe('failed');
 
     db.run('DROP TRIGGER boom;');
-    const retry = await req('POST', `/api/imports/${id}/commit`, { options: {} });
+    const retry = await req('POST', `/api/imports/${id}/commit`, { content: csv, options: {} });
     expect(retry.status).toBe(200);
     const { data } = await body(retry);
     expect(data.imported).toBe(3);
@@ -407,9 +415,10 @@ describe('Revision 001.1 — header-row selection & mapping domain', () => {
     ].join('\n');
     const id = await createImport(req, csv);
     const created = await body(await req('GET', `/api/imports/${id}`));
-    expect(created.data.suggestedHeaderRow).toBe(1);
+    expect(created.data.suggestedHeaderRow).toBeNull();
 
     const res = await req('POST', `/api/imports/${id}/preview`, {
+      content: csv,
       options: {
         headerRow: 3,
         mapping: { date: 0, title: 1, amount: 2, sign: null },
@@ -434,12 +443,14 @@ describe('Revision 001.1 — header-row selection & mapping domain', () => {
 
     for (const headerRow of [0, 6]) {
       const preview = await req('POST', `/api/imports/${id}/preview`, {
+        content: SIX_COL_CSV,
         options: { headerRow, mapping },
       });
       expect(preview.status).toBe(422);
       expect((await body(preview)).error.code).toBe('INVALID_HEADER_ROW');
 
       const commit = await req('POST', `/api/imports/${id}/commit`, {
+        content: SIX_COL_CSV,
         options: { headerRow, mapping },
       });
       expect(commit.status).toBe(422);
@@ -457,6 +468,7 @@ describe('Revision 001.1 — header-row selection & mapping domain', () => {
     const id = await createImport(req, csv);
 
     const inRange = await req('POST', `/api/imports/${id}/preview`, {
+      content: csv,
       options: {
         headerRow: 1,
         mapping: { date: 0, title: 1, amount: 2, sign: 5 },
@@ -467,6 +479,7 @@ describe('Revision 001.1 — header-row selection & mapping domain', () => {
     expect(inRange.status).toBe(200);
 
     const outOfRange = await req('POST', `/api/imports/${id}/preview`, {
+      content: csv,
       options: {
         headerRow: 1,
         mapping: { date: 0, title: 1, amount: 6, sign: null },
@@ -476,13 +489,13 @@ describe('Revision 001.1 — header-row selection & mapping domain', () => {
     expect((await body(outOfRange)).error.code).toBe('INVALID_OPTION');
   });
 
-  test('GET /records/:record returns trimmed, truncated cells', async () => {
+  test('POST /records/:record returns trimmed, truncated cells from supplied content', async () => {
     const { req } = setup();
     const longCell = 'A'.repeat(250);
     const csv = ['r1c1;r1c2', 'r2c1;r2c2', `${longCell};  padded  `].join('\n');
     const id = await createImport(req, csv);
 
-    const res = await req('GET', `/api/imports/${id}/records/3`);
+    const res = await req('POST', `/api/imports/${id}/records/3`, { content: csv });
     expect(res.status).toBe(200);
     const { data } = await body(res);
     expect(data.record).toBe(3);
@@ -491,29 +504,216 @@ describe('Revision 001.1 — header-row selection & mapping domain', () => {
     expect(data.cells[1]).toBe('padded');
   });
 
-  test('GET /records rejects an out-of-range record', async () => {
+  test('the old GET records route is not registered', async () => {
+    const { req } = setup();
+    const id = await createImport(req, SIMPLE_CSV);
+    const res = await req('GET', `/api/imports/${id}/records/1`);
+    expect(res.status).toBe(404);
+  });
+
+  test('POST /records rejects an out-of-range record', async () => {
     const { req } = setup();
     const id = await createImport(req, SIMPLE_CSV);
     for (const rec of ['0', '999', 'abc']) {
-      const res = await req('GET', `/api/imports/${id}/records/${rec}`);
+      const res = await req('POST', `/api/imports/${id}/records/${rec}`, { content: SIMPLE_CSV });
       expect(res.status).toBe(422);
       expect((await body(res)).error.code).toBe('INVALID_RECORD');
     }
   });
 
-  test('GET /records on a discarded batch is 409 IMPORT_DISCARDED', async () => {
+  test('POST /records validates content and batch state', async () => {
     const { req } = setup();
     const id = await createImport(req, SIMPLE_CSV);
+    const missing = await req('POST', `/api/imports/${id}/records/1`, {});
+    expect(missing.status).toBe(422);
+    expect((await body(missing)).error.code).toBe('INVALID_CONTENT');
+
+    const huge = await req('POST', `/api/imports/${id}/records/1`, {
+      content: 'x'.repeat(MAX_UPLOAD_BYTES + 10),
+    });
+    expect(huge.status).toBe(413);
+    expect((await body(huge)).error.code).toBe('UPLOAD_TOO_LARGE');
+
     await req('DELETE', `/api/imports/${id}`);
-    const res = await req('GET', `/api/imports/${id}/records/1`);
-    expect(res.status).toBe(409);
-    expect((await body(res)).error.code).toBe('IMPORT_DISCARDED');
+    const discarded = await req('POST', `/api/imports/${id}/records/1`, { content: SIMPLE_CSV });
+    expect(discarded.status).toBe(409);
+    expect((await body(discarded)).error.code).toBe('IMPORT_DISCARDED');
+
+    const missingBatch = await req('POST', '/api/imports/999/records/1', { content: SIMPLE_CSV });
+    expect(missingBatch.status).toBe(404);
+    expect((await body(missingBatch)).error.code).toBe('IMPORT_NOT_FOUND');
+  });
+});
+
+describe('009 — no raw-content persistence & content-per-request', () => {
+  test('a committed import stores no raw CSV content anywhere in import_batches', async () => {
+    const { db, req } = setup();
+    const csv = 'date,title,amount\n2026-03-01,Secret Name,-42.10\n';
+    const id = await createImport(req, csv);
+    const commit = await req('POST', `/api/imports/${id}/commit`, { content: csv, options: {} });
+    expect(commit.status).toBe(200);
+
+    const columns = db.query('PRAGMA table_info(import_batches)').all().map((c) => c.name);
+    expect(columns).not.toContain('raw_content');
+    const row = db.query('SELECT * FROM import_batches WHERE id = ?').get(id);
+    expect(JSON.stringify(row)).not.toContain('Secret Name');
+    expect(row.status).toBe('committed');
+    expect(row.imported_count).toBe(1);
   });
 
-  test('GET /records on a nonexistent batch is 404 IMPORT_NOT_FOUND', async () => {
+  test('preview without content is 422 INVALID_CONTENT and with content returns the 001 shape', async () => {
     const { req } = setup();
-    const res = await req('GET', '/api/imports/999/records/1');
-    expect(res.status).toBe(404);
-    expect((await body(res)).error.code).toBe('IMPORT_NOT_FOUND');
+    const id = await createImport(req, SIMPLE_CSV);
+    const missing = await req('POST', `/api/imports/${id}/preview`, { options: {} });
+    expect(missing.status).toBe(422);
+    expect((await body(missing)).error.code).toBe('INVALID_CONTENT');
+
+    const nonString = await req('POST', `/api/imports/${id}/preview`, { content: 42, options: {} });
+    expect(nonString.status).toBe(422);
+    expect((await body(nonString)).error.code).toBe('INVALID_CONTENT');
+
+    const okRes = await req('POST', `/api/imports/${id}/preview`, { content: SIMPLE_CSV, options: {} });
+    expect(okRes.status).toBe(200);
+    const { data } = await body(okRes);
+    expect(data.summary).toEqual({ totalRecords: 2, valid: 2, duplicates: 0, errors: 0 });
+    expect(data.rows).toHaveLength(2);
+    expect(data.rowsTotal).toBe(2);
+    expect(data.rowsOffset).toBe(0);
+    expect(data.rowsTruncated).toBe(false);
+    expect(Array.isArray(data.warnings)).toBe(true);
+  });
+
+  test('preview and commit reject over-limit content with 413 UPLOAD_TOO_LARGE', async () => {
+    const { req } = setup();
+    const id = await createImport(req, SIMPLE_CSV);
+    const big = 'x'.repeat(MAX_UPLOAD_BYTES + 10);
+    const preview = await req('POST', `/api/imports/${id}/preview`, { content: big, options: {} });
+    expect(preview.status).toBe(413);
+    expect((await body(preview)).error.code).toBe('UPLOAD_TOO_LARGE');
+    const commit = await req('POST', `/api/imports/${id}/commit`, { content: big, options: {} });
+    expect(commit.status).toBe(413);
+    expect((await body(commit)).error.code).toBe('UPLOAD_TOO_LARGE');
+  });
+
+  test('commit uses the supplied content and stores the scrubbed title + fingerprint', async () => {
+    const { db, req } = setup();
+    const scrubbed = 'date,title,amount\n2026-03-01,Payment ***,-42.10\n';
+    const id = await createImport(req, SIMPLE_CSV);
+    const res = await req('POST', `/api/imports/${id}/commit`, { content: scrubbed, options: {} });
+    expect(res.status).toBe(200);
+    const row = db.query('SELECT title, fingerprint, occurred_on, amount_minor, currency FROM transactions').get();
+    expect(row.title).toBe('Payment ***');
+    expect(row.fingerprint).toBe(
+      fingerprint({ occurredOn: '2026-03-01', title: 'Payment ***', amountMinor: -4210, currency: 'EUR' })
+    );
+  });
+
+  test('GET /api/imports/:id returns metadata only with null structure fields', async () => {
+    const { req } = setup();
+    const id = await createImport(req, SIMPLE_CSV, 'statement-2026.csv');
+    const res = await req('GET', `/api/imports/${id}`);
+    expect(res.status).toBe(200);
+    const { data } = await body(res);
+    expect(data).toMatchObject({
+      importId: id,
+      filename: 'statement-2026.csv',
+      status: 'staged',
+      rowCount: 2,
+      recordCount: 2,
+      encoding: 'utf-8',
+      delimiter: ',',
+      columnCount: null,
+      modalColumnCount: null,
+      recordTotal: null,
+      headerCandidates: null,
+      suggestedHeaderRow: null,
+      suggestedMapping: null,
+      detectedDateFormat: null,
+      detectedDecimalFormat: null,
+    });
+    expect(JSON.stringify(data)).not.toContain('REWE');
+  });
+
+  test('a staged batch older than STAGED_BATCH_TTL_DAYS is GC-marked discarded without raw content', () => {
+    const { db } = setup();
+    const old = new Date(Date.now() - (STAGED_BATCH_TTL_DAYS + 1) * 86_400_000).toISOString();
+    const fresh = new Date().toISOString();
+    db.query(
+      `INSERT INTO import_batches (filename, byte_size, detected_delimiter, status, created_at)
+       VALUES ('old.csv', 10, ',', 'staged', ?)`
+    ).run(old);
+    db.query(
+      `INSERT INTO import_batches (filename, byte_size, detected_delimiter, status, created_at)
+       VALUES ('new.csv', 10, ',', 'staged', ?)`
+    ).run(fresh);
+    expect(runGc(db)).toBe(1);
+    const rows = db.query('SELECT filename, status FROM import_batches ORDER BY filename').all();
+    expect(rows).toEqual([
+      { filename: 'new.csv', status: 'staged' },
+      { filename: 'old.csv', status: 'discarded' },
+    ]);
+  });
+
+  test('legacy raw_content migration clears values, discards staged/failed, keeps committed metadata and secure_delete ON', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'buujai-legacy-'));
+    const file = path.join(dir, 'legacy.sqlite');
+    try {
+      const legacy = new Database(file, { create: true });
+      legacy.run(`
+        CREATE TABLE import_batches (
+          id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+          filename           TEXT    NOT NULL,
+          byte_size          INTEGER NOT NULL,
+          raw_content        TEXT,
+          detected_delimiter TEXT,
+          detected_encoding  TEXT    NOT NULL DEFAULT 'utf-8',
+          status             TEXT    NOT NULL DEFAULT 'staged',
+          row_count          INTEGER,
+          imported_count     INTEGER NOT NULL DEFAULT 0,
+          duplicate_count    INTEGER NOT NULL DEFAULT 0,
+          error_count        INTEGER NOT NULL DEFAULT 0,
+          options_json       TEXT,
+          warnings_json      TEXT,
+          created_at         TEXT    NOT NULL,
+          committed_at       TEXT
+        );
+      `);
+      const now = new Date().toISOString();
+      legacy
+        .query(
+          `INSERT INTO import_batches (filename, byte_size, raw_content, status, created_at, committed_at)
+           VALUES ('staged.csv', 10, 'date,title\n2026-03-01,Secret Staged', 'staged', ?, NULL)`
+        )
+        .run(now);
+      legacy
+        .query(
+          `INSERT INTO import_batches (filename, byte_size, raw_content, status, created_at)
+           VALUES ('failed.csv', 10, 'date,title\n2026-03-01,Secret Failed', 'failed', ?)`
+        )
+        .run(now);
+      legacy
+        .query(
+          `INSERT INTO import_batches (filename, byte_size, raw_content, status, imported_count, created_at, committed_at)
+           VALUES ('committed.csv', 10, 'date,title\n2026-03-01,Secret Committed', 'committed', 7, ?, ?)`
+        )
+        .run(now, now);
+      legacy.close();
+
+      const db = openDatabase(file);
+      expect(db.query('PRAGMA secure_delete').get().secure_delete).toBe(1);
+      const columns = db.query('PRAGMA table_info(import_batches)').all().map((c) => c.name);
+      expect(columns).not.toContain('raw_content');
+      const rows = db.query('SELECT filename, status, imported_count FROM import_batches ORDER BY id').all();
+      expect(rows).toEqual([
+        { filename: 'staged.csv', status: 'discarded', imported_count: 0 },
+        { filename: 'failed.csv', status: 'discarded', imported_count: 0 },
+        { filename: 'committed.csv', status: 'committed', imported_count: 7 },
+      ]);
+      const rawDump = db.query('SELECT * FROM import_batches').all();
+      expect(JSON.stringify(rawDump)).not.toContain('Secret');
+      db.close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

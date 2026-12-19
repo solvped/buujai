@@ -18,6 +18,7 @@ define(function () {
     'import',
     'tags',
     'rules',
+    'privacy',
     'upload',
     'expense',
     'income',
@@ -74,6 +75,14 @@ define(function () {
       '<circle cx="9" cy="6" r="2"/>' +
       '<circle cx="15" cy="12" r="2"/>' +
       '<circle cx="8" cy="18" r="2"/>' +
+      '</symbol>',
+    privacy:
+      '<symbol id="icon-privacy" viewBox="0 0 24 24" ' +
+      STROKE_ATTRS +
+      '>' +
+      '<path d="M12 3l7 3v5c0 4.4-2.9 8.2-7 10-4.1-1.8-7-5.6-7-10V6z"/>' +
+      '<rect x="9.5" y="11" width="5" height="4" rx="1"/>' +
+      '<path d="M10.5 11V9.5a1.5 1.5 0 0 1 3 0V11"/>' +
       '</symbol>',
     upload:
       '<symbol id="icon-upload" viewBox="0 0 24 24" ' +

@@ -45,7 +45,7 @@ variables reliably).
 | Success / income | `--buu-success` / `--buu-success-soft` | `#1f9d7a` / `#e8f7f2` |
 | Danger | `--buu-danger` / `--buu-danger-soft` | `#d93b41` / `#fdecec` |
 | Warning | `--buu-warning` / `--buu-warning-soft` | `#d9830b` / `#fff5e0` |
-| Info | `--buu-info` | `#2b7fff` |
+| Info | `--buu-info` / `--buu-info-soft` | `#2b7fff` / `#eaf2ff` |
 | Card radius | `--buu-radius-card` | `20px` |
 | Pill/control radius | `--buu-radius-control` | `999px` |
 | Input radius | `--buu-radius-field` | `12px` |
@@ -167,24 +167,57 @@ for destructive actions and errors.
 
 ### Privacy & redaction
 
-- `#/privacy` is a normal card stack: `Redaction rules` card (`#new-redaction-rule`
-  in the card head, `.table-responsive` table) and `Existing transactions`
-  card (`#scrub-existing-button`). Use the standard row-action `btn-group`s and
-  centered modals.
-- **Never render plaintext redaction patterns by default.** Pattern cells show
-  `••••••` in `[data-redaction-pattern]` plus a `btn btn-sm btn-link`
-  `Show`/`Hide` toggle (`data-action="reveal"`). Patterns only appear in the
-  edit modal. Replacement placeholders (`***`, `###`, custom) are not secret
-  and may be shown in `<code>`.
-- Vault state: locked/corrupt shows `.alert.alert-warning` with
-  `#reset-vault-button` (`btn btn-sm btn-outline-danger`) and disables rule
-  creation/scrubbing. Empty rules show `No redaction rules yet.` and disable
-  scrubbing.
+- `#/privacy` uses ONE `Redaction rules` card (`#redaction-rules-card`) with the
+  card-head `.app-toolbar` holding `#scrub-existing-button`
+  (`btn btn-sm btn-outline-secondary`) **left of** `#new-redaction-rule`
+  (`btn btn-sm btn-primary`), matching the Rules page's Re-apply + New rule
+  toolbar. There is no separate Existing transactions card. The card contains
+  the `.table-responsive` table and the shared pagination footer (50 rows/page,
+  hidden when empty). Use the standard row-action `btn-group`s and centered
+  modals.
+- **Patterns are shown in plaintext while the vault is unlocked.** Pattern
+  cells render the pattern text directly in `[data-redaction-pattern]` — no
+  `••••••` mask and no `Show`/`Hide` toggle. Patterns are never rendered while
+  the vault is locked/corrupt (only the warning card is shown). Replacement
+  placeholders (`***`, `###`, custom) are shown in `<code>`.
+- Vault key is derived from the account password (PBKDF2-SHA-256 + per-vault
+  salt → AES-256-GCM) and lives in JS memory only; no browser storage key. A
+  successful login auto-unlocks the vault from the typed password; reloading
+  the page locks it.
+- **Privacy info admonition.** On `#/privacy` (ready/empty) a standalone
+  `.app-admonition.app-admonition--info` card `#privacy-info-admonition` sits
+  above `#redaction-rules-card` with the encrypted/sanitize note and bold key
+  phrases; it is not inside the rules card and is hidden while locked/corrupt.
+- **Locked vault = dedicated yellow admonition card, nothing else.** On
+  `#/privacy` render only `#vault-locked-card` (`.app-admonition.app-admonition--warning`,
+  full yellow card, no white wrapper/nested alert, `#vault-locked-alert`):
+  `<strong>Vault locked.</strong>` + private-vault copy +
+  `<strong>Reloading the page locks the vault.</strong>` + `#unlock-vault-button`
+  (`btn btn-sm btn-primary`). No info note/rules card/table, no New
+  rule/Sanitize, and **no reset button** while locked. On `#/import` render only
+  `#import-vault-locked-card` with the same full-yellow admonition style and
+  consistent layout; copy adds `<strong>required to import</strong>`; only
+  `#import-unlock-button` (opens the shared `#vault-password-modal` — no inline
+  password field) — no file drop/wizard and no unredacted/skip path until
+  unlocked. `#/transactions` and reports stay usable while locked.
+- **Corrupt vault** (damaged payload or legacy row) renders only its own danger
+  admonition card (`.app-admonition.app-admonition--danger`) —
+  `#vault-corrupt-card` on Privacy with `#reset-vault-button`
+  (`btn btn-sm btn-outline-danger`); `#import-vault-corrupt-card` on Import (no
+  unlock/wizard, `#import-vault-privacy-link` to `#/privacy`). Empty rules show
+  `No redaction rules yet.` and disable scrubbing.
+- **One modal at a time; forms in modals.** The centered `#vault-password-modal`
+  (`#vault-password-input`, `#vault-password-error`, `#vault-password-submit`,
+  `#vault-password-cancel`) opens before the rule form when creating the first
+  vault and always closes before the rule form opens. It is also the only
+  unlock form on Import (opened from `#import-unlock-button`). No password
+  prompt opens automatically on navigation; unlocked state is not persisted;
+  no inline password/form fields in the locked cards.
 - Scrub flow uses a centered destructive confirm modal (`#scrub-preview-modal`)
-  showing a count, before/after sample rows, and a `btn btn-danger` confirm.
+  showing a count, before/after sample rows (capped 10-row sample, not
+  paginated), and a `btn btn-danger` confirm.
 - Raw CSV is browser-memory only; import forms/payloads carry `content` per
   request and never display or store raw content in the DOM after commit.
-  Locked redaction warns with `.alert.alert-warning` (`#import-redaction-warning`).
 
 ### Forms & filters
 
@@ -195,6 +228,36 @@ for destructive actions and errors.
   right with `ms-auto`. Report filter cards add `#report-context` above the
   toolbar and `#report-month` among the controls.
 - Validation errors appear next to the form/field; never use browser alerts.
+
+### Admonition cards (info / warning / danger)
+
+Use for page-level guidance, locked states, and blocking errors that deserve
+more weight than an inline field error (full-width card at the top of the
+view/content, one per state). Applied on Privacy + Import now; other views keep
+their existing `.alert`s until migrated.
+
+- **Standalone full-colour card** — the card itself is coloured; never a white
+  `.app-card` wrapping a coloured `.alert`, and no `.alert` class inside:
+  - `.app-admonition` — base: `border-radius: var(--buu-radius-card)`,
+    padding `1.25rem 1.5rem`, `box-shadow: var(--buu-shadow-card)`, body ink.
+  - `.app-admonition--info` — background `var(--buu-info-soft)`, accent
+    (title/label) `var(--buu-info)`.
+  - `.app-admonition--warning` — background `var(--buu-warning-soft)` (all
+    yellow), accent `var(--buu-warning)`.
+  - `.app-admonition--danger` — background `var(--buu-danger-soft)`, accent
+    `var(--buu-danger)`.
+- **Content:** short copy with `<strong>` around the key lead/phrase only
+  (e.g. `<strong>Vault locked.</strong>`, `<strong>required to import</strong>`,
+  `<strong>Reloading the page locks the vault.</strong>`); never bold a whole
+  sentence or paragraph. Actions/buttons sit inside the card below the copy.
+- **Forms live in modals:** an admonition may have a button that opens a modal
+  (e.g. Unlock → `#vault-password-modal`), never an inline password/form field.
+- Info example (Privacy): `#privacy-info-admonition` above the rules card:
+  “Rules are **encrypted with your account password** before being stored.
+  **Sanitize existing titles** applies the rules to stored titles after a
+  preview.”
+- Warning/danger examples: Privacy `#vault-locked-card` / `#vault-corrupt-card`;
+  Import `#import-vault-locked-card` / `#import-vault-corrupt-card`.
 
 ### Modals, dropdowns, toasts, alerts
 

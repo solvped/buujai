@@ -923,15 +923,18 @@ Status: ready for implementation on top of 006.1–006.3.
   `#/privacy` renders `views/privacy.js` with topbar title `Privacy`.
   006's “5 nav links”/“five existing areas” contract is superseded; update
   `ui-refresh.ui.test.js` nav assertions accordingly.
-- **Privacy view styling:** use the standard shell/cards style — `.app-card`
-  with `.app-card-head`/`.app-card-title` and card-header actions
-  (`#new-redaction-rule`, `#scrub-existing-button`), a `.table-responsive`
-  rules table with `btn-group.btn-group-sm` row actions (Up/Down/Edit
-  `btn-sm btn-outline-secondary`, Delete `btn-sm btn-outline-danger`), masked
-  pattern text (`••••••`) with a `btn btn-sm btn-link` Show/Hide toggle,
-  centered Bootstrap modals (`redaction-rule-form`, delete/reset/scrub-preview),
-  `.alert.alert-warning` for the locked-vault notice, `.alert.alert-danger`
-  for errors, and `spinner-border spinner-border-sm` on busy confirm buttons.
+- **Privacy view styling:** use the standard shell/cards style — ONE `.app-card`
+  (`#redaction-rules-card`) with `.app-card-head`/`.app-card-title` and
+  card-header actions (`#scrub-existing-button` left of `#new-redaction-rule`),
+  a `.table-responsive` rules table paginated 50 rows/page with the shared
+  `partials/pagination.hbs` footer, `btn-group.btn-group-sm` row actions
+  (Up/Down/Edit `btn-sm btn-outline-secondary`, Delete `btn-sm btn-outline-danger`),
+  masked pattern text (`••••••`) with a `btn btn-sm btn-link` Show/Hide toggle,
+  centered Bootstrap modals (`redaction-rule-form`, `vault-password-modal`,
+  delete/reset/scrub-preview), `.alert.alert-warning` for the locked-vault
+  notice, `.alert.alert-danger` for errors, and `spinner-border spinner-border-sm`
+  on busy confirm buttons. (Revision 009.1 also removes the separate
+  Existing transactions card and the browser-storage key.)
 - **Import warning:** `#import-redaction-warning` is an `.alert.alert-warning`
   inside the Map/Preview content; no new layout pattern.
 - **No new dependencies/tokens/charts.** See `009-pii-redaction.md` §UI spec for

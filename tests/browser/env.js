@@ -14,11 +14,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createFetchHandler } from '../../src/server/index.js';
-import { COOKIE_NAME } from '../../src/server/services/auth.js';
+import { COOKIE_NAME, hashPassword } from '../../src/server/services/auth.js';
 import { seedAuth } from '../helpers/auth.js';
 import { createAmdLoader } from './amd.js';
 
 const require = createRequire(import.meta.url);
+
+/** Password used for the seeded authenticated test account. */
+export const FIXTURE_PASSWORD = 'password123';
+
+/** @type {Promise<string>|null} */
+let fixturePasswordHashPromise = null;
+function fixturePasswordHash() {
+  if (!fixturePasswordHashPromise) fixturePasswordHashPromise = hashPassword(FIXTURE_PASSWORD);
+  return fixturePasswordHashPromise;
+}
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const HANDLEBARS = require(path.join(ROOT, 'src/client/vendor/handlebars.min.js'));
 
@@ -70,6 +80,21 @@ function installGlobals(win) {
     configurable: true,
     writable: true,
   });
+  // WebCrypto and browser storage must resolve to the happy-dom window so the
+  // app sees one consistent browser environment.
+  for (const name of ['crypto', 'localStorage', 'sessionStorage']) {
+    const value = win[name];
+    if (value === undefined) continue;
+    try {
+      Object.defineProperty(globalThis, name, {
+        value,
+        configurable: true,
+        writable: true,
+      });
+    } catch {
+      // ignore non-configurable globals
+    }
+  }
 }
 
 /**
@@ -147,6 +172,15 @@ export function sleep(ms) {
 export async function createEnv(opts) {
   const startHash = opts && opts.hash ? opts.hash : '';
   const win = new Window({ url: 'http://localhost/' + startHash });
+  // Optionally share a Storage object across envs to simulate a page reload in
+  // the same browser (per-origin localStorage persistence).
+  if (opts && opts.storage) {
+    try {
+      Object.defineProperty(win, 'localStorage', { value: opts.storage, configurable: true });
+    } catch {
+      // happy-dom versions differ; best effort
+    }
+  }
   installGlobals(win);
   // happy-dom has no canvas backend; Chart.js is stubbed, so just return a stub.
   win.HTMLCanvasElement.prototype.getContext = function () {
@@ -164,7 +198,10 @@ export async function createEnv(opts) {
 
   const db = opts && opts.db ? opts.db : openDatabase(':memory:');
   const seedAuthenticated = !(opts && opts.auth === false);
-  const auth = seedAuthenticated ? seedAuth(db) : null;
+  let auth = null;
+  if (seedAuthenticated) {
+    auth = seedAuth(db, { passwordHash: await fixturePasswordHash() });
+  }
 
   const handler = createFetchHandler(db);
 
@@ -360,6 +397,8 @@ export async function createEnv(opts) {
     auth: auth,
     jar: jar,
     loader: loader,
+    localStorage: win.localStorage,
+    password: FIXTURE_PASSWORD,
     fetchLog: fetchLog,
     Chart: Chart,
     bootstrap: bootstrap,

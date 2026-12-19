@@ -6,6 +6,8 @@ import {
   updateTransaction,
   deleteTransaction,
   deleteTransactions,
+  validateTitleUpdates,
+  updateTransactionTitles,
 } from '../src/server/services/transactions.js';
 
 function now() {
@@ -202,6 +204,51 @@ describe('updateTransaction', () => {
       () => updateTransaction(db, 999, { occurredOn: '2026-03-01', title: 'X', amountMinor: 1 }),
       'TRANSACTION_NOT_FOUND'
     );
+  });
+});
+
+describe('validateTitleUpdates / updateTransactionTitles', () => {
+  test('validateTitleUpdates normalises trimmed titles and reports specific codes', () => {
+    expect(validateTitleUpdates([{ id: 1, title: '  Foo  ' }])).toEqual([{ id: 1, title: 'Foo' }]);
+    expectCode(() => validateTitleUpdates([]), 'INVALID_UPDATES');
+    expectCode(() => validateTitleUpdates([{ id: 1, title: 'A', extra: 1 }]), 'INVALID_UPDATES');
+    expectCode(() => validateTitleUpdates([{ id: 1, title: '   ' }]), 'MISSING_TITLE');
+    expectCode(() => validateTitleUpdates([{ id: 1, title: 'x'.repeat(513) }]), 'TITLE_TOO_LONG');
+  });
+
+  test('updates title + fingerprint only and leaves other fields untouched', () => {
+    const db = seedDb();
+    const id = addTx(db, { occurredOn: '2026-03-02', title: 'Payment John Smith', amountMinor: -4210 });
+    const before = db.query('SELECT * FROM transactions WHERE id = ?').get(id);
+
+    const result = updateTransactionTitles(db, [{ id, title: 'Payment ***' }]);
+    expect(result).toEqual({ updated: 1, updatedIds: [id], missingIds: [] });
+
+    const after = db.query('SELECT * FROM transactions WHERE id = ?').get(id);
+    expect(after.title).toBe('Payment ***');
+    expect(after.fingerprint).toBe(
+      fingerprint({ occurredOn: '2026-03-02', title: 'Payment ***', amountMinor: -4210, currency: 'EUR' })
+    );
+    expect(after.occurred_on).toBe(before.occurred_on);
+    expect(after.amount_minor).toBe(before.amount_minor);
+    expect(after.currency).toBe(before.currency);
+    expect(after.source).toBe(before.source);
+    expect(after.import_batch_id).toBe(before.import_batch_id);
+    expect(after.source_row).toBe(before.source_row);
+    expect(after.created_at).toBe(before.created_at);
+  });
+
+  test('re-evaluates rule tags and preserves manual tags', () => {
+    const db = seedDb();
+    const groceries = addTag(db, 'groceries');
+    const manual = addTag(db, 'manual');
+    addRule(db, groceries, 'REWE');
+    const id = addTx(db, { title: 'REWE John Smith' });
+    assign(db, id, groceries, 'rule');
+    assign(db, id, manual, 'manual');
+
+    updateTransactionTitles(db, [{ id, title: '*** John Smith' }]);
+    expect(tagRows(db, id)).toEqual([{ tag_id: manual, source: 'manual' }]);
   });
 });
 

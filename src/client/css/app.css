@@ -23,6 +23,7 @@
   --buu-warning: #d9830b;
   --buu-warning-soft: #fff5e0;
   --buu-info: #2b7fff;
+  --buu-info-soft: #eaf2ff;
   --buu-radius-card: 20px;
   --buu-radius-control: 999px;
   --buu-radius-field: 12px;
@@ -329,6 +330,42 @@ code {
 .app-filter-card {
   padding: 0.85rem 1rem;
 }
+.app-admonition {
+  border-radius: var(--buu-radius-card);
+  padding: 1.25rem 1.5rem;
+  box-shadow: var(--buu-shadow-card);
+  color: var(--buu-ink);
+  min-width: 0;
+}
+
+.app-admonition p {
+  margin-bottom: 0;
+}
+
+.app-admonition--info {
+  background-color: var(--buu-info-soft);
+}
+
+.app-admonition--info strong {
+  color: var(--buu-info);
+}
+
+.app-admonition--warning {
+  background-color: var(--buu-warning-soft);
+}
+
+.app-admonition--warning strong {
+  color: var(--buu-warning);
+}
+
+.app-admonition--danger {
+  background-color: var(--buu-danger-soft);
+}
+
+.app-admonition--danger strong {
+  color: var(--buu-danger);
+}
+
 
 .app-filter-context {
   color: var(--buu-muted);

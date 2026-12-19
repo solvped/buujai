@@ -561,6 +561,27 @@ the app-shell topbar (`partials/app-topbar.hbs`), not the sidebar.
     `api.session.get()` and `api.session.setup(...)`, and mark
     `004-auth.md` as written in the headers of `001`–`003`.
 
+## Revision 004.1 — password verification endpoint (009 revision 009.1)
+
+Status: ready.
+
+- Adds a fifth session endpoint, **`POST /api/session/verify`**, callable only
+  with a valid session cookie (not public): request `{ "password": "…" }`;
+  `200 { "data": { "valid": true } }` on the correct account password;
+  `401 INVALID_PASSWORD` on a wrong password **without** deleting or rotating
+  the session and without being treated as `UNAUTHENTICATED`; `422
+  INVALID_PASSWORD` for a missing/non-string password or unknown keys; `400
+  MALFORMED_JSON`; `401 UNAUTHENTICATED` when the session is missing/invalid.
+  Frontend `api.session.verify({ password })`.
+- Purpose: the privacy redaction vault (`009`) derives its AES-256-GCM key
+  from the account password (PBKDF2-SHA-256 + per-vault salt). Vault creation
+  calls this endpoint first so a mistyped password is rejected before any
+  ciphertext is written; unlocking needs no endpoint (wrong password simply
+  fails AES-GCM decryption). No session state is created or extended, and the
+  password is never logged or persisted.
+- All other `004` behaviour (gate, CSRF origin check, smoke tests) is unchanged
+  and applies to the new route (authenticated, origin-checked for `POST`).
+
 ## Open questions
 
 - **Rate limiting / lockout.** Any authenticated request is cheap, but login is

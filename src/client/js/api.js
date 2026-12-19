@@ -74,28 +74,31 @@ define(function () {
     get: function (payload) {
       return request('GET', '/api/imports/' + encodeURIComponent(payload.id));
     },
-    /** @param {{id: number, record: number}} payload */
+    /** @param {{id: number, record: number, content: string}} payload */
     record: function (payload) {
       return request(
-        'GET',
-        '/api/imports/' + encodeURIComponent(payload.id) + '/records/' + encodeURIComponent(payload.record)
+        'POST',
+        '/api/imports/' + encodeURIComponent(payload.id) + '/records/' + encodeURIComponent(payload.record),
+        { content: payload.content }
       );
     },
     /** @param {{status?: string, limit?: number, offset?: number}} [payload] */
     list: function (payload) {
       return request('GET', '/api/imports' + queryString(payload));
     },
-    /** @param {{id: number, options?: object, limit?: number, offset?: number}} payload */
+    /** @param {{id: number, content: string, options?: object, limit?: number, offset?: number}} payload */
     preview: function (payload) {
       return request('POST', '/api/imports/' + encodeURIComponent(payload.id) + '/preview', {
+        content: payload.content,
         options: payload.options,
         limit: payload.limit,
         offset: payload.offset,
       });
     },
-    /** @param {{id: number, options?: object}} payload */
+    /** @param {{id: number, content: string, options?: object}} payload */
     commit: function (payload) {
       return request('POST', '/api/imports/' + encodeURIComponent(payload.id) + '/commit', {
+        content: payload.content,
         options: payload.options,
       });
     },
@@ -213,6 +216,31 @@ define(function () {
     bulkDelete: function (payload) {
       return request('POST', '/api/transactions/bulk-delete', { ids: payload.ids });
     },
+    /** @param {{updates: Array<{id: number, title: string}>}} payload */
+    updateTitles: function (payload) {
+      return request('POST', '/api/transactions/update-titles', { updates: payload.updates });
+    },
+  };
+
+  var redactionRules = {
+    get: function () {
+      return request('GET', '/api/redaction-rules');
+    },
+    /** @param {{version: number, alg: string, kdf: string, iterations: number, salt: string, iv: string, ciphertext: string}} payload */
+    save: function (payload) {
+      return request('PUT', '/api/redaction-rules', {
+        version: payload.version,
+        alg: payload.alg,
+        kdf: payload.kdf,
+        iterations: payload.iterations,
+        salt: payload.salt,
+        iv: payload.iv,
+        ciphertext: payload.ciphertext,
+      });
+    },
+    delete: function () {
+      return request('DELETE', '/api/redaction-rules');
+    },
   };
 
   var reports = {
@@ -244,6 +272,10 @@ define(function () {
     logout: function () {
       return request('POST', '/api/session/logout');
     },
+    /** @param {{password: string}} payload */
+    verify: function (payload) {
+      return request('POST', '/api/session/verify', { password: payload.password });
+    },
   };
 
   /** @param {object} payload @returns {object} */
@@ -264,5 +296,6 @@ define(function () {
     tagRules: tagRules,
     transactions: transactions,
     reports: reports,
+    redactionRules: redactionRules,
   };
 });

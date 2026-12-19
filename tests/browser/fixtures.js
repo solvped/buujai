@@ -6,6 +6,10 @@
  * always go through the real UI -> `api` module -> REST handler.
  */
 
+import { FIXTURE_PASSWORD } from './env.js';
+
+export { FIXTURE_PASSWORD };
+
 let seq = 0;
 
 export function now() {
@@ -52,6 +56,36 @@ export function seedTransaction(db, opts) {
   return Number(result.lastInsertRowid);
 }
 
+/**
+ * Load the client redaction vault module for an env.
+ * @param {ReturnType<import('./env.js').createEnv>} env
+ */
+export function vaultFor(env) {
+  return env.loader.load('components/redaction-vault');
+}
+
+/**
+ * Seed a password-protected redaction vault (real PBKDF2 + encrypted PUT) using
+ * the fixture account password by default.
+ * @param {ReturnType<import('./env.js').createEnv>} env
+ * @param {Array<object>} rules
+ * @param {string} [password]
+ */
+export async function seedVault(env, rules, password = FIXTURE_PASSWORD) {
+  const vault = vaultFor(env);
+  await vault.create(password, rules);
+  return vault;
+}
+
+/**
+ * Unlock an existing vault in an env with the fixture account password.
+ * @param {ReturnType<import('./env.js').createEnv>} env
+ * @param {string} [password]
+ */
+export async function unlockVault(env, password = FIXTURE_PASSWORD) {
+  return vaultFor(env).unlock(password);
+}
+
 export function assignTag(db, transactionId, tagId, source = 'rule') {
   db.query('INSERT INTO transaction_tags (transaction_id, tag_id, source, created_at) VALUES (?, ?, ?, ?)').run(
     transactionId,
@@ -69,8 +103,7 @@ export function assignTag(db, transactionId, tagId, source = 'rule') {
  * @param {string} [filename]
  */
 export async function uploadCsv(env, content, filename = 'statement.csv') {
-  const input = env.$('#file-input');
-  if (!input) throw new Error('uploadCsv(): #file-input not found (is the wizard on the File step?)');
+  const input = await env.waitFor(() => env.$('#file-input'), { label: 'File step to render' });
   const file = new env.window.File([content], filename, { type: 'text/csv' });
   Object.defineProperty(input, 'files', { value: [file], configurable: true });
   input.dispatchEvent(new env.window.Event('change', { bubbles: true }));

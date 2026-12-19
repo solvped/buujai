@@ -8,14 +8,20 @@ define([
   '../api',
   '../components/file-drop',
   '../components/stepper',
+  '../components/redaction-vault',
   '../util/debounce',
   '../util/format',
+  '../util/redaction',
+  '../util/csv-scrub',
   'bootstrap',
   'hbs!templates/import-wizard',
   'hbs!templates/import-step-file',
   'hbs!templates/import-step-map',
   'hbs!templates/import-step-preview',
   'hbs!templates/import-step-result',
+  'hbs!templates/import-vault-locked',
+  'hbs!templates/import-vault-corrupt',
+  'hbs!templates/vault-password-modal',
   // loaded for their side effect of registering Handlebars partials:
   'hbs!templates/import-header-candidate',
   'hbs!templates/import-preview-row',
@@ -24,14 +30,20 @@ define([
   api,
   fileDrop,
   stepper,
+  vault,
   debounce,
   format,
+  redaction,
+  csvScrub,
   bootstrap,
   importWizardTpl,
   importStepFileTpl,
   importStepMapTpl,
   importStepPreviewTpl,
-  importStepResultTpl
+  importStepResultTpl,
+  importVaultLockedTpl,
+  importVaultCorruptTpl,
+  vaultPasswordTpl
 ) {
   'use strict';
 
@@ -59,6 +71,8 @@ define([
   var state = null;
   /** @type {HTMLElement|null} */
   var mountEl = null;
+  /** @type {'loading'|'empty'|'ready'|'locked'|'corrupt'} */
+  var vaultGate = 'loading';
 
   var schedulePreview = debounce(runPreview, 300);
 
@@ -80,7 +94,35 @@ define([
       error: null,
       recordCells: {},
       recordPending: {},
+      content: null,
+      scrubbedContent: null,
+      redactionRules: [],
     };
+  }
+
+  /**
+   * Recompute the scrubbed CSV in browser memory from the original content and
+   * the current decrypted rules. The server never stores either string.
+   */
+  function ensureScrubbedContent() {
+    if (!state || typeof state.content !== 'string') {
+      if (state) state.scrubbedContent = null;
+      return;
+    }
+    var rules = state.redactionRules || [];
+    if (rules.length > 0 && isMappingComplete(state.options && state.options.mapping)) {
+      var options = state.options;
+      state.scrubbedContent = csvScrub.scrubTitleColumn(state.content, {
+        delimiter: options.delimiter,
+        headerRow: options.headerRow,
+        titleIndex: options.mapping.title,
+        redactTitle: function (cell) {
+          return redaction.redactTitle(cell, rules);
+        },
+      });
+    } else {
+      state.scrubbedContent = state.content;
+    }
   }
 
   function escapeHtml(value) {
@@ -181,7 +223,7 @@ define([
     if (state.recordPending[record]) return;
     state.recordPending[record] = true;
     api.imports
-      .record({ id: state.importId, record: record })
+      .record({ id: state.importId, record: record, content: state.scrubbedContent || state.content })
       .then(function (data) {
         state.recordCells[record] = data.cells || [];
         state.recordPending[record] = false;
@@ -275,6 +317,10 @@ define([
 
   function renderStep() {
     if (!mountEl) return;
+    if (vault.getState() === 'locked' || vault.getState() === 'corrupt') {
+      ensureVaultUsable();
+      return;
+    }
     mountEl.innerHTML = importWizardTpl({ steps: stepper.steps(state.step) });
     renderAlert();
 
@@ -465,6 +511,7 @@ define([
         var parsed = raw === '' ? null : parseInt(raw, 10);
         state.options.headerRow = parsed !== null && Number.isInteger(parsed) ? parsed : null;
         state.previewStale = true;
+        state.scrubbedContent = null;
         state.error = null;
         refreshHeaderRowUi();
         schedulePreview();
@@ -503,6 +550,7 @@ define([
 
   function markStaleAndPreview() {
     state.previewStale = true;
+    state.scrubbedContent = null;
     state.error = null;
     renderStep();
     schedulePreview();
@@ -521,6 +569,7 @@ define([
   // -------------------------------------------------------------------------
 
   function handleFile(file, refs) {
+    if (!ensureVaultUsable()) return;
     if (refs && refs.status) refs.status.textContent = file.name;
     state.busy = true;
     state.error = null;
@@ -529,10 +578,23 @@ define([
     fileDrop
       .readFile(file)
       .then(function (read) {
+        if (vault.getState() === 'locked' || vault.getState() === 'corrupt') {
+          state.busy = false;
+          ensureVaultUsable();
+          return null;
+        }
         state.filename = read.filename;
-        return api.imports.create({ filename: read.filename, content: read.content, encoding: read.encoding });
+        state.content = read.content;
+        state.scrubbedContent = null;
+        state.redactionRules = vault.getRules();
+        return api.imports.create({
+          filename: read.filename,
+          content: read.content,
+          encoding: read.encoding,
+        });
       })
       .then(function (structure) {
+        if (!structure) return;
         state.importId = structure.importId;
         state.structure = structure;
         state.options = defaultOptions(structure);
@@ -550,13 +612,16 @@ define([
 
   function runPreview() {
     if (!state || !state.importId || !state.options || !isMappingComplete(state.options.mapping)) return;
+    if (!ensureVaultUsable()) return;
+    ensureScrubbedContent();
     state.busy = true;
     state.error = null;
     renderStep();
 
     api.imports
-      .preview({ id: state.importId, options: state.options, limit: 50, offset: 0 })
+      .preview({ id: state.importId, content: state.scrubbedContent, options: state.options, limit: 50, offset: 0 })
       .then(function (preview) {
+        if (!ensureVaultUsable()) return;
         state.preview = preview;
         state.previewStale = false;
         state.busy = false;
@@ -565,6 +630,7 @@ define([
       })
       .catch(function (err) {
         state.previewStale = false;
+        if (!ensureVaultUsable()) return;
         applyApiError(err);
       });
   }
@@ -572,29 +638,225 @@ define([
   function doCommit() {
     if (!state || !state.importId || state.busy) return;
     if (!isMappingComplete(state.options.mapping)) return;
+    if (!ensureVaultUsable()) return;
+    ensureScrubbedContent();
     state.busy = true;
     state.error = null;
     renderStep();
 
     api.imports
-      .commit({ id: state.importId, options: state.options })
+      .commit({ id: state.importId, content: state.scrubbedContent, options: state.options })
       .then(function (result) {
+        if (!ensureVaultUsable()) return;
+        // Raw and scrubbed CSV only ever lived in memory; drop them now.
+        state.content = null;
+        state.scrubbedContent = null;
+        state.redactionRules = [];
         state.commitResult = result;
         state.busy = false;
         state.step = 'result';
         renderStep();
       })
-      .catch(applyApiError);
+      .catch(function (err) {
+        if (!ensureVaultUsable()) return;
+        applyApiError(err);
+      });
   }
 
   // -------------------------------------------------------------------------
   // public API
   // -------------------------------------------------------------------------
 
+  function renderLoading() {
+    if (!mountEl) return;
+    mountEl.innerHTML =
+      '<div class="text-center py-4"><span class="spinner-border" role="status" aria-label="Loading"></span></div>';
+  }
+
+  function renderVaultGate() {
+    if (!mountEl) return;
+    if (vaultGate === 'locked') {
+      mountEl.innerHTML = importVaultLockedTpl({});
+      var button = mountEl.querySelector('#import-unlock-button');
+      if (button) button.addEventListener('click', openImportUnlockModal);
+      return;
+    }
+    if (vaultGate === 'corrupt') {
+      mountEl.innerHTML = importVaultCorruptTpl({});
+    }
+  }
+
+  function openImportUnlockModal() {
+    var container = mountEl && mountEl.querySelector('#import-modals');
+    if (!container) return;
+    var holder = document.createElement('div');
+    holder.innerHTML = vaultPasswordTpl({
+      mode: 'unlock',
+      title: 'Unlock redaction rules',
+      copy: 'Enter your account password to decrypt your redaction rules for this page.',
+    });
+    var modalEl = holder.firstElementChild;
+    container.appendChild(modalEl);
+    var modal = new bootstrap.Modal(modalEl);
+    modalEl.addEventListener('hidden.bs.modal', function () {
+      if (modalEl.parentNode) modalEl.parentNode.removeChild(modalEl);
+    });
+
+    var input = modalEl.querySelector('#vault-password-input');
+    var errorBox = modalEl.querySelector('#vault-password-error');
+    var submit = modalEl.querySelector('#vault-password-submit');
+    var cancel = modalEl.querySelector('#vault-password-cancel');
+    var busy = false;
+    var succeeded = false;
+
+    function clearError() {
+      errorBox.classList.add('d-none');
+      errorBox.textContent = '';
+    }
+    function showError(message) {
+      errorBox.textContent = message;
+      errorBox.classList.remove('d-none');
+    }
+    function setBusy(value) {
+      busy = value;
+      submit.disabled = value;
+      submit.innerHTML = value
+        ? '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Unlock'
+        : 'Unlock';
+    }
+    function closeThen(after) {
+      var fired = false;
+      var handler = function () {
+        if (fired) return;
+        fired = true;
+        modalEl.removeEventListener('hidden.bs.modal', handler);
+        if (after) after();
+      };
+      modalEl.addEventListener('hidden.bs.modal', handler);
+      modal.hide();
+    }
+    function dismiss() {
+      if (busy) return;
+      input.value = '';
+      clearError();
+      modal.hide();
+    }
+    cancel.addEventListener('click', dismiss);
+    var closeBtn = modalEl.querySelector('.btn-close');
+    if (closeBtn) closeBtn.addEventListener('click', dismiss);
+    modalEl.addEventListener('hidden.bs.modal', function () {
+      input.value = '';
+      clearError();
+    });
+
+    function finishUnlock(rules) {
+      succeeded = true;
+      input.value = '';
+      clearError();
+      closeThen(function () {
+        vaultGate = 'ready';
+        if (!state) resetState();
+        state.redactionRules = rules || vault.getRules();
+        state.scrubbedContent = null;
+        renderStep();
+        if (
+          state.importId &&
+          state.options &&
+          isMappingComplete(state.options.mapping) &&
+          state.step !== 'result'
+        ) {
+          schedulePreview();
+        }
+      });
+    }
+
+    submit.addEventListener('click', function () {
+      if (busy) return;
+      var password = input.value;
+      clearError();
+      setBusy(true);
+      var prepare = vault.getMeta()
+        ? Promise.resolve(null)
+        : vault.load().then(function (loaded) {
+            if (loaded && loaded.state === 'corrupt') {
+              throw { code: 'VAULT_CORRUPT', message: 'Redaction rules are damaged and cannot be unlocked.' };
+            }
+            return null;
+          });
+      prepare
+        .then(function () {
+          return vault.unlock(password);
+        })
+        .then(function (rules) {
+          setBusy(false);
+          finishUnlock(rules);
+        })
+        .catch(function (err) {
+          var normalized = normalizeError(err);
+          if (normalized.code === 'VAULT_CORRUPT') {
+            setBusy(false);
+            succeeded = true;
+            input.value = '';
+            clearError();
+            closeThen(function () {
+              vaultGate = 'corrupt';
+              renderVaultGate();
+            });
+            return;
+          }
+          setBusy(false);
+          var message = normalized.code === 'UNLOCK_FAILED' ? 'Incorrect password.' : normalized.message;
+          showError(message);
+          input.value = '';
+        });
+    });
+    input.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        submit.click();
+      }
+    });
+    modal.show();
+  }
+
+  function ensureVaultUsable() {
+    var current = vault.getState();
+    if (current === 'locked' || current === 'corrupt') {
+      vaultGate = current;
+      if (state) {
+        state.busy = false;
+        state.previewStale = false;
+      }
+      renderVaultGate();
+      return false;
+    }
+    return true;
+  }
+
   function mount(container) {
     mountEl = container;
-    if (!state) resetState();
-    renderStep();
+    vaultGate = 'loading';
+    renderLoading();
+    vault
+      .load()
+      .then(function (result) {
+        if (!mountEl) return;
+        vaultGate = result && result.state ? result.state : 'empty';
+        if (vaultGate === 'locked' || vaultGate === 'corrupt') {
+          renderVaultGate();
+          return;
+        }
+        if (!state) resetState();
+        state.redactionRules = vault.getRules();
+        renderStep();
+      })
+      .catch(function () {
+        if (!mountEl) return;
+        vaultGate = 'empty';
+        if (!state) resetState();
+        state.redactionRules = vault.getRules();
+        renderStep();
+      });
   }
 
   function unmount() {

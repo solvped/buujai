@@ -67,10 +67,11 @@ export function validateTransactionEdit(input) {
  * @param {import('bun:sqlite').Database} db
  * @param {number} transactionId
  * @param {string} title
+ * @param {Array<{rule: object, test: (title: string) => boolean}>} [compiledRules]
  * @returns {void}
  */
-function reevaluateRuleTags(db, transactionId, title) {
-  const { compiled } = compileRules(loadEnabledRules(db));
+export function reevaluateRuleTags(db, transactionId, title, compiledRules) {
+  const compiled = compiledRules || compileRules(loadEnabledRules(db)).compiled;
 
   /** @type {Set<number>} */
   const desired = new Set();
@@ -215,5 +216,92 @@ export function deleteTransactions(db, ids) {
       deletedIds.push(id);
     }
     return { deleted: deletedIds.length, deletedIds, missingIds };
+  })();
+}
+
+const ALLOWED_TITLE_UPDATE_KEYS = ['id', 'title'];
+const MAX_TITLE_UPDATES = 500;
+
+/**
+ * Validate a bulk title-update payload (`updates` array).
+ * @param {unknown} updates
+ * @returns {Array<{id: number, title: string}>}
+ * @throws {ApiError} `INVALID_UPDATES`, `MISSING_TITLE`, `TITLE_TOO_LONG`
+ */
+export function validateTitleUpdates(updates) {
+  const invalid = () =>
+    new ApiError('INVALID_UPDATES', `updates must be a non-empty array of at most ${MAX_TITLE_UPDATES} items`, 422);
+  if (!Array.isArray(updates) || updates.length === 0 || updates.length > MAX_TITLE_UPDATES) throw invalid();
+
+  /** @type {Set<number>} */
+  const seen = new Set();
+  /** @type {Array<{id: number, title: string}>} */
+  const normalized = [];
+  for (const item of updates) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) throw invalid();
+    const keys = Object.keys(item);
+    if (keys.length !== ALLOWED_TITLE_UPDATE_KEYS.length || !ALLOWED_TITLE_UPDATE_KEYS.every((key) => Object.prototype.hasOwnProperty.call(item, key))) {
+      throw invalid();
+    }
+    if (!Number.isInteger(item.id) || item.id < 1) throw invalid();
+    if (seen.has(item.id)) throw invalid();
+    seen.add(item.id);
+
+    if (typeof item.title !== 'string') {
+      throw new ApiError('MISSING_TITLE', 'title is required', 422);
+    }
+    const title = item.title.trim();
+    if (title.length === 0) {
+      throw new ApiError('MISSING_TITLE', 'title is required', 422);
+    }
+    if (title.length > MAX_TITLE_LENGTH) {
+      throw new ApiError(
+        'TITLE_TOO_LONG',
+        `title is ${title.length} characters long (max ${MAX_TITLE_LENGTH})`,
+        422
+      );
+    }
+    normalized.push({ id: item.id, title });
+  }
+  return normalized;
+}
+
+/**
+ * Bulk-update transaction titles (used by the client-side PII scrub). Each
+ * existing transaction gets its new title + recomputed fingerprint; enabled
+ * tag rules are re-evaluated (manual tags untouched). One DB transaction;
+ * validation rejects the whole request atomically.
+ * @param {import('bun:sqlite').Database} db
+ * @param {unknown} updates
+ * @returns {{updated: number, updatedIds: number[], missingIds: number[]}}
+ * @throws {ApiError} `INVALID_UPDATES`, `MISSING_TITLE`, `TITLE_TOO_LONG`
+ */
+export function updateTransactionTitles(db, updates) {
+  const normalized = validateTitleUpdates(updates);
+  return db.transaction(() => {
+    const { compiled } = compileRules(loadEnabledRules(db));
+    /** @type {number[]} */
+    const updatedIds = [];
+    /** @type {number[]} */
+    const missingIds = [];
+    const selectTx = db.query('SELECT * FROM transactions WHERE id = ?');
+    const updateTx = db.query('UPDATE transactions SET title = ?, fingerprint = ? WHERE id = ?');
+    for (const update of normalized) {
+      const current = selectTx.get(update.id);
+      if (!current) {
+        missingIds.push(update.id);
+        continue;
+      }
+      const nextFingerprint = fingerprint({
+        occurredOn: current.occurred_on,
+        title: update.title,
+        amountMinor: current.amount_minor,
+        currency: current.currency,
+      });
+      updateTx.run(update.title, nextFingerprint, update.id);
+      reevaluateRuleTags(db, update.id, update.title, compiled);
+      updatedIds.push(update.id);
+    }
+    return { updated: updatedIds.length, updatedIds, missingIds };
   })();
 }

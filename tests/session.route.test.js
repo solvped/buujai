@@ -179,6 +179,90 @@ describe('POST /api/session/login', () => {
   });
 });
 
+describe('POST /api/session/verify', () => {
+  test('returns valid:true for the correct password and leaves the session working', async () => {
+    const { db, req } = setup();
+    const { cookie } = await setupAccount(req, 'me@example.com', 'password123');
+    const before = db.query('SELECT COUNT(*) AS c FROM sessions').get().c;
+    const res = await req('POST', '/api/session/verify', { password: 'password123' }, { cookie });
+    expect(res.status).toBe(200);
+    expect((await body(res)).data).toEqual({ valid: true });
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(db.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(before);
+    const session = await req('GET', '/api/session', undefined, { cookie });
+    expect((await body(session)).data.authenticated).toBe(true);
+  });
+
+  test('wrong password is 401 INVALID_PASSWORD (not UNAUTHENTICATED) and does not delete the session', async () => {
+    const { db, req } = setup();
+    const { cookie } = await setupAccount(req, 'me@example.com', 'password123');
+    const before = db.query('SELECT COUNT(*) AS c FROM sessions').get().c;
+    const res = await req('POST', '/api/session/verify', { password: 'wrong-password' }, { cookie });
+    expect(res.status).toBe(401);
+    const { error } = await body(res);
+    expect(error.code).toBe('INVALID_PASSWORD');
+    expect(error.code).not.toBe('UNAUTHENTICATED');
+    expect(db.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(before);
+    const session = await req('GET', '/api/session', undefined, { cookie });
+    expect((await body(session)).data.authenticated).toBe(true);
+  });
+
+  test('missing or invalid session is 401 UNAUTHENTICATED', async () => {
+    const { req } = setup();
+    await setupAccount(req, 'me@example.com', 'password123');
+    const missing = await req('POST', '/api/session/verify', { password: 'password123' });
+    expect(missing.status).toBe(401);
+    expect((await body(missing)).error.code).toBe('UNAUTHENTICATED');
+    const invalid = await req(
+      'POST',
+      '/api/session/verify',
+      { password: 'password123' },
+      { cookie: 'buujai_session=not-a-real-token' }
+    );
+    expect(invalid.status).toBe(401);
+    expect((await body(invalid)).error.code).toBe('UNAUTHENTICATED');
+  });
+
+  test('invalid payloads return 422 INVALID_PASSWORD', async () => {
+    const { req } = setup();
+    const { cookie } = await setupAccount(req, 'me@example.com', 'password123');
+    const payloads = [
+      {},
+      { password: '' },
+      { password: 123 },
+      { password: null },
+      { password: 'password123', extra: true },
+      { extra: true },
+    ];
+    for (const payload of payloads) {
+      const res = await req('POST', '/api/session/verify', payload, { cookie });
+      expect(res.status).toBe(422);
+      expect((await body(res)).error.code).toBe('INVALID_PASSWORD');
+    }
+  });
+
+  test('malformed JSON is 400 MALFORMED_JSON', async () => {
+    const { fetch } = setup();
+    const setupRes = await fetch(
+      new Request('http://localhost/api/session/setup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'me@example.com', password: 'password123' }),
+      })
+    );
+    const cookie = cookieFrom(setupRes);
+    const res = await fetch(
+      new Request('http://localhost/api/session/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: '{bad json',
+      })
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe('MALFORMED_JSON');
+  });
+});
+
 describe('POST /api/session/logout', () => {
   test('deletes the session and clears the cookie', async () => {
     const { req } = setup();
@@ -279,7 +363,12 @@ describe('ownership on import commit', () => {
       { cookie }
     );
     const importId = (await body(created)).data.importId;
-    const committed = await req('POST', `/api/imports/${importId}/commit`, { options: {} }, { cookie });
+    const committed = await req(
+      'POST',
+      `/api/imports/${importId}/commit`,
+      { content: 'date,title,amount\n2026-03-01,REWE,-42.10\n', options: {} },
+      { cookie }
+    );
     expect(committed.status).toBe(200);
 
     const rows = db.query('SELECT user_id FROM transactions').all();

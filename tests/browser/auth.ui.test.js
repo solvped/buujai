@@ -3,6 +3,7 @@ import { openDatabase } from '../../src/server/db/index.js';
 import { hashPassword } from '../../src/server/services/auth.js';
 import { seedUser } from '../helpers/auth.js';
 import { createEnv } from './env.js';
+import { seedVault } from './fixtures.js';
 
 const EMAIL = 'me@example.com';
 const PASSWORD = 'password123';
@@ -111,6 +112,51 @@ describe('004 auth — UI acceptance', () => {
     await env.waitFor(() => env.window.location.hash.indexOf('#/login') === 0, { label: 'protected route redirects' });
     expect(env.$('#login-form')).toBeTruthy();
   });
+
+  test('successful login auto-unlocks the vault; reloading with the session keeps it locked', async () => {
+    const db = await accountDb();
+    const prep = await createEnv({ hash: '#/transactions', db });
+    await seedVault(
+      prep,
+      [
+        {
+          id: 'rr-1',
+          match: 'word',
+          pattern: 'John Smith',
+          caseSensitive: false,
+          flags: null,
+          replacement: '***',
+        },
+      ],
+      PASSWORD
+    );
+
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    fillLogin(env, EMAIL, PASSWORD);
+    env.click(env.$('#login-submit'));
+    await env.waitFor(() => env.$('#nav-user-email'), { label: 'logged in', timeout: 12000 });
+
+    await env.goto('#/privacy');
+    await env.waitFor(() => env.$('tr[data-redaction-rule-id]'), {
+      label: 'rules auto-unlocked after login',
+      timeout: 10000,
+    });
+    expect(env.$('#vault-locked-card')).toBeNull();
+    expect(env.$('#vault-password-modal')).toBeNull();
+    expect(env.$('tr[data-redaction-rule-id] [data-redaction-pattern]').textContent).toBe('John Smith');
+
+    await env.goto('#/import');
+    await env.waitFor(() => env.$('#file-input'), { label: 'import wizard after login', timeout: 8000 });
+    expect(env.$('#import-vault-locked-card')).toBeNull();
+
+    // Reload with a valid session but no in-memory key: Import and Privacy lock.
+    const reload = await createEnv({ hash: '#/import', db });
+    await reload.waitFor(() => reload.$('#import-vault-locked-card'), { label: 'import locked after reload' });
+    expect(reload.$('#file-input')).toBeNull();
+    await reload.goto('#/privacy');
+    await reload.waitFor(() => reload.$('#vault-locked-card'), { label: 'privacy locked after reload' });
+    expect(reload.$('#redaction-rules-card')).toBeNull();
+  }, 30000);
 
   test('a revoked session triggers the expired notice and redirects to #/login', async () => {
     const env = await createEnv({ hash: '#/import' });

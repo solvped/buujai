@@ -2,14 +2,24 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { openDatabase } from '../../src/server/db/index.js';
 import { createEnv, sleep } from './env.js';
-import { assignTag, seedRule, seedTag, selectedOptionValue, uploadCsv } from './fixtures.js';
+import {
+  FIXTURE_PASSWORD,
+  assignTag,
+  seedRule,
+  seedTag,
+  seedVault,
+  selectedOptionValue,
+  uploadCsv,
+} from './fixtures.js';
 
 const SIMPLE_CSV = 'Date;Description;Amount\n2026-03-01;REWE Einkauf;-42.10\n2026-03-02;Cafe;-3.50\n';
 
 describe('001 CSV import — UI acceptance', () => {
   test('opening #/import shows the four-step wizard at step File', async () => {
     const env = await createEnv({ hash: '#/import' });
+    await env.waitFor(() => env.$('#file-input'), { label: 'File step' });
     const steps = env.$$('#import-stepper [data-step]').map((el) => el.getAttribute('data-step'));
     expect(steps).toEqual(['file', 'map', 'preview', 'result']);
 
@@ -190,6 +200,7 @@ describe('001 CSV import — UI acceptance', () => {
       );
 
       const env = await createEnv({ hash: '#/import', templatesDir: tempTemplates });
+      await env.waitFor(() => env.$('#hbs-live-marker'), { label: 'live template marker' });
       expect(env.$('#hbs-live-marker')).toBeTruthy();
       expect(env.$('#hbs-live-marker').textContent).toBe('live template marker');
     } finally {
@@ -328,9 +339,11 @@ describe('001.1 Header-row selection & mapping domain', () => {
 
     env.change(env.$('#opt-header-row'), '12');
     await env.waitFor(
-      () => env.fetchLog.some((f) => f.method === 'GET' && /\/api\/imports\/\d+\/records\/12$/.test(f.url)),
+      () => env.fetchLog.some((f) => f.method === 'POST' && /\/api\/imports\/\d+\/records\/12$/.test(f.url)),
       { label: 'record 12 fetch' }
     );
+    const recordCall = env.fetchLog.find((f) => f.method === 'POST' && /\/records\/12$/.test(f.url));
+    expect(JSON.parse(recordCall.body).content).toContain('Col12A');
     await env.waitFor(() => env.$$('#map-date option').some((o) => o.textContent.includes('Col12A')), {
       label: 'labels from record 12',
     });
@@ -365,5 +378,317 @@ describe('001.1 Header-row selection & mapping domain', () => {
 
     const labels = env.$$('#map-date option').map((o) => o.textContent.trim());
     expect(labels[0]).toBe('1. 2026-03-01');
+  });
+});
+
+describe('009.1 import redaction & client-side content', () => {
+  const REDACTION_CSV = 'Date;Description;Amount\n2026-03-01;Payment John Smith;-42.10\n2026-03-02;REWE;-3.50\n';
+  const RULE = {
+    id: 'rr-1',
+    match: 'word',
+    pattern: 'John Smith',
+    caseSensitive: false,
+    flags: null,
+    replacement: '***',
+  };
+
+  function previewCalls(env) {
+    return env.fetchLog.filter((f) => f.method === 'POST' && /\/api\/imports\/\d+\/preview$/.test(f.url));
+  }
+
+  function commitCalls(env) {
+    return env.fetchLog.filter((f) => f.method === 'POST' && /\/api\/imports\/\d+\/commit$/.test(f.url));
+  }
+
+  test('preview uses scrubbed content: redacted title and raw title cell, no plaintext in request', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await env.waitFor(() => env.$('#file-input'), { label: 'File step' });
+    await seedVault(env, [
+      {
+        id: 'rr-1',
+        match: 'word',
+        pattern: 'John Smith',
+        caseSensitive: false,
+        flags: null,
+        replacement: '***',
+      },
+    ]);
+    await uploadCsv(env, REDACTION_CSV);
+    await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
+    expect(env.$('#import-redaction-unlock')).toBeNull();
+    expect(env.$('#import-redaction-warning')).toBeNull();
+
+    const firstRow = env.$('#import-preview tbody tr');
+    expect(firstRow.querySelector('td:nth-child(4)').textContent.trim()).toBe('Payment ***');
+    expect(firstRow.querySelector('td.import-raw').textContent).toContain('|Payment ***');
+    expect(firstRow.querySelector('td.import-raw').textContent).not.toContain('John Smith');
+
+    const preview = previewCalls(env).pop();
+    const payload = JSON.parse(preview.body);
+    expect(payload.content).toContain('Payment ***');
+    expect(payload.content).not.toContain('John Smith');
+
+    // The create request still receives the original content (structure detection).
+    const create = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/imports');
+    expect(JSON.parse(create.body).content).toContain('John Smith');
+  });
+
+  test('commit stores the redacted title, sends scrubbed content, and stores no raw CSV', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await env.waitFor(() => env.$('#file-input'), { label: 'File step' });
+    await seedVault(env, [
+      {
+        id: 'rr-1',
+        match: 'word',
+        pattern: 'John Smith',
+        caseSensitive: false,
+        flags: null,
+        replacement: '***',
+      },
+    ]);
+    await uploadCsv(env, REDACTION_CSV);
+    await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'commit enabled' });
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'result step' });
+
+    const commit = commitCalls(env).pop();
+    const payload = JSON.parse(commit.body);
+    expect(payload.content).toContain('Payment ***');
+    expect(payload.content).not.toContain('John Smith');
+
+    const titles = env.db.query('SELECT title FROM transactions ORDER BY occurred_on').all().map((r) => r.title);
+    expect(titles).toEqual(['Payment ***', 'REWE']);
+
+    const columns = env.db.query('PRAGMA table_info(import_batches)').all().map((c) => c.name);
+    expect(columns).not.toContain('raw_content');
+    const batch = env.db.query('SELECT * FROM import_batches ORDER BY id DESC LIMIT 1').get();
+    expect(JSON.stringify(batch)).not.toContain('Payment John Smith');
+    expect(JSON.stringify(batch)).not.toContain('REWE');
+
+    // In-memory content is cleared after commit and start-over reshows the File step.
+    env.click(env.$('#start-over'));
+    await env.waitFor(() => env.$('#file-input'), { label: 'File step after start over' });
+    expect(env.fetchLog.some((f) => f.url.includes('discard') && f.method === 'DELETE')).toBe(false);
+    const previewsAfter = previewCalls(env).length;
+    await sleep(350);
+    expect(previewCalls(env).length).toBe(previewsAfter);
+
+    // Raw CSV is never in browser storage.
+    const storageDump = JSON.stringify(env.window.localStorage) + JSON.stringify(env.window.sessionStorage);
+    expect(storageDump).not.toContain('John Smith');
+    expect(storageDump).not.toContain('Payment ***');
+  });
+
+  test('an option/mapping change invalidates and recomputes scrubbed content', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await env.waitFor(() => env.$('#file-input'), { label: 'File step' });
+    await seedVault(env, [
+      {
+        id: 'rr-1',
+        match: 'word',
+        pattern: 'John Smith',
+        caseSensitive: false,
+        flags: null,
+        replacement: '***',
+      },
+    ]);
+    const csv = 'Date;Title;Note;Amount\n2026-03-01;Keep;Payment John Smith;-1.00\n';
+    await uploadCsv(env, csv);
+    await env.waitFor(() => previewCalls(env).length > 0, { label: 'initial preview request' });
+    await env.waitFor(() => env.$('#commit-button'), { label: 'initial preview' });
+    const before = previewCalls(env).length;
+    expect(JSON.parse(previewCalls(env).pop().body).content).toContain('John Smith');
+
+    env.change(env.$('#map-title'), '2');
+    await env.waitFor(() => previewCalls(env).length > before, { label: 'preview after mapping change' });
+    const payload = JSON.parse(previewCalls(env).pop().body);
+    expect(payload.options.mapping.title).toBe(2);
+    expect(payload.content).toContain('2026-03-01;Keep;Payment ***;-1.00');
+    expect(payload.content).not.toContain('John Smith');
+    await env.waitFor(
+      () => env.$('#import-preview tbody tr td:nth-child(4)') &&
+        env.$('#import-preview tbody tr td:nth-child(4)').textContent.trim() === 'Payment ***',
+      { label: 'preview title redacted after mapping change' }
+    );
+  });
+
+  test('locked vault gates Import with a standalone warning admonition; Unlock opens the shared modal; wrong password errors in modal; unlock renders wizard and redacted preview', async () => {
+    const db = openDatabase(':memory:');
+    const env1 = await createEnv({ hash: '#/transactions', db });
+    await seedVault(env1, [RULE], FIXTURE_PASSWORD);
+
+    const env2 = await createEnv({ hash: '#/import', db });
+    await env2.waitFor(() => env2.$('#import-vault-locked-card'), { label: 'import locked card' });
+    const card = env2.$('#import-vault-locked-card');
+    expect(card.classList.contains('app-admonition')).toBe(true);
+    expect(card.classList.contains('app-admonition--warning')).toBe(true);
+    expect(card.classList.contains('app-card')).toBe(false);
+    expect(card.closest('.app-card')).toBeNull();
+    expect(card.querySelector('.app-card')).toBeNull();
+    expect(card.querySelector('.alert')).toBeNull();
+    const alertEl = env2.$('#import-vault-locked-alert');
+    expect(alertEl.textContent).toContain(
+      'Your redaction rules are required to import transactions and are stored in a private vault that only you can access.'
+    );
+    expect(alertEl.textContent).toContain('Reloading the page locks the vault.');
+    const strongTexts = env2.$$('#import-vault-locked-alert strong').map((el) => el.textContent);
+    expect(strongTexts).toContain('Vault locked.');
+    expect(strongTexts).toContain('required to import');
+    expect(strongTexts).toContain('Reloading the page locks the vault.');
+    expect(env2.$('#import-unlock-password')).toBeNull();
+    expect(env2.$('#import-unlock-error')).toBeNull();
+    expect(env2.$('#import-unlock-button')).toBeTruthy();
+    expect(env2.$('#file-input')).toBeNull();
+    expect(env2.$('#import-stepper')).toBeNull();
+    expect(env2.$('#import-redaction-warning')).toBeNull();
+    expect(env2.$('#import-redaction-skip')).toBeNull();
+    expect(env2.$('#import-redaction-unlock')).toBeNull();
+    const callsWhileLocked = env2.fetchLog.length;
+    expect(
+      env2.fetchLog.every(
+        (f) =>
+          f.method === 'GET' &&
+          (f.url === '/api/redaction-rules' || f.url === '/api/session' || f.url === '/api/imports')
+      )
+    ).toBe(true);
+    expect(env2.fetchLog.some((f) => /\/api\/imports\/(\d+)\/(preview|commit|records)/.test(f.url))).toBe(false);
+    await sleep(50);
+    expect(env2.fetchLog.length).toBe(callsWhileLocked);
+    expect(previewCalls(env2).length).toBe(0);
+    expect(env2.fetchLog.some((f) => f.url === '/api/imports')).toBe(false);
+
+    env2.click(env2.$('#import-unlock-button'));
+    await env2.waitFor(() => env2.$('#vault-password-modal'), { label: 'unlock modal from import' });
+    expect(env2.$('#vault-password-title').textContent.trim()).toBe('Unlock redaction rules');
+    expect(env2.$('#vault-password-input')).toBeTruthy();
+    env2.type(env2.$('#vault-password-input'), 'wrong-password');
+    env2.click(env2.$('#vault-password-submit'));
+    await env2.waitFor(() => env2.$('#vault-password-error').textContent.includes('Incorrect password.'), {
+      label: 'wrong password error in modal',
+      timeout: 8000,
+    });
+    expect(env2.$('#vault-password-input').value).toBe('');
+    expect(env2.$('#vault-password-modal')).toBeTruthy();
+    expect(env2.$('#import-vault-locked-card')).toBeTruthy();
+    expect(env2.$('#file-input')).toBeNull();
+    expect(env2.fetchLog.some((f) => f.url === '/api/imports')).toBe(false);
+
+    env2.type(env2.$('#vault-password-input'), FIXTURE_PASSWORD);
+    env2.click(env2.$('#vault-password-submit'));
+    await env2.waitFor(() => env2.$('#file-input'), { label: 'wizard after unlock', timeout: 10000 });
+    expect(env2.$('#vault-password-modal')).toBeNull();
+    expect(env2.$('#import-vault-locked-card')).toBeNull();
+    await uploadCsv(env2, REDACTION_CSV);
+    await env2.waitFor(() => env2.$('#commit-button'), { label: 'preview to render' });
+    expect(env2.$('#import-preview tbody tr td:nth-child(4)').textContent.trim()).toBe('Payment ***');
+    const payload = JSON.parse(previewCalls(env2).pop().body);
+    expect(payload.content).toContain('Payment ***');
+    expect(payload.content).not.toContain('John Smith');
+  }, 25000);
+
+  test('corrupt vault gates Import with a standalone danger admonition and Go to Privacy link', async () => {
+    const db = openDatabase(':memory:');
+    const now = new Date().toISOString();
+    db.query(
+      `INSERT INTO redaction_vault (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+       VALUES (1, 1, 'AES-GCM', 'PBKDF2-SHA-256', 600000, ?, ?, ?, ?, ?)`
+    ).run('AAAAAAAAAAAAAAAAAAAAAA==', 'AAAAAAAAAAAAAAAA', btoa('legacy'), now, now);
+    const env = await createEnv({ hash: '#/import', db });
+    await env.waitFor(() => env.$('#import-vault-corrupt-card'), { label: 'import corrupt card' });
+    const card = env.$('#import-vault-corrupt-card');
+    expect(card.classList.contains('app-admonition')).toBe(true);
+    expect(card.classList.contains('app-admonition--danger')).toBe(true);
+    expect(card.classList.contains('app-card')).toBe(false);
+    expect(card.closest('.app-card')).toBeNull();
+    expect(card.querySelector('.app-card')).toBeNull();
+    expect(card.querySelector('.alert')).toBeNull();
+    expect(env.$('#import-vault-corrupt-alert').textContent).toContain(
+      'Your redaction rules cannot be unlocked. Reset them on the Privacy page before importing.'
+    );
+    expect(env.$$('#import-vault-corrupt-alert strong').map((el) => el.textContent)).toContain('Vault damaged.');
+    const link = env.$('#import-vault-privacy-link');
+    expect(link).toBeTruthy();
+    expect(link.getAttribute('href')).toBe('#/privacy');
+    expect(link.textContent.trim()).toBe('Go to Privacy');
+    expect(env.$('#import-vault-locked-card')).toBeNull();
+    expect(env.$('#file-input')).toBeNull();
+    expect(env.$('#import-stepper')).toBeNull();
+    expect(env.$('#import-unlock-button')).toBeNull();
+    expect(env.$('#vault-password-input')).toBeNull();
+    expect(env.fetchLog.some((f) => f.url === '/api/imports')).toBe(false);
+  }, 15000);
+
+  test('empty vault and ready vault render the wizard directly with no gate card or warning', async () => {
+    const envEmpty = await createEnv({ hash: '#/import' });
+    await envEmpty.waitFor(() => envEmpty.$('#file-input'), { label: 'empty wizard' });
+    expect(envEmpty.$('#import-vault-locked-card')).toBeNull();
+    expect(envEmpty.$('#import-vault-corrupt-card')).toBeNull();
+    expect(envEmpty.$('#import-redaction-warning')).toBeNull();
+    await uploadCsv(envEmpty, REDACTION_CSV);
+    await envEmpty.waitFor(() => envEmpty.$('#commit-button'), { label: 'empty preview' });
+    expect(envEmpty.$('#import-preview tbody tr td:nth-child(4)').textContent.trim()).toBe('Payment John Smith');
+
+    const envReady = await createEnv({ hash: '#/import' });
+    await envReady.waitFor(() => envReady.$('#file-input'), { label: 'file step' });
+    await seedVault(envReady, [RULE], FIXTURE_PASSWORD);
+    await uploadCsv(envReady, REDACTION_CSV);
+    await envReady.waitFor(() => envReady.$('#commit-button'), { label: 'ready preview' });
+    expect(envReady.$('#import-vault-locked-card')).toBeNull();
+    expect(envReady.$('#import-vault-corrupt-card')).toBeNull();
+    expect(envReady.$('#import-preview tbody tr td:nth-child(4)').textContent.trim()).toBe('Payment ***');
+  }, 20000);
+
+  test('vault memory clearing mid-wizard aborts preview and shows the lock gate, then unlock restores wizard state', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await env.waitFor(() => env.$('#file-input'), { label: 'File step' });
+    await seedVault(env, [RULE], FIXTURE_PASSWORD);
+    await uploadCsv(env, REDACTION_CSV);
+    await env.waitFor(() => env.$('#commit-button'), { label: 'initial preview' });
+    const previewsBefore = previewCalls(env).length;
+
+    const vault = env.loader.load('components/redaction-vault');
+    vault.clearMemory();
+    env.change(env.$('#opt-date-format'), 'YYYY-MM-DD');
+    await env.waitFor(() => env.$('#import-vault-locked-card'), { label: 'locked gate mid-wizard' });
+    expect(previewCalls(env).length).toBe(previewsBefore);
+    expect(env.$('#file-input')).toBeNull();
+
+    env.click(env.$('#import-unlock-button'));
+    await env.waitFor(() => env.$('#vault-password-modal'), { label: 'unlock modal from mid-wizard gate' });
+    env.type(env.$('#vault-password-input'), FIXTURE_PASSWORD);
+    env.click(env.$('#vault-password-submit'));
+    await env.waitFor(() => env.$('#commit-button'), { label: 'restored preview after unlock', timeout: 12000 });
+    expect(env.$('#vault-password-modal')).toBeNull();
+    expect(env.$('#import-vault-locked-card')).toBeNull();
+    await env.waitFor(() => previewCalls(env).length > previewsBefore, { label: 'preview after re-unlock' });
+    const payload = JSON.parse(previewCalls(env).pop().body);
+    expect(payload.content).toContain('Payment ***');
+  }, 30000);
+
+  test('redacted import keeps all network requests on /api/... and loads templates as .hbs', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await env.waitFor(() => env.$('#file-input'), { label: 'File step' });
+    await seedVault(env, [
+      {
+        id: 'rr-1',
+        match: 'word',
+        pattern: 'John Smith',
+        caseSensitive: false,
+        flags: null,
+        replacement: '***',
+      },
+    ]);
+    await uploadCsv(env, REDACTION_CSV);
+    await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'commit enabled' });
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'result step' });
+
+    for (const call of env.fetchLog) {
+      expect(call.url.startsWith('/api/')).toBe(true);
+      expect(call.url).not.toContain('.hbs');
+      expect(call.url).not.toContain('/templates/');
+    }
   });
 });

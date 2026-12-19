@@ -19,7 +19,6 @@ export function migrate(db) {
       id                 INTEGER PRIMARY KEY AUTOINCREMENT,
       filename           TEXT    NOT NULL,
       byte_size          INTEGER NOT NULL,
-      raw_content        TEXT,
       detected_delimiter TEXT,
       detected_encoding  TEXT    NOT NULL DEFAULT 'utf-8',
       status             TEXT    NOT NULL DEFAULT 'staged',
@@ -111,4 +110,19 @@ export function migrate(db) {
   db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash);');
   db.run('CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);');
   db.run('CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);');
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS redaction_vault (
+      id         INTEGER PRIMARY KEY CHECK (id = 1),
+      version    INTEGER NOT NULL,
+      alg        TEXT    NOT NULL,
+      kdf        TEXT    NOT NULL,
+      iterations INTEGER NOT NULL,
+      salt       TEXT    NOT NULL,
+      iv         TEXT    NOT NULL,
+      ciphertext TEXT    NOT NULL,
+      created_at TEXT    NOT NULL,
+      updated_at TEXT    NOT NULL
+    );
+  `);
 }
