@@ -12,6 +12,11 @@
 > Revised by: `009-pii-redaction.md` — removes raw CSV persistence, changes the
 > import API to carry `content` per request, and adds client-side PII redaction
 > (see `§Revision 001.1`).
+> Superseded in part by: `010-zero-knowledge-encryption.md` — CSV parsing,
+> structure detection, preview, duplicate detection, tagging and commit move
+> entirely into the browser; all `/api/imports*` endpoints and server-side
+> import services are removed. Domain semantics/validation/warnings stay as
+> specified here; only storage and execution location change.
 
 ## Summary & motivation
 

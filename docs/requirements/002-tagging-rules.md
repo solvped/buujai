@@ -11,6 +11,10 @@
 > `007-report-overview-refinements.md` — clickable tag rows + compact By tag
 > table; `008-list-pagination-and-actions.md` — client-side 50-row pagination
 > for the Tags and Rules lists
+> Superseded in part by: `010-zero-knowledge-encryption.md` — tags, rules and
+> assignments become encrypted browser-side records (`/api/tags*`,
+> `/api/tag-rules*` removed); the matching/validation/reapply/merge/simulate
+> semantics stay as specified here and are implemented in client pure modules.
 
 ## Summary & motivation
 

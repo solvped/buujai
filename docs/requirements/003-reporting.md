@@ -14,6 +14,10 @@
 > tag rows clickable; `008-list-pagination-and-actions.md` — replaces the
 > monthly transaction `Open` link with Edit / Edit tags / Delete row actions.
 > See `§Revision 003.1` for the superseded clauses.
+> Superseded in part by: `010-zero-knowledge-encryption.md` — reports are
+> computed in the browser over decrypted records instead of SQL over server
+> tables; `/api/reports*` is removed. Output shapes, filters, figures and
+> sorting follow this spec (ties: `occurredOn DESC, createdAt DESC, id DESC`).
 
 ## Summary & motivation
 

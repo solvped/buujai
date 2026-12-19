@@ -55,10 +55,10 @@ and reports spending month-by-month across a year.
 ├── package.json
 ├── src/
 │   ├── server/          # Bun backend (ESM)
-│   │   ├── index.js     # entry: Bun.serve + router
-│   │   ├── routes/      # route handlers, one file per resource
-│   │   ├── services/    # business logic (csv, tagging, reports)
-│   │   ├── db/          # persistence + schema (bun:sqlite)
+│   │   ├── index.js     # entry: Bun.serve + router (session/vault/records/migration)
+│   │   ├── routes/      # session, vault, records, migration
+│   │   ├── services/    # auth only (domain logic lives in the browser)
+│   │   ├── db/          # persistence, schema, ordered migrations (bun:sqlite)
 │   │   └── lib/         # shared helpers
 │   └── client/          # frontend, served statically
 │       ├── index.html
@@ -83,23 +83,24 @@ require(['api'], function (api) {
   api.session.login({ email, password })
   api.session.logout()
   api.session.verify({ password })
-  api.transactions.get({ year: 2026, month: 3 })
-  api.transactions.update({ id, occurredOn, title, amountMinor })
-  api.transactions.updateTitles({ updates: [{ id, title }] })
-  api.transactions.delete({ id })
-  api.imports.create({ filename, content })
-  api.imports.preview({ id, content, options })
-  api.imports.commit({ id, content, options })
-  api.imports.record({ id, record, content })
-  api.redactionRules.get()
-  api.redactionRules.save({ version: 2, alg: 'AES-GCM', kdf: 'PBKDF2-SHA-256', iterations, salt, iv, ciphertext })
-  api.redactionRules.delete({})
-  api.tags.list()
-  api.tags.create({ name, color })
-  api.tagRules.create({ tagId, match, pattern })
+  api.vault.get()
+  api.vault.save({ version: 3, alg: 'AES-GCM', kdf: '2SKD-PBKDF2-SHA-256+HKDF-SHA-256', iterations, salt, iv, ciphertext })
+  api.vault.reset()
+  api.records.list({ limit, cursor })
+  api.records.get({ id })
+  api.records.put({ id, iv, ciphertext })
+  api.records.batch({ puts: [{ id, iv, ciphertext }], deletes: [] })
+  api.records.delete({ id })
+  api.migration.export()
+  api.migration.finalize()
   // ...
 })
 ```
+
+> There are **no** `/api/transactions`, `/api/tags`, `/api/tag-rules`,
+> `/api/reports`, `/api/imports` or `/api/redaction-rules` endpoints any more:
+> all data is encrypted in the browser and stored as opaque records (see
+> `docs/requirements/010-zero-knowledge-encryption.md`).
 
 Rules:
 
@@ -176,44 +177,59 @@ Rules:
   `--buu-control-height`; monthly transaction rows reuse the same Edit / Edit
   tags / Delete row actions as the transactions list via
   `js/components/transaction-actions.js`.
-- **PII redaction & raw content (see `009-pii-redaction.md`).** Raw CSV content
-  is **never stored on the server**: the import wizard holds it in browser
-  memory and sends `content` on `create`/`preview`/`commit`/`record`;
-  `import_batches.raw_content` is gone (legacy values cleared/vacuumed with
-  `secure_delete = ON`). Redaction rules are validated/applied only in the
-  browser. Before storage the rule list is encrypted with AES-256-GCM under a
-  key **derived from the account password** (PBKDF2-SHA-256, random per-vault
-  salt, 600 000 iterations); only the derived non-extractable `CryptoKey` and
-  decrypted rules live in JS memory for the page session — **no key is stored
-  in browser storage**. Logging in auto-unlocks the vault from the typed
-  password; a page reload with an active session locks it. While locked, only
-  standalone full-yellow admonition cards are shown on `#/privacy`
-  (`#vault-locked-card`) and `#/import` (`#import-vault-locked-card`; copy says
-  rules are required to import) — Import is blocked until unlocked, with no
-  unredacted/skip path; `#/transactions`, reports, tags and rules stay usable.
-  Admonition cards (`.app-admonition--info|--warning|--danger`, see
-  `docs/style-guide.md`) are standalone coloured cards with no white wrapper and
-  bold key phrases only, reserved for persistent/important page states;
-  transactional feedback (no-match notices, action errors, save/delete results)
-  uses toasts (`util/toast.js`), never a static alert/admonition.
-  `#privacy-info-admonition` sits above the rules card and `#privacy-view` uses
-  `class="app-content"` so its stack spacing (1.25rem; 0.9rem mobile) matches
-  the other pages. Import uses the same page-stack structure in every state:
-  `#import-view.app-import.app-content` with `#import-alert` as the empty first
-  child, then state content, then `#import-modals` (keeping the
-  `#app > .app-import` contract). See `docs/style-guide.md` §Admonition cards
-  spacing rule.
-  All forms live in modals: the shared `#vault-password-modal` is the only
-  unlock form on both Privacy and Import, and closes before the rule form opens
-  (never stack modals). Vault creation verifies the password via
-  `api.session.verify`. The server stores an opaque `redaction_vault` blob
-  plus non-secret KDF params (`api.redactionRules.get/save/delete`) and never
-  sees plaintext patterns; any vault row means rules exist (deleting the last
-  rule deletes the row). The `#/privacy` view is one `Redaction rules` card with
-  `#scrub-existing-button` left of `#new-redaction-rule`, a paginated rule table
-  with plaintext patterns visible while unlocked, and hosts the client-side
-  scrub of existing titles via `api.transactions.updateTitles`. Redaction is
-  title-only. See `009-pii-redaction.md` (Revision 009.2).
+- **Zero-knowledge encryption, redaction & upgrades (see
+  `010-zero-knowledge-encryption.md`, which supersedes the vault/lock/API
+  clauses of `009`).** **All user data is encrypted in the browser before it
+  leaves it**: transactions, tags, tag rules, transaction-tag assignments,
+  redaction rules and import-batch metadata are individual AES-256-GCM record
+  envelopes stored in `encrypted_records`; the server never sees titles,
+  amounts, dates, tags, patterns, filenames, CSV content or reports and owns no
+  domain logic. Key hierarchy is 1Password-style 2SKD: account password +
+  device-generated 128-bit **Secret Key** (2SKD-PBKDF2-SHA-256 650 000 +
+  HKDF-SHA-256 + XOR, email-bound) → Account-Unlock-Key analog (KEK) →
+  unwraps a random 256-bit **DEK** stored only as an opaque wrapped envelope
+  in `data_vault`; records use the DEK with per-record IV and AAD =
+  `buujai-record-v1:<id>`. The Secret Key is shown once in a mandatory
+  recovery-kit modal (copyable/downloadable) and never sent to the server;
+  `localStorage['buujai.trustedDevice.v1']` optionally stores the Secret Key +
+  device-wrapped DEK (with vault fingerprint) so reloads on that device stay
+  unlocked while the session is valid. No password, raw DEK, plaintext data or
+  CSV is ever written to browser storage; logout/session expiry clears memory.
+  **There is no separate vault lock/unlock UX**: no locked/corrupt Privacy or
+  Import gates, no `#vault-password-modal`, no unlock buttons; login/setup (or
+  trusted-device reload) is what decrypts. CSV parsing/preview/commit, tag
+  engine, transactions, reports and redaction scrub are pure client modules
+  (`001`–`003`, `005`, `009` semantics preserved; DOM ids/routes/templates
+  stay unless `010` removes them). Legacy plaintext tables + v2 redaction
+  vault are migrated on the next successful login into encrypted records,
+  verified, then dropped/vacuumed. Admonition cards
+  (`.app-admonition--info|--warning|--danger`, see `docs/style-guide.md`) are
+  standalone coloured cards with no white wrapper and bold key phrases only,
+  reserved for persistent/important states (info on Privacy, corrupt
+  `#vault-corrupt-card`, unsupported `#vault-unsupported-card`); transactional
+  feedback uses toasts. `#privacy-info-admonition` sits above
+  `#redaction-rules-card`; `#device-card` follows the rules card with device
+  status, `#download-recovery-kit-button` and `#forget-device-button`;
+  `#privacy-view` / `#import-view` keep their `app-content` page-stack
+  structure. All forms stay in modals (redaction rule/delete/scrub, recovery
+  kit, reset, transaction/tag/rule modals) and never stack.
+- **Database & format upgrades (see `010-zero-knowledge-encryption.md`
+  §Upgrade paths).** Every server schema change is an append-only numbered
+  migration in `src/server/db/migrations.js` recorded in `schema_migrations`
+  (transactional, forward-only, never edit an applied migration); startup
+  fails on migration errors or on a database newer than the app. Never use
+  ad-hoc startup `ALTER`/`DROP` outside a migration. Every change to a
+  decrypted record payload or vault envelope bumps its version (`payload.v` /
+  vault `version`) and adds an ordered pure step in
+  `src/client/js/util/upgrades.js`; the store upgrades and re-encrypts older
+  records on load, and newer unsupported versions show
+  `#vault-unsupported-card` (never delete/corrupt).
+- **Sensitive data rules.** Never log request bodies, passwords, Secret Keys,
+  DEKs, plaintext records or CSV content. Server tests may inspect
+  `encrypted_records`/`data_vault` only to assert no plaintext is present.
+  `GET /api/session` exposes `vaultExists`/`migrationRequired`; every other
+  sensitive endpoint is behind the `004` gate and returns `Cache-Control:
+  no-store`.
 
 ## Browser acceptance testing
 
@@ -230,10 +246,19 @@ therefore verified by a DOM harness that runs under `bun test`:
   - `amd.js` is a minimal AMD loader that evaluates `src/client/js` and compiles
     the real `.hbs` files from disk (no build step). `chart` and `bootstrap`
     are replaced via injected module values.
-  - `fixtures.js` has DB seeding helpers (`seedTag`, `seedRule`,
-    `seedTransaction`, `assignTag`), `uploadCsv` and `selectedOptionValue`.
-  - Suites: `import.ui.test.js`, `tagging.ui.test.js`, `reports.ui.test.js`,
-    `network.ui.test.js`.
+  - `fixtures.js` seeds a v3 vault + trusted-device `localStorage` record +
+    encrypted records (helpers `seedTag`, `seedRule`, `seedTransaction`,
+    `assignTag`, `seedVault`, legacy-table/legacy-v2-vault helpers), plus
+    `uploadCsv` and `selectedOptionValue`. Tests seed encrypted records via the
+    real client crypto/record codecs; no server plaintext tables exist after
+    `010`.
+  - Suites: `vault.ui.test.js`, `migration.ui.test.js`, `privacy.ui.test.js`,
+    `import.ui.test.js`, `tagging.ui.test.js`, `reports.ui.test.js`,
+    `transactions.ui.test.js`, `pagination.ui.test.js`, `auth.ui.test.js`,
+    `ui-refresh.ui.test.js`, `network.ui.test.js`.
+  - Fixtures/assertions must assert the zero-knowledge invariant: request
+    bodies and DB rows never contain plaintext titles/tags/patterns/filenames/
+    CSV or the Secret Key.
 - **Run:** `bun test` (everything) or `bun run test:browser` (browser suite
   only).
 - **happy-dom quirks to know:**

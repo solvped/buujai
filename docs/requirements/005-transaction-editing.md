@@ -14,6 +14,11 @@
 > `009-pii-redaction.md` — adds `POST /api/transactions/update-titles` for
 > browser-driven PII scrubbing of existing titles (recomputes fingerprint and
 > rule tags, reports missing ids)
+> Superseded in part by: `010-zero-knowledge-encryption.md` — transactions are
+> encrypted browser-side records (`/api/transactions*`, including
+> `update-titles`, removed); edit/delete/bulk-delete/setTags/scrub validation,
+> fingerprint and rule-tag semantics stay as specified here, implemented in the
+> browser over decrypted records.
 
 ## Summary & motivation
 

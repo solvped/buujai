@@ -582,6 +582,25 @@ Status: ready.
 - All other `004` behaviour (gate, CSRF origin check, smoke tests) is unchanged
   and applies to the new route (authenticated, origin-checked for `POST`).
 
+## Revision 004.2 — zero-knowledge data integration (`010`)
+
+Status: ready.
+
+- Account login/setup/logout/verify keep their request/response/cookie/CSRF
+  behaviour and argon2 password hashing, and remain the only server-side
+  authentication. Password is still sent over TLS (see `010` non-goals and
+  threat model).
+- `GET /api/session` response gains two non-secret booleans:
+  `vaultExists` (a v3 `data_vault` row exists) and `migrationRequired`
+  (`app_meta.data_migration === 'pending'`), always present (also when
+  `authenticated: false` / `setupRequired: true`), so `#/login` can show the
+  Secret Key field and reload/migration guards can route correctly.
+- Login/setup orchestrate browser-side vault decryption/creation (`010`); a
+  failed data decryption after a successful server login shows
+  `Incorrect password or Secret Key.` on `#/login` and supports a
+  password-verified data reset. Session expiry/logout clears in-memory keys
+  and decrypted records via `vault.lock()`; all other `004` behaviour stays.
+
 ## Open questions
 
 - **Rate limiting / lockout.** Any authenticated request is cheap, but login is

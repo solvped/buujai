@@ -175,49 +175,44 @@ for destructive actions and errors.
   the `.table-responsive` table and the shared pagination footer (50 rows/page,
   hidden when empty). Use the standard row-action `btn-group`s and centered
   modals.
-- **Patterns are shown in plaintext while the vault is unlocked.** Pattern
-  cells render the pattern text directly in `[data-redaction-pattern]` — no
-  `••••••` mask and no `Show`/`Hide` toggle. Patterns are never rendered while
-  the vault is locked/corrupt (only the warning card is shown). Replacement
-  placeholders (`***`, `###`, custom) are shown in `<code>`.
-- Vault key is derived from the account password (PBKDF2-SHA-256 + per-vault
-  salt → AES-256-GCM) and lives in JS memory only; no browser storage key. A
-  successful login auto-unlocks the vault from the typed password; reloading
-  the page locks it.
-- **Privacy info admonition.** On `#/privacy` (ready/empty) a standalone
+- **Patterns are shown in plaintext while the app is unlocked.** Pattern cells
+  render the pattern text directly in `[data-redaction-pattern]` — no `••••••`
+  mask and no `Show`/`Hide` toggle. Replacement placeholders (`***`, `###`,
+  custom) are shown in `<code>`. Redaction rules and all other data are
+  encrypted browser-side records (`010`).
+- **Zero-knowledge / no vault lock screen.** All user data is encrypted in the
+  browser (password + Secret Key 2SKD → KEK → DEK → per-record AES-256-GCM).
+  There is **no** locked/corrupt Privacy/Import gate, `#vault-locked-card`,
+  `#import-vault-locked-card`, unlock button or `#vault-password-modal`; login
+  / setup (or the trusted-device record on reload) decrypts. The Secret Key is
+  shown once in the mandatory static `#recovery-kit-modal` (secret display,
+  download, `#recovery-kit-remember` default checked, `Continue`); never allow
+  dismissal without confirmation.
+- **Privacy info admonition.** On `#/privacy` a standalone
   `.app-admonition.app-admonition--info` card `#privacy-info-admonition` sits
-  above `#redaction-rules-card` with the encrypted/sanitize note and bold key
-  phrases; it is not inside the rules card and is hidden while locked/corrupt.
-- **Locked vault = dedicated yellow admonition card, nothing else.** On
-  `#/privacy` render only `#vault-locked-card` (`.app-admonition.app-admonition--warning`,
-  full yellow card, no white wrapper/nested alert, `#vault-locked-alert`):
-  `<strong>Vault locked.</strong>` + private-vault copy +
-  `<strong>Reloading the page locks the vault.</strong>` + `#unlock-vault-button`
-  (`btn btn-sm btn-primary`). No info note/rules card/table, no New
-  rule/Sanitize, and **no reset button** while locked. On `#/import` render only
-  `#import-vault-locked-card` with the same full-yellow admonition style and
-  consistent layout; copy adds `<strong>required to import</strong>`; only
-  `#import-unlock-button` (opens the shared `#vault-password-modal` — no inline
-  password field) — no file drop/wizard and no unredacted/skip path until
-  unlocked. `#/transactions` and reports stay usable while locked.
-- **Corrupt vault** (damaged payload or legacy row) renders only its own danger
-  admonition card (`.app-admonition.app-admonition--danger`) —
-  `#vault-corrupt-card` on Privacy with `#reset-vault-button`
-  (`btn btn-sm btn-outline-danger`); `#import-vault-corrupt-card` on Import (no
-  unlock/wizard, `#import-vault-privacy-link` to `#/privacy`). Empty rules show
-  `No redaction rules yet.` and disable scrubbing.
-- **One modal at a time; forms in modals.** The centered `#vault-password-modal`
-  (`#vault-password-input`, `#vault-password-error`, `#vault-password-submit`,
-  `#vault-password-cancel`) opens before the rule form when creating the first
-  vault and always closes before the rule form opens. It is also the only
-  unlock form on Import (opened from `#import-unlock-button`). No password
-  prompt opens automatically on navigation; unlocked state is not persisted;
-  no inline password/form fields in the locked cards.
+  above `#redaction-rules-card` with the encrypted end-to-end / password +
+  Secret Key / recovery-kit copy and bold key phrases; it is not inside the
+  rules card.
+- **Privacy device card.** `#device-card` (`section.app-card`) follows
+  `#redaction-rules-card`: title `This device`, `#device-status` (auto-unlock
+  vs not-stored copy), `.app-toolbar` with `#download-recovery-kit-button` and
+  `#forget-device-button` (secondary outlines; forget disabled when no
+  trusted-device record).
+- **Error cards (global).** Corrupt vault/records render only
+  `#vault-corrupt-card` (`.app-admonition.app-admonition--danger`, no white
+  wrapper) with `#reset-vault-button` (`btn btn-sm btn-outline-danger`) and
+  `#vault-reset-modal`; newer encrypted formats render only
+  `#vault-unsupported-card` (danger admonition, update-app copy, **no** reset/
+  delete action). Empty rules show `No redaction rules yet.` and disable
+  scrubbing.
+- **One modal at a time; forms in modals.** Recovery kit, rule form, delete,
+  scrub preview and reset modals never stack. No vault unlock modal exists;
+  login is on `#/login` (with `#login-secret-key-group` when needed).
 - Scrub flow uses a centered destructive confirm modal (`#scrub-preview-modal`)
   showing a count, before/after sample rows (capped 10-row sample, not
   paginated), and a `btn btn-danger` confirm.
-- Raw CSV is browser-memory only; import forms/payloads carry `content` per
-  request and never display or store raw content in the DOM after commit.
+- Raw CSV is browser-memory only; import, preview, duplicate/tag checks and
+  commit are local and send only encrypted records—never CSV content.
 
 ### Forms & filters
 
@@ -247,7 +242,7 @@ their existing `.alert`s until migrated.
   - `.app-admonition--danger` — background `var(--buu-danger-soft)`, accent
     `var(--buu-danger)`.
 - **Admonitions are for persistent, important page states/guidance only**
-  (locked/corrupt vault, info note explaining a feature). **Transactional
+  (corrupt/unsupported vault, info note explaining a feature). **Transactional
   feedback is a notification, never an admonition or static alert:** operation
   results and no-op notices (e.g. “No transaction titles match the redaction
   rules.”, “N transaction title(s) redacted”), action/save/delete outcomes, and
@@ -264,11 +259,11 @@ their existing `.alert`s until migrated.
   `006` contract) and keeps the empty alert slot as its **first child** before
   any card/admonition/content:
   - Privacy: `<div id="privacy-view" class="app-content">` → `#privacy-alert`
-    (empty), `#privacy-info-admonition`, `#redaction-rules-card`, `#privacy-modals`.
-  - Import (all states — wizard, locked, corrupt): `<div id="import-view"
-    class="app-import app-content">` → `#import-alert` (empty), then either the
-    stepper + `#import-step`, or the locked/corrupt admonition card, then
-    `#import-modals`.
+    (empty), `#privacy-info-admonition`, `#redaction-rules-card`, `#device-card`,
+    `#privacy-modals`.
+  - Import: `<div id="import-view" class="app-import app-content">` →
+    `#import-alert` (empty), stepper + `#import-step`, `#import-modals` (no
+    vault lock/corrupt states).
   - Multi-root views (Tags/Rules/Transactions/Reports) already get this from
     `#app.app-content` because `#tags-alert` / `#rules-alert` etc. is the empty
     first child.
@@ -276,17 +271,17 @@ their existing `.alert`s until migrated.
   vertical margins. The same wrapper/order applies in every state (loading,
   locked, corrupt, empty, ready).
 - **Content:** short copy with `<strong>` around the key lead/phrase only
-  (e.g. `<strong>Vault locked.</strong>`, `<strong>required to import</strong>`,
-  `<strong>Reloading the page locks the vault.</strong>`); never bold a whole
-  sentence or paragraph. Actions/buttons sit inside the card below the copy.
+  (e.g. `<strong>Encrypted data damaged.</strong>`,
+  `<strong>Newer encrypted data format.</strong>`,
+  `<strong>encrypted end-to-end</strong>`); never bold a whole sentence or
+  paragraph. Actions/buttons sit inside the card below the copy.
 - **Forms live in modals:** an admonition may have a button that opens a modal
-  (e.g. Unlock → `#vault-password-modal`), never an inline password/form field.
+  (e.g. reset → `#vault-reset-modal`), never an inline password/form field.
 - Info example (Privacy): `#privacy-info-admonition` above the rules card:
-  “Rules are **encrypted with your account password** before being stored.
-  **Sanitize existing titles** applies the rules to stored titles after a
-  preview.”
-- Warning/danger examples: Privacy `#vault-locked-card` / `#vault-corrupt-card`;
-  Import `#import-vault-locked-card` / `#import-vault-corrupt-card`.
+  “Your data is **encrypted end-to-end** in your browser. **Only your password
+  and Secret Key** can decrypt it. **Keep your recovery kit safe.**”
+- Danger examples: `#vault-corrupt-card` (reset via modal);
+  `#vault-unsupported-card` (no destructive action).
 
 ### Modals, dropdowns, toasts, alerts
 

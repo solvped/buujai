@@ -17,6 +17,12 @@
 > Also revised by `009-pii-redaction.md` — sidebar grows to 6 items with
 > `Privacy` + `#/privacy`, new privacy/redaction view styles (see
 > `§Revision 006.4`).
+> Also revised by `010-zero-knowledge-encryption.md` — all views render from
+> browser-decrypted data; vault locked/corrupt cards and
+> `#vault-password-modal` are removed; Privacy gains `#device-card` and
+> `#privacy-info-admonition` copy changes; new recovery-kit modal, corrupt
+> `#vault-corrupt-card` and unsupported `#vault-unsupported-card` patterns.
+> All other view ids/hooks stay stable.
 
 ## Summary & motivation
 

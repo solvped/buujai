@@ -11,6 +11,18 @@
 > `006-ui-refresh.md` (nav grows from 5 to 6 items with Privacy).
 > Related: `docs/style-guide.md`, `AGENTS.md`.
 >
+> **Superseded in part by `010-zero-knowledge-encryption.md`** — the v2
+> password-only redaction vault, server-stored plaintext rules, locked/corrupt
+> cards, `#vault-password-modal`, import/Privacy vault gating,
+> `api.redactionRules.*`, `api.transactions.updateTitles` and the
+> "deleting the last rule deletes the vault" rule are replaced by the v3
+> zero-knowledge record store (all app data encrypted client-side, Secret
+> Key + recovery kit + trusted device, no separate lock/unlock UI). The
+> redaction rule model/validation/matching engine, Privacy rules card
+> layout/ids, pagination and scrub preview/apply UX remain authoritative as
+> described here, with rules and transactions read/written through the local
+> encrypted store. Read `010` as authoritative where they differ.
+>
 > **Revision 009.5** — Spacing consistency on **Import**: all Import states
 > (loading, locked, corrupt, wizard) render inside the same page-stack root
 > `<div id="import-view" class="app-import app-content">` whose **first child is
