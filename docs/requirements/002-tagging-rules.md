@@ -124,7 +124,7 @@ new columns and no new tables.
 | Field | Type | Required | Notes |
 | ----- | ---- | -------- | ----- |
 | `id` | integer PK | yes | autoincrement |
-| `tag_id` | integer FK → `tags.id` | yes | `ON DELETE RESTRICT` (see §Deleting a tag) |
+| `tag_id` | integer FK → `tags.id` | yes | no `ON DELETE` clause; the service deletes rules before a forced tag delete (§Deleting a tag) |
 | `match` | text | yes | `regex` \| `contains` \| `starts_with` \| `ends_with` \| `equals` |
 | `pattern` | text | yes | 1–256 chars |
 | `flags` | text | no | regex flags; only `i`, `m`, `s`, `u` allowed; default `i` |
@@ -140,8 +140,8 @@ Index: `(enabled, priority, id)`.
 
 | Field | Type | Required | Notes |
 | ----- | ---- | -------- | ----- |
-| `transaction_id` | integer FK → `transactions.id` | yes | part of PK, `ON DELETE CASCADE` |
-| `tag_id` | integer FK → `tags.id` | yes | part of PK, `ON DELETE CASCADE` |
+| `transaction_id` | integer FK → `transactions.id` | yes | part of PK; deleted explicitly by the services (no `ON DELETE` clause) |
+| `tag_id` | integer FK → `tags.id` | yes | part of PK; deleted explicitly alongside the tag (no `ON DELETE` clause) |
 | `source` | text | yes | `rule` \| `manual` |
 | `created_at` | text | yes | ISO-8601 UTC |
 

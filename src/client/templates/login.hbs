@@ -1,0 +1,26 @@
+<div class="min-vh-100 d-flex align-items-center justify-content-center">
+  <div class="card" style="max-width: 24rem; width: 100%">
+    <div class="card-body p-4">
+      <h1 class="h4 mb-3 text-center">Sign in to Buujai</h1>
+      {{#if notice}}
+        <div id="auth-notice" class="alert alert-warning">{{notice}}</div>
+      {{/if}}
+      {{#if error}}
+        <div id="auth-error" class="alert alert-danger">{{error}}</div>
+      {{/if}}
+      <form id="login-form" novalidate>
+        <div class="mb-3">
+          <label class="form-label" for="login-email">Email</label>
+          <input type="email" class="form-control" id="login-email" autocomplete="username" />
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="login-password">Password</label>
+          <input type="password" class="form-control" id="login-password" autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-primary w-100" id="login-submit"{{#if busy}} disabled{{/if}}>
+          {{#if busy}}<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>{{/if}}Sign in
+        </button>
+      </form>
+    </div>
+  </div>
+</div>

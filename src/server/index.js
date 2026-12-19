@@ -1,6 +1,8 @@
 import { getDb, runGc } from './db/index.js';
 import { ApiError } from './lib/errors.js';
 import { fail } from './lib/http.js';
+import { parseSessionCookie, findSession, deleteExpiredSessions } from './services/auth.js';
+import * as session from './routes/session.js';
 import * as imports from './routes/imports.js';
 import * as tags from './routes/tags.js';
 import * as tagRules from './routes/tagRules.js';
@@ -12,6 +14,11 @@ const CLIENT_DIR = new URL('../client/', import.meta.url);
 
 /** Route table: specific paths must precede parameterised ones. */
 const ROUTES = [
+  { method: 'GET', path: '/api/session', handler: session.getSession },
+  { method: 'POST', path: '/api/session/setup', handler: session.setup },
+  { method: 'POST', path: '/api/session/login', handler: session.login },
+  { method: 'POST', path: '/api/session/logout', handler: session.logout },
+
   { method: 'POST', path: '/api/imports', handler: imports.create },
   { method: 'GET', path: '/api/imports', handler: imports.list },
   { method: 'POST', path: '/api/imports/:id/preview', handler: imports.preview },
@@ -37,7 +44,10 @@ const ROUTES = [
   { method: 'DELETE', path: '/api/tag-rules/:id', handler: tagRules.remove },
 
   { method: 'GET', path: '/api/transactions', handler: transactions.list },
+  { method: 'POST', path: '/api/transactions/bulk-delete', handler: transactions.bulkDelete },
   { method: 'GET', path: '/api/transactions/:id', handler: transactions.get },
+  { method: 'PUT', path: '/api/transactions/:id', handler: transactions.update },
+  { method: 'DELETE', path: '/api/transactions/:id', handler: transactions.remove },
   { method: 'PUT', path: '/api/transactions/:id/tags', handler: transactions.setTags },
 
   { method: 'GET', path: '/api/reports/years', handler: reports.years },
@@ -84,6 +94,36 @@ function matchRoute(method, pathname) {
 }
 
 /**
+ * The four public session endpoints (never gated).
+ * @param {string} method
+ * @param {string} pathname
+ * @returns {boolean}
+ */
+function isPublicApiRoute(method, pathname) {
+  if (pathname === '/api/session' && method === 'GET') return true;
+  if (pathname === '/api/session/setup' && method === 'POST') return true;
+  if (pathname === '/api/session/login' && method === 'POST') return true;
+  if (pathname === '/api/session/logout' && method === 'POST') return true;
+  return false;
+}
+
+/**
+ * Same-origin CSRF check for state-changing API requests. Requests without an
+ * `Origin` header are allowed.
+ * @param {Request} request
+ * @param {URL} url
+ * @returns {Response|null} a 403 response when rejected, else null
+ */
+function checkOrigin(request, url) {
+  if (request.method !== 'POST' && request.method !== 'PUT' && request.method !== 'DELETE') return null;
+  const origin = request.headers.get('origin');
+  if (origin && origin !== url.origin) {
+    return fail('FORBIDDEN_ORIGIN', 'Origin is not allowed', 403);
+  }
+  return null;
+}
+
+/**
  * Serve a static frontend file from `src/client/`.
  * @param {string} pathname
  * @returns {Promise<Response>}
@@ -108,10 +148,22 @@ export function createFetchHandler(db) {
     const pathname = url.pathname;
 
     if (pathname === '/api' || pathname.startsWith('/api/')) {
+      const originFailure = checkOrigin(request, url);
+      if (originFailure) return originFailure;
+
+      let user = null;
+      if (!isPublicApiRoute(request.method, pathname)) {
+        deleteExpiredSessions(db);
+        const token = parseSessionCookie(request.headers.get('cookie'));
+        const active = findSession(db, token);
+        if (!active) return fail('UNAUTHENTICATED', 'Authentication required', 401);
+        user = active.user;
+      }
+
       const match = matchRoute(request.method, pathname);
       if (!match) return fail('NOT_FOUND', `No route for ${request.method} ${pathname}`, 404);
       try {
-        return await match.handler(request, { params: match.params, query: url.searchParams, db });
+        return await match.handler(request, { params: match.params, query: url.searchParams, db, user });
       } catch (err) {
         if (err instanceof ApiError) return fail(err.code, err.message, err.status, err.details);
         console.error(err);
@@ -130,6 +182,7 @@ if (import.meta.main) {
   const db = getDb();
   const discarded = runGc(db);
   if (discarded > 0) console.log(`GC: discarded ${discarded} stale staged batch(es)`);
+  deleteExpiredSessions(db);
 
   const port = Number(process.env.PORT || 3000);
   const server = Bun.serve({ port, fetch: createFetchHandler(db) });

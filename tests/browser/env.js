@@ -14,6 +14,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createFetchHandler } from '../../src/server/index.js';
+import { COOKIE_NAME } from '../../src/server/services/auth.js';
+import { seedAuth } from '../helpers/auth.js';
 import { createAmdLoader } from './amd.js';
 
 const require = createRequire(import.meta.url);
@@ -136,12 +138,13 @@ export function sleep(ms) {
 
 /**
  * Create a fresh app environment (one per test).
- * @param {{hash?: string, db?: object, templatesDir?: string}} [opts]
+ * @param {{hash?: string, db?: object, templatesDir?: string, auth?: boolean}} [opts]
  *   `hash` starts the router at a route (avoids the reports default redirect),
  *   `db` reuses an existing database (simulates reloading the page against the
- *   same server), `templatesDir` points the template loader at another folder.
+ *   same server), `templatesDir` points the template loader at another folder,
+ *   `auth: false` boots unauthenticated (no seeded user/session/cookie).
  */
-export function createEnv(opts) {
+export async function createEnv(opts) {
   const startHash = opts && opts.hash ? opts.hash : '';
   const win = new Window({ url: 'http://localhost/' + startHash });
   installGlobals(win);
@@ -151,25 +154,71 @@ export function createEnv(opts) {
   };
 
   const document = win.document;
-  document.body.innerHTML = '<main id="app" class="container py-4"></main>';
+  document.body.innerHTML = '<div id="app-nav"></div><main id="app" class="container py-4"></main>';
 
   const db = opts && opts.db ? opts.db : openDatabase(':memory:');
+  const seedAuthenticated = !(opts && opts.auth === false);
+  const auth = seedAuthenticated ? seedAuth(db) : null;
+
   const handler = createFetchHandler(db);
 
-  /** @type {Array<{url: string, method: string}>} */
+  /** @type {Record<string,string>} */
+  const jar = {};
+  if (auth) jar[COOKIE_NAME] = auth.token;
+
+  function cookieHeaderFromJar() {
+    const parts = Object.keys(jar).map(function (name) {
+      return name + '=' + jar[name];
+    });
+    return parts.length ? parts.join('; ') : null;
+  }
+
+  /** @param {Response} res */
+  function applySetCookie(res) {
+    let setCookies = [];
+    if (typeof res.headers.getSetCookie === 'function') setCookies = res.headers.getSetCookie();
+    else {
+      const single = res.headers.get('set-cookie');
+      if (single) setCookies = [single];
+    }
+    for (const header of setCookies) {
+      const first = header.split(';')[0];
+      const idx = first.indexOf('=');
+      if (idx === -1) continue;
+      const name = first.slice(0, idx).trim();
+      const value = first.slice(idx + 1).trim();
+      const maxAge = /Max-Age=(\d+)/i.exec(header);
+      if ((maxAge && Number(maxAge[1]) === 0) || value === '') delete jar[name];
+      else jar[name] = value;
+    }
+  }
+
+  /** @type {Array<{url: string, method: string, body?: unknown}>} */
   const fetchLog = [];
 
   /**
    * Intercept the app's relative `fetch('/api/...')` and route it directly to
-   * the Bun handler. Also records every request for network-origin assertions.
+   * the Bun handler, attaching the cookie jar like a browser would. Also records
+   * every request for network-origin assertions.
    */
   function fetchStub(input, init) {
     const options = init || {};
     const raw = typeof input === 'string' ? input : input && input.url ? input.url : String(input);
     const absolute = raw.startsWith('http') ? raw : 'http://localhost' + (raw.startsWith('/') ? raw : '/' + raw);
     const method = options.method || (input && input.method) || 'GET';
+    const headers = Object.assign({}, options.headers || {});
+    const cookie = cookieHeaderFromJar();
+    if (cookie) headers.cookie = cookie;
     fetchLog.push({ url: raw, method: method, body: options.body });
-    return Promise.resolve(handler(new Request(absolute, options)));
+    const request = new Request(absolute, {
+      method: method,
+      headers: headers,
+      body: options.body === undefined ? undefined : options.body,
+    });
+    return Promise.resolve(handler(request)).then(function (res) {
+      applySetCookie(res);
+      return res;
+    });
   }
   globalThis.fetch = fetchStub;
   win.fetch = fetchStub;
@@ -188,7 +237,7 @@ export function createEnv(opts) {
   });
 
   const main = loader.load('main');
-  main.start();
+  await main.start();
 
   /**
    * Dispatch a click on an element (bubbles like a real click).
@@ -277,14 +326,19 @@ export function createEnv(opts) {
    * @param {string} url
    * @param {unknown} [body]
    */
-  async function apiCall(method, url, body) {
+  async function apiCall(method, url, body, extraHeaders) {
+    const headers = Object.assign({}, extraHeaders || {});
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    const cookie = cookieHeaderFromJar();
+    if (cookie) headers.cookie = cookie;
     const res = await handler(
       new Request('http://localhost' + url, {
         method: method,
-        headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+        headers: headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       })
     );
+    applySetCookie(res);
     const payload = res.status === 204 ? null : await res.json();
     if (!res.ok) {
       const err = payload && payload.error;
@@ -297,6 +351,8 @@ export function createEnv(opts) {
     window: win,
     document: document,
     db: db,
+    auth: auth,
+    jar: jar,
     loader: loader,
     fetchLog: fetchLog,
     Chart: Chart,

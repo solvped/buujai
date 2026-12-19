@@ -1,0 +1,22 @@
+<nav class="navbar navbar-expand bg-dark navbar-dark">
+  <div class="container">
+    <a class="navbar-brand" href="#/import">Buujai</a>
+    <ul class="navbar-nav me-auto">
+      <li class="nav-item"><a class="nav-link" href="#/import">Import</a></li>
+      <li class="nav-item"><a class="nav-link" href="#/transactions">Transactions</a></li>
+      <li class="nav-item"><a class="nav-link" href="#/tags">Tags</a></li>
+      <li class="nav-item"><a class="nav-link" href="#/rules">Rules</a></li>
+      <li class="nav-item"><a class="nav-link" href="#/reports">Reports</a></li>
+    </ul>
+    {{#if authenticated}}
+      <div class="dropdown">
+        <button class="btn btn-outline-light btn-sm dropdown-toggle" type="button" id="nav-user-menu" data-bs-toggle="dropdown" aria-expanded="false">
+          <span id="nav-user-email">{{user.email}}</span>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end">
+          <li><button type="button" class="dropdown-item" id="logout-button">Log out</button></li>
+        </ul>
+      </div>
+    {{/if}}
+  </div>
+</nav>

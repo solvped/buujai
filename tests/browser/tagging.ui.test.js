@@ -18,7 +18,7 @@ describe('002 tagging rules — UI acceptance', () => {
     seedTransaction(db, { title: 'REWE Einkauf', occurredOn: '2026-03-01' });
     seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-02' });
 
-    const env = createEnv({ hash: '#/rules', db });
+    const env = await createEnv({ hash: '#/rules', db });
     await env.waitFor(() => env.$('#new-rule'), { label: 'rules view' });
     env.click(env.$('#new-rule'));
     await env.waitFor(() => env.$('#rule-save'), { label: 'rule form modal' });
@@ -48,7 +48,7 @@ describe('002 tagging rules — UI acceptance', () => {
     for (let i = 0; i < 14; i++) seedTransaction(db, { title: 'REWE ' + i, occurredOn: '2026-03-01' });
     seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-02' });
 
-    const env = createEnv({ hash: '#/rules', db });
+    const env = await createEnv({ hash: '#/rules', db });
     await env.waitFor(() => env.$('#new-rule'), { label: 'rules view' });
     env.click(env.$('#new-rule'));
     await env.waitFor(() => env.$('#rule-save'), { label: 'rule form modal' });
@@ -81,7 +81,7 @@ describe('002 tagging rules — UI acceptance', () => {
     assignTag(db, tx1, tagId, 'rule');
     assignTag(db, tx2, tagId, 'rule');
 
-    const env = createEnv({ hash: '#/rules', db });
+    const env = await createEnv({ hash: '#/rules', db });
     await env.waitFor(() => env.$('tr[data-rule-id="' + ruleId + '"]'), { label: 'rule row' });
 
     const toggleBefore = env.$('tr[data-rule-id="' + ruleId + '"] input[data-action=toggle]');
@@ -111,7 +111,7 @@ describe('002 tagging rules — UI acceptance', () => {
     seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-02' });
     seedRule(db, { tagId, pattern: 'REWE' });
 
-    const env = createEnv({ hash: '#/rules', db });
+    const env = await createEnv({ hash: '#/rules', db });
     await env.waitFor(() => env.$('#reapply-button'), { label: 'rules view' });
     env.click(env.$('#reapply-button'));
     await env.waitFor(() => env.$('#reapply-body'), { label: 're-apply dialog' });
@@ -147,7 +147,7 @@ describe('002 tagging rules — UI acceptance', () => {
     const tagId = seedTag(db, 'groceries');
     const txId = seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
 
-    const env = createEnv({ hash: '#/transactions', db });
+    const env = await createEnv({ hash: '#/transactions', db });
     await env.waitFor(() => env.$('tr[data-transaction-id="' + txId + '"]'), { label: 'transactions list' });
     env.click(env.$('button[data-action=edit-tags][data-transaction-id="' + txId + '"]'));
     await env.waitFor(() => env.$('#transaction-tags-save'), { label: 'tag editor modal' });
@@ -168,7 +168,7 @@ describe('002 tagging rules — UI acceptance', () => {
     expect(row.source).toBe('manual');
 
     // "Reload": a fresh page load against the same database.
-    const env2 = createEnv({ hash: '#/transactions', db });
+    const env2 = await createEnv({ hash: '#/transactions', db });
     await env2.waitFor(() => env2.$('tr[data-transaction-id="' + txId + '"]'), { label: 'reloaded list' });
     const span2 = env2.$('[data-tags-for="' + txId + '"]');
     expect(span2.textContent).toContain('groceries');
@@ -181,7 +181,7 @@ describe('002 tagging rules — UI acceptance', () => {
     const txId = seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
     assignTag(db, txId, tagA, 'rule');
 
-    const env = createEnv({ hash: '#/transactions', db });
+    const env = await createEnv({ hash: '#/transactions', db });
     await env.waitFor(() => env.$('tr[data-transaction-id="' + txId + '"]'), { label: 'transactions list' });
     env.click(env.$('button[data-action=edit-tags][data-transaction-id="' + txId + '"]'));
     await env.waitFor(() => env.$('#transaction-tags-save'), { label: 'tag editor modal' });
@@ -200,7 +200,7 @@ describe('002 tagging rules — UI acceptance', () => {
     const tagId = seedTag(db, 'groceries');
     const ruleId = seedRule(db, { tagId, pattern: 'REWE' });
 
-    const env = createEnv({ hash: '#/tags', db });
+    const env = await createEnv({ hash: '#/tags', db });
     await env.waitFor(() => env.$('tr[data-tag-id="' + tagId + '"]'), { label: 'tags list' });
     env.click(env.$('tr[data-tag-id="' + tagId + '"] [data-action=delete]'));
 

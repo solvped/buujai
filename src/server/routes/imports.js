@@ -421,7 +421,7 @@ export async function preview(req, { params, db }) {
  * @param {{params: Record<string,string>, db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function commit(req, { params, db }) {
+export async function commit(req, { params, db, user }) {
   const batch = loadBatch(db, params.id);
   if (batch.status === 'committed') {
     throw new ApiError('IMPORT_ALREADY_COMMITTED', `Import ${batch.id} is already committed`, 409);
@@ -463,8 +463,8 @@ export async function commit(req, { params, db }) {
   const run = db.transaction(() => {
     const insertTx = db.query(
       `INSERT INTO transactions
-         (occurred_on, title, amount_minor, currency, fingerprint, source, import_batch_id, source_row, created_at)
-       VALUES (?, ?, ?, ?, ?, 'csv', ?, ?, ?)`
+         (occurred_on, title, amount_minor, currency, fingerprint, source, import_batch_id, source_row, user_id, created_at)
+       VALUES (?, ?, ?, ?, ?, 'csv', ?, ?, ?, ?)`
     );
     const insertTag = db.query(
       `INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id, source, created_at)
@@ -480,6 +480,7 @@ export async function commit(req, { params, db }) {
         row.fingerprint,
         batch.id,
         row.record,
+        user ? user.id : null,
         now
       );
       const transactionId = Number(res.lastInsertRowid);

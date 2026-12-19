@@ -83,6 +83,8 @@ require(['api'], function (api) {
   api.session.login({ email, password })
   api.session.logout()
   api.transactions.get({ year: 2026, month: 3 })
+  api.transactions.update({ id, occurredOn, title, amountMinor })
+  api.transactions.delete({ id })
   api.imports.create({ filename, content })
   api.imports.preview({ id, options })
   api.imports.commit({ id, options })

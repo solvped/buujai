@@ -1,0 +1,27 @@
+<div class="min-vh-100 d-flex align-items-center justify-content-center">
+  <div class="card" style="max-width: 24rem; width: 100%">
+    <div class="card-body p-4">
+      <h1 class="h4 mb-3 text-center">Create your Buujai account</h1>
+      {{#if error}}
+        <div id="auth-error" class="alert alert-danger">{{error}}</div>
+      {{/if}}
+      <form id="setup-form" novalidate>
+        <div class="mb-3">
+          <label class="form-label" for="setup-email">Email</label>
+          <input type="email" class="form-control" id="setup-email" autocomplete="username" />
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="setup-password">Password</label>
+          <input type="password" class="form-control" id="setup-password" autocomplete="new-password" />
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="setup-password-confirm">Confirm password</label>
+          <input type="password" class="form-control" id="setup-password-confirm" autocomplete="new-password" />
+        </div>
+        <button type="submit" class="btn btn-primary w-100" id="setup-submit"{{#if busy}} disabled{{/if}}>
+          {{#if busy}}<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>{{/if}}Create account
+        </button>
+      </form>
+    </div>
+  </div>
+</div>

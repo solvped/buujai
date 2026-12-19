@@ -5,7 +5,8 @@
 > Depends on: none (this is the first spec)
 > Related: `002-tagging-rules.md` (rule CRUD + re-apply — written),
 > `003-reporting.md` (yearly/monthly overview — written),
-> `004-auth.md` (sessions/users — written)
+> `004-auth.md` (sessions/users — written),
+> `005-transaction-editing.md` (edit/delete — written)
 
 ## Summary & motivation
 
@@ -153,7 +154,7 @@ Owned by `002-tagging-rules.md`. The importer **reads** this table only.
 | Field | Type | Required | Notes |
 | ----- | ---- | -------- | ----- |
 | `id` | integer PK | yes | |
-| `tag_id` | integer FK → `tags.id` | yes | `ON DELETE RESTRICT`; deleting a tag requires force (see `002`) |
+| `tag_id` | integer FK → `tags.id` | yes | no `ON DELETE` clause; deleting a tag requires `force` and the service deletes rules/assignments explicitly first (see `002`) |
 | `match` | text | yes | `regex` \| `contains` \| `starts_with` \| `ends_with` \| `equals` |
 | `pattern` | text | yes | 1–256 chars |
 | `flags` | text | no | regex flags, e.g. `i`; ignored by non-regex matches |
@@ -169,8 +170,8 @@ Join table. `source` lets `002` re-apply rules without clobbering manual tags.
 
 | Field | Type | Required | Notes |
 | ----- | ---- | -------- | ----- |
-| `transaction_id` | integer FK | yes | part of PK, `ON DELETE CASCADE` |
-| `tag_id` | integer FK | yes | part of PK, `ON DELETE CASCADE` |
+| `transaction_id` | integer FK | yes | part of PK; rows deleted explicitly by the services (`002` tag delete, `005` transaction delete) — no `ON DELETE` clause in the DDL |
+| `tag_id` | integer FK | yes | part of PK; deleted explicitly alongside the tag (`002`) |
 | `source` | text | yes | `rule` \| `manual`; import writes `rule` |
 | `created_at` | text | yes | |
 

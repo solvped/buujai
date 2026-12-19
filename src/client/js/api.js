@@ -8,6 +8,18 @@
 define(function () {
   'use strict';
 
+  /** @type {Function|null} */
+  var unauthenticatedHandler = null;
+
+  /**
+   * Register the callback invoked when any API call returns
+   * `401 UNAUTHENTICATED`.
+   * @param {Function} fn
+   */
+  function onUnauthenticated(fn) {
+    unauthenticatedHandler = fn;
+  }
+
   /**
    * Perform an HTTP request against the API.
    * @param {string} method
@@ -16,7 +28,7 @@ define(function () {
    * @returns {Promise<any>}
    */
   function request(method, path, body) {
-    var options = { method: method };
+    var options = { method: method, credentials: 'same-origin' };
     if (body !== undefined) {
       options.headers = { 'content-type': 'application/json' };
       options.body = JSON.stringify(body);
@@ -34,6 +46,9 @@ define(function () {
         }
         if (!res.ok) {
           var error = (payload && payload.error) || { code: 'HTTP_' + res.status, message: res.statusText };
+          if (error.code === 'UNAUTHENTICATED' && unauthenticatedHandler) {
+            unauthenticatedHandler();
+          }
           return Promise.reject({ code: error.code, message: error.message, details: error.details });
         }
         return payload ? payload.data : null;
@@ -182,6 +197,22 @@ define(function () {
         tagIds: payload.tagIds,
       });
     },
+    /** @param {{id: number, occurredOn: string, title: string, amountMinor: number}} payload */
+    update: function (payload) {
+      return request('PUT', '/api/transactions/' + encodeURIComponent(payload.id), {
+        occurredOn: payload.occurredOn,
+        title: payload.title,
+        amountMinor: payload.amountMinor,
+      });
+    },
+    /** @param {{id: number}} payload */
+    delete: function (payload) {
+      return request('DELETE', '/api/transactions/' + encodeURIComponent(payload.id));
+    },
+    /** @param {{ids: number[]}} payload */
+    bulkDelete: function (payload) {
+      return request('POST', '/api/transactions/bulk-delete', { ids: payload.ids });
+    },
   };
 
   var reports = {
@@ -198,6 +229,23 @@ define(function () {
     },
   };
 
+  var session = {
+    get: function () {
+      return request('GET', '/api/session');
+    },
+    /** @param {{email: string, password: string}} payload */
+    setup: function (payload) {
+      return request('POST', '/api/session/setup', { email: payload.email, password: payload.password });
+    },
+    /** @param {{email: string, password: string}} payload */
+    login: function (payload) {
+      return request('POST', '/api/session/login', { email: payload.email, password: payload.password });
+    },
+    logout: function () {
+      return request('POST', '/api/session/logout');
+    },
+  };
+
   /** @param {object} payload @returns {object} */
   function stripId(payload) {
     var copy = {};
@@ -209,6 +257,8 @@ define(function () {
 
   return {
     request: request,
+    onUnauthenticated: onUnauthenticated,
+    session: session,
     imports: imports,
     tags: tags,
     tagRules: tagRules,

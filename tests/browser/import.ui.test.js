@@ -9,7 +9,7 @@ const SIMPLE_CSV = 'Date;Description;Amount\n2026-03-01;REWE Einkauf;-42.10\n202
 
 describe('001 CSV import — UI acceptance', () => {
   test('opening #/import shows the four-step wizard at step File', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     const steps = env.$$('#import-stepper [data-step]').map((el) => el.getAttribute('data-step'));
     expect(steps).toEqual(['file', 'map', 'preview', 'result']);
 
@@ -20,7 +20,7 @@ describe('001 CSV import — UI acceptance', () => {
   });
 
   test('choosing a CSV advances to Map with delimiter, header row and mapping preselected', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIMPLE_CSV);
 
     expect(selectedOptionValue(env.$('#opt-delimiter'))).toBe(';');
@@ -34,7 +34,7 @@ describe('001 CSV import — UI acceptance', () => {
   });
 
   test('changing the date format refetches preview after 300ms without a page reload', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     // Ambiguous dates: both DD/MM/YYYY and MM/DD/YYYY parse them as valid.
     const csv = 'Date;Description;Amount\n03/04/2026;One;-10.00\n05/06/2026;Two;-20.00\n';
     await uploadCsv(env, csv);
@@ -66,7 +66,7 @@ describe('001 CSV import — UI acceptance', () => {
   });
 
   test('a file with 3 bad rows shows error count, danger badges, and still imports good rows', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     const csv = [
       'Date;Description;Amount',
       '2026-03-01;Good One;-10.00',
@@ -96,7 +96,7 @@ describe('001 CSV import — UI acceptance', () => {
   });
 
   test('importing lands on Done with counts and applied tag counts', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     const groceries = seedTag(env.db, 'groceries', '#198754');
     seedRule(env.db, { tagId: groceries, pattern: 'REWE' });
 
@@ -122,7 +122,7 @@ describe('001 CSV import — UI acceptance', () => {
   });
 
   test('leaving with an uncommitted batch shows a discard confirmation modal', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIMPLE_CSV);
     await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
 
@@ -146,7 +146,7 @@ describe('001 CSV import — UI acceptance', () => {
   });
 
   test('every API request goes to /api/... and templates are loaded as static .hbs', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIMPLE_CSV);
     await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
 
@@ -189,7 +189,7 @@ describe('001 CSV import — UI acceptance', () => {
         '\n<p id="hbs-live-marker">live template marker</p>\n'
       );
 
-      const env = createEnv({ hash: '#/import', templatesDir: tempTemplates });
+      const env = await createEnv({ hash: '#/import', templatesDir: tempTemplates });
       expect(env.$('#hbs-live-marker')).toBeTruthy();
       expect(env.$('#hbs-live-marker').textContent).toBe('live template marker');
     } finally {
@@ -198,7 +198,7 @@ describe('001 CSV import — UI acceptance', () => {
   });
 
   test('a discarded batch sends the wizard back to the File step instead of a broken preview', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIMPLE_CSV);
     await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
 
@@ -246,7 +246,7 @@ describe('001.1 Header-row selection & mapping domain', () => {
   }
 
   test('the row-number input has max recordTotal and each mapping select has 6 options', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIX_COL_CSV);
 
     const rowInput = env.$('#opt-header-row');
@@ -262,7 +262,7 @@ describe('001.1 Header-row selection & mapping domain', () => {
   });
 
   test('setting the row number to 3 labels options from record 3 and previews headerRow 3', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIX_COL_CSV);
     await env.waitFor(() => env.$('#commit-button'), { label: 'initial preview' });
 
@@ -284,7 +284,7 @@ describe('001.1 Header-row selection & mapping domain', () => {
   });
 
   test('selecting No header labels columns Column 1..6 and previews headerRow null', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIX_COL_CSV);
     await env.waitFor(() => env.$('#commit-button'), { label: 'initial preview' });
 
@@ -305,7 +305,7 @@ describe('001.1 Header-row selection & mapping domain', () => {
   });
 
   test('an unmapped required field shows a placeholder and disables commit', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     const csv = 'Date;Description\n2026-03-01;REWE\n2026-03-02;Cafe\n';
     await uploadCsv(env, csv);
 
@@ -322,7 +322,7 @@ describe('001.1 Header-row selection & mapping domain', () => {
   });
 
   test('a row beyond headerCandidates is fetched from the records endpoint', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIX_COL_CSV);
     await env.waitFor(() => env.$('#commit-button'), { label: 'initial preview' });
 
@@ -340,7 +340,7 @@ describe('001.1 Header-row selection & mapping domain', () => {
   });
 
   test('changing the header row preserves existing mapping values', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIX_COL_CSV);
 
     expect(selectedOptionValue(env.$('#map-date'))).toBe('2');
@@ -355,7 +355,7 @@ describe('001.1 Header-row selection & mapping domain', () => {
   });
 
   test('typing into the row-number input updates labels on input', async () => {
-    const env = createEnv({ hash: '#/import' });
+    const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIX_COL_CSV);
 
     const input = env.$('#opt-header-row');

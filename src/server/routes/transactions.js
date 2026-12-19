@@ -1,11 +1,11 @@
 import { ApiError } from '../lib/errors.js';
-import { ok, readJson } from '../lib/http.js';
+import { ok, noContent, readJson } from '../lib/http.js';
 import { transactionJson, tagsForTransaction } from '../lib/serialize.js';
-
-/**
- * Minimal transactions resource: the tag fragment plus the manual-tag mutation.
- * Full transaction CRUD is out of scope (see `002-tagging-rules.md`).
- */
+import {
+  updateTransaction,
+  deleteTransaction,
+  deleteTransactions,
+} from '../services/transactions.js';
 
 /**
  * @param {import('bun:sqlite').Database} db
@@ -145,6 +145,43 @@ export async function list(req, { query, db }) {
 export async function get(req, { params, db }) {
   const row = loadTransaction(db, Number(params.id));
   return ok(transactionJson(row, tagsForTransaction(db, row.id)));
+}
+
+/**
+ * `PUT /api/transactions/:id` — edit occurredOn/title/amountMinor, recompute
+ * fingerprint and re-evaluate rule tags.
+ * @param {Request} req
+ * @param {{params: Record<string,string>, db: import('bun:sqlite').Database}} ctx
+ * @returns {Promise<Response>}
+ */
+export async function update(req, { params, db }) {
+  const id = Number(params.id);
+  const body = await readJson(req);
+  const row = updateTransaction(db, Number.isInteger(id) ? id : NaN, body);
+  return ok(transactionJson(row, tagsForTransaction(db, row.id)));
+}
+
+/**
+ * `DELETE /api/transactions/:id` — hard delete a single transaction.
+ * @param {Request} req
+ * @param {{params: Record<string,string>, db: import('bun:sqlite').Database}} ctx
+ * @returns {Promise<Response>}
+ */
+export async function remove(req, { params, db }) {
+  const id = Number(params.id);
+  deleteTransaction(db, Number.isInteger(id) ? id : NaN);
+  return noContent();
+}
+
+/**
+ * `POST /api/transactions/bulk-delete` — delete every existing id in `ids`.
+ * @param {Request} req
+ * @param {{db: import('bun:sqlite').Database}} ctx
+ * @returns {Promise<Response>}
+ */
+export async function bulkDelete(req, { db }) {
+  const body = await readJson(req);
+  return ok(deleteTransactions(db, body.ids));
 }
 
 /**

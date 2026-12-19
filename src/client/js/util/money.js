@@ -48,5 +48,46 @@ define(['./format'], function (format) {
     return MONTHS[month - 1] || String(month);
   }
 
-  return { formatMinor: formatMinor, formatSignedMinor: formatSignedMinor, formatMonthLabel: formatMonthLabel };
+  /**
+   * Parse a plain dot-decimal amount string (no thousands separators) into
+   * exact integer minor units, without floating point.
+   * @param {unknown} text
+   * @returns {{minor: number} | {error: string}}
+   */
+  function parseAmountInput(text) {
+    var raw = String(text == null ? '' : text).trim();
+    if (!/^-?\d+(\.\d{1,2})?$/.test(raw)) {
+      return { error: 'Enter an amount like -42.10' };
+    }
+    var negative = raw.charAt(0) === '-';
+    var unsigned = negative ? raw.slice(1) : raw;
+    var parts = unsigned.split('.');
+    var intPart = parts[0];
+    var fracPart = parts[1] || '';
+    var minor = parseInt(intPart, 10) * 100 + parseInt(fracPart.padEnd(2, '0') || '0', 10);
+    if (!Number.isSafeInteger(minor)) return { error: 'Enter an amount like -42.10' };
+    return { minor: negative && minor !== 0 ? -minor : minor };
+  }
+
+  /**
+   * Format integer minor units as a plain dot-decimal input string.
+   * @param {number} minor
+   * @returns {string} e.g. `-4210` → `"-42.10"`
+   */
+  function minorToInput(minor) {
+    var value = Number.isFinite(minor) ? Math.trunc(minor) : 0;
+    var negative = value < 0;
+    var abs = Math.abs(value);
+    var intPart = Math.floor(abs / 100);
+    var fracPart = abs % 100;
+    return (negative ? '-' : '') + String(intPart) + '.' + String(fracPart).padStart(2, '0');
+  }
+
+  return {
+    formatMinor: formatMinor,
+    formatSignedMinor: formatSignedMinor,
+    formatMonthLabel: formatMonthLabel,
+    parseAmountInput: parseAmountInput,
+    minorToInput: minorToInput,
+  };
 });

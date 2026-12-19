@@ -6,7 +6,7 @@ define(['./router'], function (router) {
 
   function start() {
     var mountEl = document.getElementById('app');
-    if (mountEl) router.start(mountEl);
+    if (mountEl) return router.start(mountEl);
   }
 
   return { start: start };

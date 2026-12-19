@@ -10,7 +10,7 @@ describe('frontend network surface — UI acceptance', () => {
     const tx = seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
     seedRule(db, { tagId: tag, pattern: 'REWE' });
 
-    const env = createEnv({ hash: '#/rules', db });
+    const env = await createEnv({ hash: '#/rules', db });
     await env.waitFor(() => env.$('#rules-table tr[data-rule-id]'), { label: 'rules list' });
 
     // Toggle the rule via the UI.
@@ -36,7 +36,7 @@ describe('frontend network surface — UI acceptance', () => {
     const year = new Date().getFullYear();
     seedTransaction(db, { occurredOn: year + '-03-05', title: 'REWE', amountMinor: -1000 });
 
-    const env = createEnv({ hash: '#/reports/' + year, db });
+    const env = await createEnv({ hash: '#/reports/' + year, db });
     await env.waitFor(() => env.$('#monthly-bar') && env.$('tr[data-month="3"]'), { label: 'yearly report' });
 
     env.click(env.$('#series-toggle [data-series="income"]'));

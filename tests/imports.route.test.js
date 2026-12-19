@@ -2,24 +2,29 @@ import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../src/server/db/index.js';
 import { createFetchHandler } from '../src/server/index.js';
 import { MAX_UPLOAD_BYTES } from '../src/server/services/import.js';
+import { seedAuth } from './helpers/auth.js';
 
-/** Build an isolated app (in-memory DB + fetch handler). */
+/** Build an isolated app (in-memory DB + fetch handler) with an authenticated session. */
 function setup() {
   const db = openDatabase(':memory:');
+  const auth = seedAuth(db);
   const fetch = createFetchHandler(db);
   /**
    * @param {string} method
    * @param {string} path
    * @param {unknown} [body]
    */
-  const req = (method, path, body) =>
-    fetch(
+  const req = (method, path, body) => {
+    const headers = { cookie: auth.cookie };
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    return fetch(
       new Request(`http://localhost${path}`, {
         method,
-        headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+        headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       })
     );
+  };
   return { db, req };
 }
 

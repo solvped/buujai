@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../src/server/db/index.js';
 import { createFetchHandler } from '../src/server/index.js';
+import { seedAuth } from './helpers/auth.js';
 
 function now() {
   return new Date().toISOString();
@@ -8,15 +9,19 @@ function now() {
 
 function setup() {
   const db = openDatabase(':memory:');
+  const auth = seedAuth(db);
   const fetch = createFetchHandler(db);
-  const req = (method, path, payload) =>
-    fetch(
+  const req = (method, path, payload) => {
+    const headers = { cookie: auth.cookie };
+    if (payload !== undefined) headers['content-type'] = 'application/json';
+    return fetch(
       new Request(`http://localhost${path}`, {
         method,
-        headers: payload === undefined ? undefined : { 'content-type': 'application/json' },
+        headers,
         body: payload === undefined ? undefined : JSON.stringify(payload),
       })
     );
+  };
   return { db, req };
 }
 

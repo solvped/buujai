@@ -27,7 +27,7 @@ describe('003 reporting — UI acceptance', () => {
     seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Salary', amountMinor: 500000 });
     seedTransaction(db, { occurredOn: YEAR + '-01-10', title: 'Rent', amountMinor: -100000 });
 
-    const env = createEnv({ hash: '#/', db });
+    const env = await createEnv({ hash: '#/', db });
     await env.waitFor(() => env.$('#monthly-bar') && env.$$('tr[data-month]').length === 12, {
       label: 'yearly overview',
     });
@@ -61,7 +61,7 @@ describe('003 reporting — UI acceptance', () => {
     const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
     assignTag(db, tx, tag, 'manual');
 
-    const env = createEnv({ hash: '#/reports/' + YEAR + '?tags=' + tag, db });
+    const env = await createEnv({ hash: '#/reports/' + YEAR + '?tags=' + tag, db });
     await env.waitFor(() => env.$$('tr[data-month]').length === 12, { label: 'yearly overview' });
 
     env.click(env.$('tr[data-month="3"]'));
@@ -87,7 +87,7 @@ describe('003 reporting — UI acceptance', () => {
     const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
     assignTag(db, tx, tagA, 'manual');
 
-    const env = createEnv({ hash: '#/reports/' + YEAR, db });
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$$('tr[data-month]').length === 12, { label: 'yearly overview' });
 
     env.check(env.$('input[data-tag-id="' + tagA + '"]'), true);
@@ -108,7 +108,7 @@ describe('003 reporting — UI acceptance', () => {
     );
 
     // Reload the page against the same database.
-    const env2 = createEnv({ hash: expectedHash, db });
+    const env2 = await createEnv({ hash: expectedHash, db });
     await env2.waitFor(() => env2.$$('tr[data-month]').length === 12, { label: 'reloaded report' });
     expect(env2.window.location.hash).toBe(expectedHash);
     expect(env2.$('input[data-tag-id="' + tagA + '"]').checked).toBe(true);
@@ -120,7 +120,7 @@ describe('003 reporting — UI acceptance', () => {
     seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
     seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Salary', amountMinor: 2000 });
 
-    const env = createEnv({ hash: '#/reports/' + YEAR, db });
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(
       () => env.$('#monthly-bar') && env.Chart.instances.some((c) => c.type === 'bar' && !c.destroyed),
       { label: 'bar chart rendered' }
@@ -148,7 +148,7 @@ describe('003 reporting — UI acceptance', () => {
     seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'This year', amountMinor: -1000 });
     seedTransaction(db, { occurredOn: YEAR - 1 + '-05-05', title: 'Last year', amountMinor: -2000 });
 
-    const env = createEnv({ hash: '#/reports/' + YEAR, db });
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(
       () => env.$('#monthly-bar') && env.Chart.instances.some((c) => c.type === 'bar' && !c.destroyed),
       { label: 'initial charts' }
@@ -178,7 +178,7 @@ describe('003 reporting — UI acceptance', () => {
   });
 
   test('a year with no transactions shows the empty state and does not create charts', async () => {
-    const env = createEnv({ hash: '#/reports/2030', db: openDatabase(':memory:') });
+    const env = await createEnv({ hash: '#/reports/2030', db: openDatabase(':memory:') });
     await env.waitFor(() => appText(env).includes('No transactions for 2030.'), { label: 'empty state' });
 
     const text = appText(env);
@@ -194,7 +194,7 @@ describe('003 reporting — UI acceptance', () => {
       seedTransaction(db, { occurredOn: YEAR + '-03-' + day, title: 'Tx ' + i, amountMinor: -100 });
     }
 
-    const env = createEnv({ hash: '#/reports/' + YEAR + '/03', db });
+    const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await env.waitFor(() => env.$('#page-next') && transactionsTableRows(env).length > 0, {
       label: 'monthly view with transactions',
     });
@@ -216,7 +216,7 @@ describe('003 reporting — UI acceptance', () => {
     const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
     assignTag(db, tx, tag, 'manual');
 
-    const env = createEnv({ hash: '#/reports/' + YEAR, db });
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(
       () => env.$('#monthly-bar') && env.Chart.instances.some((c) => c.type === 'bar'),
       { label: 'yearly report with charts' }

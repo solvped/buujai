@@ -89,4 +89,26 @@ export function migrate(db) {
   `);
   db.run('CREATE INDEX IF NOT EXISTS idx_transaction_tags_tag ON transaction_tags(tag_id);');
   db.run('CREATE INDEX IF NOT EXISTS idx_tx_tags_tag ON transaction_tags(tag_id, transaction_id);');
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS users (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      email         TEXT    NOT NULL UNIQUE,
+      password_hash TEXT    NOT NULL,
+      created_at    TEXT    NOT NULL
+    );
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS sessions (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT    NOT NULL UNIQUE,
+      created_at TEXT    NOT NULL,
+      expires_at TEXT    NOT NULL
+    );
+  `);
+  db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash);');
+  db.run('CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);');
+  db.run('CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);');
 }
