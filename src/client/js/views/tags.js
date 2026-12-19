@@ -4,17 +4,19 @@
 define([
   '../api',
   '../util/toast',
+  '../util/pagination',
   'bootstrap',
   'hbs!templates/tags-list',
   'hbs!templates/tag-form',
   'hbs!templates/tag-delete-modal',
   'hbs!templates/tag-merge-modal',
-], function (api, toast, bootstrap, listTpl, formTpl, deleteTpl, mergeTpl) {
+  'hbs!templates/partials/pagination',
+], function (api, toast, pagination, bootstrap, listTpl, formTpl, deleteTpl, mergeTpl) {
   'use strict';
 
   /** @type {HTMLElement|null} */
   var el = null;
-  var state = { tags: [], error: null };
+  var state = { tags: [], error: null, page: { limit: pagination.PAGE_SIZE, offset: 0 } };
 
   /** @param {unknown} value @returns {string} */
   function escapeHtml(value) {
@@ -26,6 +28,7 @@ define([
   function mount(container) {
     el = container;
     state.error = null;
+    state.page = { limit: pagination.PAGE_SIZE, offset: 0 };
     refresh();
   }
 
@@ -39,6 +42,11 @@ define([
       .list({ withCounts: true })
       .then(function (data) {
         state.tags = data.items;
+        state.page.offset = pagination.clampOffset(
+          state.tags.length,
+          state.page.limit,
+          state.page.offset
+        );
         render();
       })
       .catch(showError);
@@ -54,7 +62,14 @@ define([
   }
 
   function render() {
-    el.innerHTML = listTpl({ tags: state.tags });
+    var slice = state.tags.slice(state.page.offset, state.page.offset + state.page.limit);
+    var model = pagination.pageModel({
+      total: state.tags.length,
+      limit: state.page.limit,
+      offset: state.page.offset,
+      itemCount: slice.length,
+    });
+    el.innerHTML = listTpl(Object.assign({ tags: slice }, model));
     var newButton = el.querySelector('#new-tag');
     if (newButton) newButton.addEventListener('click', function () { openForm(null); });
 
@@ -65,6 +80,24 @@ define([
       row.querySelector('[data-action=delete]').addEventListener('click', function () { doDelete(tag); });
       row.querySelector('[data-action=merge]').addEventListener('click', function () { openMerge(tag); });
     });
+
+    var prev = el.querySelector('#page-prev');
+    if (prev) {
+      prev.addEventListener('click', function () {
+        gotoPage(state.page.offset - state.page.limit);
+      });
+    }
+    var next = el.querySelector('#page-next');
+    if (next) {
+      next.addEventListener('click', function () {
+        gotoPage(state.page.offset + state.page.limit);
+      });
+    }
+  }
+
+  function gotoPage(offset) {
+    state.page.offset = Math.max(0, offset);
+    render();
   }
 
   function findTag(id) {

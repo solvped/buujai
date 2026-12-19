@@ -329,6 +329,41 @@ code {
   padding: 0.85rem 1rem;
 }
 
+.app-filter-context {
+  color: var(--buu-muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+
+.app-month-table th,
+.app-month-table td {
+  white-space: nowrap;
+}
+
+.app-month-table .app-month-link {
+  padding: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.app-tag-row,
+.app-tag-others,
+.app-tag-collapse {
+  cursor: pointer;
+}
+
+.app-tag-others td {
+  color: var(--buu-ink-soft);
+  background-color: var(--buu-surface-subtle);
+}
+
+.app-tag-collapse td {
+  color: var(--buu-accent-strong);
+  font-weight: 600;
+}
+
 /* ------------------------------------------------------------------------- */
 /* Dropdowns                                                                 */
 /* ------------------------------------------------------------------------- */

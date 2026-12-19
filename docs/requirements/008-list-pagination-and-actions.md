@@ -524,9 +524,10 @@ report-action cases). Existing suites must remain green.
       `api.transactions.list` is called with `offset=50`, 10 rows render, the
       footer reads `51–60 of 60`, `#page-prev` is enabled, and `#page-next` is
       disabled.
-- [ ] `[browser]` Given a filter query `#/transactions?month=3`, then each page
-      request includes `month=3` and the footer/rows reflect only March
-      transactions.
+- [ ] `[browser]` Given a filter query `#/transactions?year=2026&month=3`, then
+      each page request includes `year=2026` and `month=3` (matching
+      `GET /api/transactions` validation) and the footer/rows reflect only
+      March 2026 transactions.
 - [ ] `[browser]` Given 51 transactions and page 2 shows the single newest row,
       when I delete that row, then the view refetches with the offset clamped
       to page 1 (`offset=0`), shows 50 rows, and the footer reads `1–50 of 50`.

@@ -61,8 +61,9 @@ for destructive actions and errors.
 ## 3. App shell & page layout
 
 - **Authenticated views** render inside `#app-shell`:
-  left `#app-nav` sidebar (Overview, Transactions, Import, Tags, Rules) +
-  `#app-topbar` (single `<h1 id="app-topbar-title">` + account menu) + `#app`.
+  left `#app-nav` sidebar (Overview, Transactions, Import, Tags, Rules,
+  Privacy) + `#app-topbar` (single `<h1 id="app-topbar-title">` + account
+  menu) + `#app`.
 - **Exactly one `<h1>` per page** — the topbar title on app routes, or the auth
   card heading on auth routes. Card titles are `<h2 class="app-card-title">`.
 - **Pages are a vertical stack of cards** in `.app-content` (gap `1.25rem`).
@@ -149,6 +150,27 @@ for destructive actions and errors.
   shows by-tag + transactions cards; transaction rows use the shared Actions
   group and pagination footer.
 
+### Privacy & redaction
+
+- `#/privacy` is a normal card stack: `Redaction rules` card (`#new-redaction-rule`
+  in the card head, `.table-responsive` table) and `Existing transactions`
+  card (`#scrub-existing-button`). Use the standard row-action `btn-group`s and
+  centered modals.
+- **Never render plaintext redaction patterns by default.** Pattern cells show
+  `••••••` in `[data-redaction-pattern]` plus a `btn btn-sm btn-link`
+  `Show`/`Hide` toggle (`data-action="reveal"`). Patterns only appear in the
+  edit modal. Replacement placeholders (`***`, `###`, custom) are not secret
+  and may be shown in `<code>`.
+- Vault state: locked/corrupt shows `.alert.alert-warning` with
+  `#reset-vault-button` (`btn btn-sm btn-outline-danger`) and disables rule
+  creation/scrubbing. Empty rules show `No redaction rules yet.` and disable
+  scrubbing.
+- Scrub flow uses a centered destructive confirm modal (`#scrub-preview-modal`)
+  showing a count, before/after sample rows, and a `btn btn-danger` confirm.
+- Raw CSV is browser-memory only; import forms/payloads carry `content` per
+  request and never display or store raw content in the DOM after commit.
+  Locked redaction warns with `.alert.alert-warning` (`#import-redaction-warning`).
+
 ### Forms & filters
 
 - `.form-label`, `.form-control` / `.form-select` (soft filled, 12px radius,
@@ -214,7 +236,31 @@ for destructive actions and errors.
 - Do not rely on colour alone (chips have text + dot; status badges have text).
 - Respect `prefers-reduced-motion: reduce` for transitions.
 
-## 8. Writing a UI spec (checklist)
+## 8. Writing a UI spec (checklist)[app.css](../src/client/css/app.css)
+[day-table.hbs](../src/client/templates/partials/day-table.hbs)
+[empty-state.hbs](../src/client/templates/partials/empty-state.hbs)
+[money.js](../src/client/js/util/money.js)
+[month-table.hbs](../src/client/templates/partials/month-table.hbs)
+[network.ui.test.js](../tests/browser/network.ui.test.js)
+[report-filters.hbs](../src/client/templates/partials/report-filters.hbs)
+[reports.js](../src/client/js/views/reports.js)
+[reports.js](../src/server/services/reports.js)
+[reports.route.test.js](../tests/reports.route.test.js)
+[reports.test.js](../tests/reports.test.js)
+[reports.ui.test.js](../tests/browser/reports.ui.test.js)
+[reports-monthly.hbs](../src/client/templates/reports-monthly.hbs)
+[reports-yearly.hbs](../src/client/templates/reports-yearly.hbs)
+[rules.js](../src/client/js/views/rules.js)
+[rules-list.hbs](../src/client/templates/rules-list.hbs)
+[tag-breakdown-table.hbs](../src/client/templates/partials/tag-breakdown-table.hbs)
+[tag-filter.js](../src/client/js/components/tag-filter.js)
+[tags.js](../src/client/js/views/tags.js)
+[tags-list.hbs](../src/client/templates/tags-list.hbs)
+[totals-cards.hbs](../src/client/templates/partials/totals-cards.hbs)
+[transactions.js](../src/client/js/views/transactions.js)
+[transactions-list.hbs](../src/client/templates/transactions-list.hbs)
+[transactions-table.hbs](../src/client/templates/partials/transactions-table.hbs)
+[ui-refresh.ui.test.js](../tests/browser/ui-refresh.ui.test.js)
 
 Every new/changed UI spec in `docs/requirements/` should state:
 

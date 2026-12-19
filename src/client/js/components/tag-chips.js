@@ -64,7 +64,17 @@ define([
       container.innerHTML = '';
     });
 
-    modalEl.querySelector('#transaction-tags-save').addEventListener('click', function () {
+    var saving = false;
+    var saveButton = modalEl.querySelector('#transaction-tags-save');
+    saveButton.addEventListener('click', function () {
+      if (saving) return;
+      saving = true;
+      saveButton.disabled = true;
+      if (!saveButton.querySelector('.spinner-border')) {
+        var spinner = document.createElement('span');
+        spinner.className = 'spinner-border spinner-border-sm me-2';
+        saveButton.insertBefore(spinner, saveButton.firstChild);
+      }
       var tagIds = [];
       Array.prototype.forEach.call(modalEl.querySelectorAll('input[data-tag-id]:checked'), function (input) {
         tagIds.push(Number(input.getAttribute('data-tag-id')));
@@ -72,10 +82,15 @@ define([
       api.transactions
         .setTags({ id: transaction.id, tagIds: tagIds })
         .then(function (data) {
+          saving = false;
           modal.hide();
           if (opts.onSaved) opts.onSaved(data);
         })
         .catch(function (err) {
+          saving = false;
+          saveButton.disabled = false;
+          var spinnerEl = saveButton.querySelector('.spinner-border');
+          if (spinnerEl) spinnerEl.remove();
           modalEl.querySelector('#transaction-tags-alert').innerHTML =
             '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
         });

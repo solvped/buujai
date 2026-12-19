@@ -6,17 +6,23 @@
         <th>Title</th>
         <th class="text-end">Amount</th>
         <th>Tags</th>
-        <th></th>
+        <th class="text-end">Actions</th>
       </tr>
     </thead>
     <tbody>
       {{#each transactions}}
-        <tr>
+        <tr data-transaction-id="{{this.id}}">
           <td class="text-nowrap">{{this.occurredOn}}</td>
           <td>{{this.title}}</td>
           <td class="text-end text-nowrap{{#if this.income}} text-success{{/if}}">{{this.amountDisplay}}</td>
-          <td>{{#each this.tags}}{{> tag-chip}}{{/each}}</td>
-          <td class="text-end"><a class="btn btn-sm btn-link" href="{{this.link}}">Open</a></td>
+          <td><span data-tags-for="{{this.id}}">{{#each this.tags}}{{> tag-chip}}{{/each}}</span></td>
+          <td class="text-end text-nowrap">
+            <div class="btn-group btn-group-sm">
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-action="edit-transaction" data-transaction-id="{{this.id}}">Edit</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-action="edit-tags" data-transaction-id="{{this.id}}">Edit tags</button>
+              <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete-transaction" data-transaction-id="{{this.id}}">Delete</button>
+            </div>
+          </td>
         </tr>
       {{/each}}
       {{#unless transactions.length}}

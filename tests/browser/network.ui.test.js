@@ -37,10 +37,12 @@ describe('frontend network surface — UI acceptance', () => {
     seedTransaction(db, { occurredOn: year + '-03-05', title: 'REWE', amountMinor: -1000 });
 
     const env = await createEnv({ hash: '#/reports/' + year, db });
-    await env.waitFor(() => env.$('#monthly-bar') && env.$('tr[data-month="3"]'), { label: 'yearly report' });
+    await env.waitFor(() => env.$('#monthly-bar') && env.$('th[data-month="3"] button.app-month-link'), {
+      label: 'yearly report',
+    });
 
     env.click(env.$('#series-toggle [data-series="income"]'));
-    env.click(env.$('tr[data-month="3"]'));
+    env.click(env.$('th[data-month="3"] button.app-month-link'));
     await sleep(50);
 
     expect(env.fetchLog.length).toBeGreaterThan(0);

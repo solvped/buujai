@@ -125,15 +125,6 @@ function monthRange(year, month) {
 }
 
 /**
- * @param {number} year
- * @param {number} month
- * @returns {number} the true length of the month (leap years included)
- */
-export function daysInMonth(year, month) {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
-}
-
-/**
  * SQL predicate for the resolved filter, expressed against a table alias.
  * @param {string} alias
  * @param {{tags: number[], untagged: boolean, noFilter: boolean}} filter
@@ -327,31 +318,6 @@ export function monthlyReport(db, { year, month, filter, limit, offset }) {
   return db.transaction(() => {
     const { from, to } = monthRange(year, month);
 
-    const dayRows = db
-      .query(
-        `SELECT occurred_on AS date, COUNT(*) AS transaction_count, ${EXPENSE_SUM}, ${INCOME_SUM}, ${NET_SUM}
-           FROM transactions
-          WHERE occurred_on >= ? AND occurred_on < ? AND ${filterSql('transactions', filter)}
-          GROUP BY occurred_on`
-      )
-      .all(from, to, ...filterParams(filter));
-    const byDate = new Map(dayRows.map((row) => [row.date, row]));
-
-    const days = [];
-    const length = daysInMonth(year, month);
-    for (let day = 1; day <= length; day++) {
-      const date = `${year}-${pad2(month)}-${pad2(day)}`;
-      const row = byDate.get(date);
-      days.push({
-        day,
-        date,
-        expenseMinor: row ? row.expense_minor : 0,
-        incomeMinor: row ? row.income_minor : 0,
-        netMinor: row ? row.net_minor : 0,
-        transactionCount: row ? row.transaction_count : 0,
-      });
-    }
-
     const where = `occurred_on >= ? AND occurred_on < ? AND ${filterSql('transactions', filter)}`;
     const txRows = db
       .query(`SELECT * FROM transactions WHERE ${where} ORDER BY occurred_on DESC, id DESC LIMIT ? OFFSET ?`)
@@ -379,7 +345,6 @@ export function monthlyReport(db, { year, month, filter, limit, offset }) {
       totals: totalsFor(db, from, to, filter),
       byTag: tagTotalsFor(db, from, to, filter),
       untagged: untaggedTotalsFor(db, from, to, filter),
-      days,
       transactions,
       transactionsTotal,
       transactionsOffset: offset,

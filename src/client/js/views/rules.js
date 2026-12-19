@@ -5,17 +5,19 @@
 define([
   '../api',
   '../util/toast',
+  '../util/pagination',
   '../components/rule-editor',
   '../components/reapply-dialog',
   'bootstrap',
   'hbs!templates/rules-list',
   'hbs!templates/partials/tag-chip',
-], function (api, toast, ruleEditor, reapplyDialog, bootstrap, listTpl) {
+  'hbs!templates/partials/pagination',
+], function (api, toast, pagination, ruleEditor, reapplyDialog, bootstrap, listTpl) {
   'use strict';
 
   /** @type {HTMLElement|null} */
   var el = null;
-  var state = { rules: [], tags: [], error: null };
+  var state = { rules: [], tags: [], error: null, page: { limit: pagination.PAGE_SIZE, offset: 0 } };
   var dragId = null;
 
   /** @param {unknown} value @returns {string} */
@@ -28,6 +30,7 @@ define([
   function mount(container) {
     el = container;
     state.error = null;
+    state.page = { limit: pagination.PAGE_SIZE, offset: 0 };
     load();
   }
 
@@ -41,6 +44,11 @@ define([
       .then(function (results) {
         state.rules = results[0].items;
         state.tags = results[1].items;
+        state.page.offset = pagination.clampOffset(
+          state.rules.length,
+          state.page.limit,
+          state.page.offset
+        );
         render();
       })
       .catch(showError);
@@ -56,7 +64,14 @@ define([
   }
 
   function render() {
-    el.innerHTML = listTpl({ rules: state.rules });
+    var slice = state.rules.slice(state.page.offset, state.page.offset + state.page.limit);
+    var model = pagination.pageModel({
+      total: state.rules.length,
+      limit: state.page.limit,
+      offset: state.page.offset,
+      itemCount: slice.length,
+    });
+    el.innerHTML = listTpl(Object.assign({ rules: slice }, model));
     var newButton = el.querySelector('#new-rule');
     if (newButton) {
       newButton.addEventListener('click', function () {
@@ -82,6 +97,24 @@ define([
       });
       wireDrag(row);
     });
+
+    var prev = el.querySelector('#page-prev');
+    if (prev) {
+      prev.addEventListener('click', function () {
+        gotoPage(state.page.offset - state.page.limit);
+      });
+    }
+    var next = el.querySelector('#page-next');
+    if (next) {
+      next.addEventListener('click', function () {
+        gotoPage(state.page.offset + state.page.limit);
+      });
+    }
+  }
+
+  function gotoPage(offset) {
+    state.page.offset = Math.max(0, offset);
+    render();
   }
 
   function findRule(id) {

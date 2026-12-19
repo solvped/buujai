@@ -18,6 +18,16 @@ define(function () {
       });
     }
 
+    var month = root.querySelector('#report-month');
+    if (month) {
+      month.addEventListener('change', function () {
+        var raw = month.value;
+        var value = raw === 'all' || raw === '' ? null : Number(raw);
+        if (value !== null && (!Number.isInteger(value) || value < 1 || value > 12)) value = null;
+        onChange({ type: 'month', month: value });
+      });
+    }
+
     Array.prototype.forEach.call(root.querySelectorAll('input[data-tag-id]'), function (input) {
       input.addEventListener('change', function () {
         onChange({ type: 'toggleTag', tagId: Number(input.getAttribute('data-tag-id')), checked: input.checked });

@@ -1,10 +1,21 @@
 <section class="app-card app-filter-card">
+  <div class="app-filter-context" id="report-context">{{contextLabel}}</div>
   <div class="app-toolbar">
     <div>
       <label class="visually-hidden" for="report-year">Year</label>
       <select class="form-select app-filter-select" id="report-year" aria-label="Year">
         {{#each filter.years}}
           <option value="{{this.year}}" {{#if this.selected}}selected{{/if}}>{{this.year}}</option>
+        {{/each}}
+      </select>
+    </div>
+
+    <div>
+      <label class="visually-hidden" for="report-month">Month</label>
+      <select class="form-select app-filter-select" id="report-month" aria-label="Month">
+        <option value="all" {{#unless filter.selectedMonth}}selected{{/unless}}>All months</option>
+        {{#each filter.months}}
+          <option value="{{this.month}}" {{#if this.selected}}selected{{/if}}>{{this.label}}</option>
         {{/each}}
       </select>
     </div>

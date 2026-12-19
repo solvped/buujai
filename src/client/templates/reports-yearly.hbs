@@ -6,19 +6,36 @@
 {{#if isEmpty}}
   {{> empty-state}}
 {{else}}
-  <section class="app-card">
-    <div class="app-card-head">
-      <h2 class="app-card-title">Monthly spending</h2>
-      <div class="btn-group app-segmented" id="series-toggle" role="group" aria-label="Chart series">
-        <button type="button" class="btn{{#if isExpense}} active{{/if}}" data-series="expense">Expenses</button>
-        <button type="button" class="btn{{#if isIncome}} active{{/if}}" data-series="income">Income</button>
-        <button type="button" class="btn{{#if isNet}} active{{/if}}" data-series="net">Net</button>
-      </div>
+  <div class="row row-cols-1 row-cols-lg-2 g-3 align-items-stretch">
+    <div class="col">
+      <section class="app-card h-100" id="monthly-spending-card">
+        <div class="app-card-head">
+          <h2 class="app-card-title">Monthly spending</h2>
+          <div class="btn-group app-segmented" id="series-toggle" role="group" aria-label="Chart series">
+            <button type="button" class="btn{{#if isExpense}} active{{/if}}" data-series="expense">Expenses</button>
+            <button type="button" class="btn{{#if isIncome}} active{{/if}}" data-series="income">Income</button>
+            <button type="button" class="btn{{#if isNet}} active{{/if}}" data-series="net">Net</button>
+          </div>
+        </div>
+        <div class="report-chart" role="img" aria-label="{{barAriaLabel}}" style="height: 300px">
+          <canvas id="monthly-bar"></canvas>
+        </div>
+      </section>
     </div>
-    <div class="report-chart" role="img" aria-label="{{barAriaLabel}}" style="height: 300px">
-      <canvas id="monthly-bar"></canvas>
+    <div class="col">
+      <section class="app-card h-100" id="by-tag-card">
+        <div class="app-card-head">
+          <h2 class="app-card-title">By tag</h2>
+        </div>
+        {{#if hasTagExpense}}
+          <div class="report-chart mb-3" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 280px">
+            <canvas id="tag-doughnut"></canvas>
+          </div>
+        {{/if}}
+        {{> tag-breakdown-table}}
+      </section>
     </div>
-  </section>
+  </div>
 {{/if}}
 
 <section class="app-card">
@@ -28,20 +45,4 @@
   {{> month-table}}
 </section>
 
-<section class="app-card">
-  <div class="app-card-head">
-    <h2 class="app-card-title">By tag</h2>
-  </div>
-  {{#if hasTagExpense}}
-    <div class="row g-4 align-items-center">
-      <div class="col-md-5">
-        <div class="report-chart" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 280px">
-          <canvas id="tag-doughnut"></canvas>
-        </div>
-      </div>
-      <div class="col-md-7">{{> tag-breakdown-table}}</div>
-    </div>
-  {{else}}
-    {{> tag-breakdown-table}}
-  {{/if}}
-</section>
+<div id="reports-modals"></div>

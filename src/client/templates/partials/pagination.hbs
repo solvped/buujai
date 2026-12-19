@@ -1,0 +1,7 @@
+<div class="d-flex justify-content-between align-items-center mt-3" data-pagination>
+  <span class="text-body-secondary">{{pageStart}}–{{pageEnd}} of {{total}}</span>
+  <div class="btn-group">
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="page-prev" {{#unless hasPrev}}disabled{{/unless}}>Previous</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="page-next" {{#unless hasNext}}disabled{{/unless}}>Next</button>
+  </div>
+</div>

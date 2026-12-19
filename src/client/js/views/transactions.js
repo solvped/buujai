@@ -1,20 +1,20 @@
 /**
- * Transactions list: manual tag editing (002) plus edit / single delete /
- * bulk delete (005).
+ * Transactions list: paginated list with manual tag editing (002), edit /
+ * single delete / bulk delete (005) via the shared transaction-actions
+ * component.
  */
 define([
   '../api',
   '../util/format',
-  '../util/money',
   '../util/toast',
-  '../components/tag-chips',
+  '../util/pagination',
+  '../components/transaction-actions',
   'bootstrap',
   'hbs!templates/transactions-list',
-  'hbs!templates/transaction-edit-modal',
   'hbs!templates/transaction-delete-modal',
   'hbs!templates/partials/tag-chip',
-  'hbs!templates/transaction-tags-editor',
-], function (api, format, money, toast, tagChips, bootstrap, listTpl, editTpl, deleteTpl) {
+  'hbs!templates/partials/pagination',
+], function (api, format, toast, pagination, transactionActions, bootstrap, listTpl, deleteTpl) {
   'use strict';
 
   /** @type {HTMLElement|null} */
@@ -22,9 +22,10 @@ define([
   var state = {
     transactions: [],
     tags: [],
+    total: 0,
+    page: { limit: pagination.PAGE_SIZE, offset: 0 },
     error: null,
     selected: new Set(),
-    editing: null,
     pendingDelete: null,
     busy: false,
   };
@@ -40,9 +41,10 @@ define([
     el = container;
     state.error = null;
     state.selected = new Set();
-    state.editing = null;
     state.pendingDelete = null;
     state.busy = false;
+    state.total = 0;
+    state.page = { limit: pagination.PAGE_SIZE, offset: 0 };
     load();
   }
 
@@ -51,7 +53,7 @@ define([
   }
 
   function listParams() {
-    var params = { limit: 100 };
+    var params = {};
     var queryIndex = window.location.hash.indexOf('?');
     if (queryIndex !== -1) {
       var search = new URLSearchParams(window.location.hash.slice(queryIndex + 1));
@@ -60,6 +62,8 @@ define([
         if (value !== null && value !== '') params[key] = value;
       });
     }
+    params.limit = state.page.limit;
+    params.offset = state.page.offset;
     return params;
   }
 
@@ -68,8 +72,14 @@ define([
     el.innerHTML = '<div class="text-center py-4"><span class="spinner-border" role="status"></span></div>';
     return Promise.all([api.transactions.list(listParams()), api.tags.list({ withCounts: false })])
       .then(function (results) {
+        var data = results[0];
         state.tags = results[1].items;
-        state.transactions = results[0].items.map(function (tx) {
+        state.total = data.total;
+        if (data.items.length === 0 && state.total > 0 && state.page.offset >= state.total) {
+          state.page.offset = pagination.clampOffset(state.total, state.page.limit, state.page.offset);
+          return load();
+        }
+        state.transactions = data.items.map(function (tx) {
           return Object.assign({}, tx, {
             amountDisplay: format.formatMinor(tx.amountMinor, tx.currency),
             income: tx.amountMinor > 0,
@@ -79,6 +89,12 @@ define([
         render();
       })
       .catch(showError);
+  }
+
+  function gotoPage(offset) {
+    state.page.offset = Math.max(0, offset);
+    state.selected = new Set();
+    load();
   }
 
   function pruneSelection() {
@@ -111,34 +127,19 @@ define([
     alertEl.innerHTML = '<div class="alert alert-danger">' + escapeHtml(message) + '</div>';
   }
 
-  function render() {
-    el.innerHTML = listTpl({ transactions: state.transactions });
-    bindListEvents();
-    updateSelectionUi();
-  }
 
   function bindListEvents() {
-    Array.prototype.forEach.call(el.querySelectorAll('[data-action=edit-tags]'), function (button) {
-      var id = Number(button.getAttribute('data-transaction-id'));
-      button.addEventListener('click', function () {
-        var transaction = findTransaction(id);
-        if (transaction) openTagEditor(transaction);
-      });
-    });
-
-    Array.prototype.forEach.call(el.querySelectorAll('[data-action=edit-transaction]'), function (button) {
-      var id = Number(button.getAttribute('data-transaction-id'));
-      button.addEventListener('click', function () {
-        var transaction = findTransaction(id);
-        if (transaction) openEditModal(transaction);
-      });
-    });
-
-    Array.prototype.forEach.call(el.querySelectorAll('[data-action=delete-transaction]'), function (button) {
-      var id = Number(button.getAttribute('data-transaction-id'));
-      button.addEventListener('click', function () {
-        openDeleteModal({ kind: 'single', id: id });
-      });
+    transactionActions.bindRowActions({
+      root: el,
+      modalContainer: el.querySelector('#transactions-modals'),
+      findTransaction: findTransaction,
+      tags: state.tags,
+      onChanged: function () {
+        load();
+      },
+      onError: function (err) {
+        showListAlert(err && err.message ? err.message : 'Could not delete transaction');
+      },
     });
 
     Array.prototype.forEach.call(el.querySelectorAll('input[data-action=select-transaction]'), function (checkbox) {
@@ -184,6 +185,19 @@ define([
         openDeleteModal({ kind: 'bulk', ids: ids });
       });
     }
+
+    var prev = el.querySelector('#page-prev');
+    if (prev) {
+      prev.addEventListener('click', function () {
+        gotoPage(state.page.offset - state.page.limit);
+      });
+    }
+    var next = el.querySelector('#page-next');
+    if (next) {
+      next.addEventListener('click', function () {
+        gotoPage(state.page.offset + state.page.limit);
+      });
+    }
   }
 
   function updateSelectionUi() {
@@ -222,151 +236,14 @@ define([
   }
 
   // -------------------------------------------------------------------------
-  // manual tag editor (002)
-  // -------------------------------------------------------------------------
-
-  function openTagEditor(transaction) {
-    tagChips.openEditor({
-      container: el.querySelector('#transactions-modals'),
-      transaction: transaction,
-      allTags: state.tags,
-      onSaved: function (data) {
-        transaction.tags = data.tags;
-        var span = el.querySelector('[data-tags-for="' + transaction.id + '"]');
-        if (span) {
-          span.innerHTML = (data.tags || []).map(tagChips.chipHtml).join('');
-        }
-      },
-    });
-  }
-
-  // -------------------------------------------------------------------------
-  // edit modal (005)
-  // -------------------------------------------------------------------------
-
-  function showEditError(errorEl, message) {
-    if (!errorEl) return;
-    errorEl.innerHTML = '<div class="alert alert-danger mb-2">' + escapeHtml(message) + '</div>';
-  }
-
-  function openEditModal(transaction) {
-    state.editing = transaction;
-    state.busy = false;
-    var container = el.querySelector('#transactions-modals');
-    var amountText = money.minorToInput(transaction.amountMinor);
-    container.innerHTML = editTpl({
-      occurredOn: transaction.occurredOn,
-      title: transaction.title,
-      amount: amountText,
-    });
-    var modalEl = container.firstElementChild;
-    // Set values explicitly as well as via the template attributes.
-    var dateInput = modalEl.querySelector('#edit-occurred-on');
-    var titleInput = modalEl.querySelector('#edit-title');
-    var amountInput = modalEl.querySelector('#edit-amount');
-    if (dateInput) dateInput.value = transaction.occurredOn;
-    if (titleInput) titleInput.value = transaction.title;
-    if (amountInput) amountInput.value = amountText;
-
-    var modal = new bootstrap.Modal(modalEl);
-    modalEl.addEventListener('hidden.bs.modal', function () {
-      if (container.firstElementChild === modalEl) container.innerHTML = '';
-    });
-
-    var cancel = modalEl.querySelector('#edit-cancel');
-    if (cancel) {
-      cancel.addEventListener('click', function () {
-        state.editing = null;
-        modal.hide();
-      });
-    }
-
-    var form = modalEl.querySelector('#transaction-edit-form');
-    if (form) {
-      form.addEventListener('submit', function (event) {
-        event.preventDefault();
-        submitEdit(modalEl, modal, transaction);
-      });
-    }
-
-    var submit = modalEl.querySelector('#edit-submit');
-    if (submit) {
-      submit.addEventListener('click', function (event) {
-        event.preventDefault();
-        submitEdit(modalEl, modal, transaction);
-      });
-    }
-
-    modal.show();
-  }
-
-  function submitEdit(modalEl, modal, transaction) {
-    if (state.busy) return;
-    var errorEl = modalEl.querySelector('#edit-error');
-    var dateValue = String(modalEl.querySelector('#edit-occurred-on').value || '');
-    var titleValue = String(modalEl.querySelector('#edit-title').value || '');
-    var amountValue = String(modalEl.querySelector('#edit-amount').value || '');
-
-    if (errorEl) errorEl.innerHTML = '';
-
-    if (titleValue.trim() === '') {
-      showEditError(errorEl, 'Title is required');
-      return;
-    }
-    var parsed = money.parseAmountInput(amountValue);
-    if (parsed.error) {
-      showEditError(errorEl, parsed.error);
-      return;
-    }
-    if (dateValue.trim() === '') {
-      showEditError(errorEl, 'Date is required');
-      return;
-    }
-
-    state.busy = true;
-    var submit = modalEl.querySelector('#edit-submit');
-    if (submit) {
-      submit.disabled = true;
-      if (!submit.querySelector('.spinner-border')) {
-        var spinner = document.createElement('span');
-        spinner.className = 'spinner-border spinner-border-sm me-2';
-        submit.insertBefore(spinner, submit.firstChild);
-      }
-    }
-
-    api.transactions
-      .update({
-        id: transaction.id,
-        occurredOn: dateValue.trim(),
-        title: titleValue.trim(),
-        amountMinor: parsed.minor,
-      })
-      .then(function () {
-        state.busy = false;
-        state.editing = null;
-        modal.hide();
-        return load().then(function () {
-          toast.show('Transaction updated');
-        });
-      })
-      .catch(function (err) {
-        state.busy = false;
-        if (submit) submit.disabled = false;
-        showEditError(errorEl, err && err.message ? err.message : 'Could not update transaction');
-      });
-  }
-
-  // -------------------------------------------------------------------------
-  // delete confirm modal (single + bulk) (005)
+  // bulk delete confirm modal (005) — single-row actions live in the shared
+  // transaction-actions component.
   // -------------------------------------------------------------------------
 
   function openDeleteModal(pending) {
     state.pendingDelete = pending;
     state.busy = false;
-    var text =
-      pending.kind === 'single'
-        ? 'Delete this transaction? This cannot be undone.'
-        : 'Delete ' + pending.ids.length + ' transactions? This cannot be undone.';
+    var text = 'Delete ' + pending.ids.length + ' transactions? This cannot be undone.';
 
     var container = el.querySelector('#transactions-modals');
     container.innerHTML = deleteTpl({ text: text });
@@ -409,25 +286,16 @@ define([
       }
     }
 
-    var request =
-      pending.kind === 'single'
-        ? api.transactions.delete({ id: pending.id })
-        : api.transactions.bulkDelete({ ids: pending.ids });
-
-    request
+    api.transactions
+      .bulkDelete({ ids: pending.ids })
       .then(function (result) {
         state.busy = false;
         state.pendingDelete = null;
+        state.selected = new Set();
         modal.hide();
-        if (pending.kind === 'bulk') state.selected = new Set();
-        return load().then(function () {
-          if (pending.kind === 'single') {
-            toast.show('Transaction deleted');
-          } else {
-            var count = result && typeof result.deleted === 'number' ? result.deleted : pending.ids.length;
-            toast.show(count + ' transactions deleted');
-          }
-        });
+        var count = result && typeof result.deleted === 'number' ? result.deleted : pending.ids.length;
+        toast.show(count + ' transactions deleted');
+        return load();
       })
       .catch(function (err) {
         state.busy = false;
@@ -435,6 +303,18 @@ define([
         modal.hide();
         showListAlert(err && err.message ? err.message : 'Could not delete transaction');
       });
+  }
+
+  function render() {
+    var model = pagination.pageModel({
+      total: state.total,
+      limit: state.page.limit,
+      offset: state.page.offset,
+      itemCount: state.transactions.length,
+    });
+    el.innerHTML = listTpl(Object.assign({ transactions: state.transactions }, model));
+    bindListEvents();
+    updateSelectionUi();
   }
 
   return { mount: mount, unmount: unmount };

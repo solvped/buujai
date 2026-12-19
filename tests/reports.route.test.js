@@ -141,7 +141,7 @@ describe('GET /api/reports/monthly', () => {
     expect((await body(res)).error.code).toBe('INVALID_MONTH');
   });
 
-  test('returns the true number of days and both breakdowns', async () => {
+  test('returns both breakdowns and no days key', async () => {
     const { db, req } = setup();
     const tag = addTag(db, 'a');
     addTx(db, { occurredOn: '2026-03-02', amountMinor: -1000, tags: [tag] });
@@ -150,9 +150,14 @@ describe('GET /api/reports/monthly', () => {
     const res = await req('GET', '/api/reports/monthly?year=2026&month=3');
     expect(res.status).toBe(200);
     const { data } = await body(res);
-    expect(data.days).toHaveLength(31);
+    expect('days' in data).toBe(false);
+    expect(data.totals).toBeDefined();
     expect(data.byTag).toHaveLength(1);
     expect(data.untagged).toBeDefined();
+    expect(data.transactions).toHaveLength(2);
+    expect(data.transactionsTotal).toBe(2);
+    expect(data.transactionsOffset).toBe(0);
+    expect(data.transactionsTruncated).toBe(false);
     expect(data.monthKey).toBe('2026-03');
   });
 
@@ -177,9 +182,11 @@ describe('GET /api/reports/monthly', () => {
     expect((await body(res)).error.code).toBe('INVALID_PAGINATION');
   });
 
-  test('zero-fills February for a leap and a non-leap year', async () => {
+  test('days is absent for February in a leap and a non-leap year', async () => {
     const { req } = setup();
-    expect((await body(await req('GET', '/api/reports/monthly?year=2028&month=2'))).data.days).toHaveLength(29);
-    expect((await body(await req('GET', '/api/reports/monthly?year=2026&month=2'))).data.days).toHaveLength(28);
+    const leap = (await body(await req('GET', '/api/reports/monthly?year=2028&month=2'))).data;
+    const nonLeap = (await body(await req('GET', '/api/reports/monthly?year=2026&month=2'))).data;
+    expect('days' in leap).toBe(false);
+    expect('days' in nonLeap).toBe(false);
   });
 });

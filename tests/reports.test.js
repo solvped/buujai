@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../src/server/db/index.js';
-import { yearlyReport, monthlyReport, resolveFilter, availableYears, daysInMonth } from '../src/server/services/reports.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { yearlyReport, monthlyReport, resolveFilter, availableYears } from '../src/server/services/reports.js';
 
 function now() {
   return new Date().toISOString();
@@ -108,21 +110,35 @@ describe('aggregation math', () => {
   });
 });
 
-describe('day zero-filling and leap years', () => {
-  test('February 2028 has 29 days, February 2026 has 28', () => {
-    const db = openDatabase(':memory:');
-    expect(monthly(db, 2028, 2).days).toHaveLength(29);
-    expect(monthly(db, 2026, 2).days).toHaveLength(28);
-    expect(daysInMonth(2028, 2)).toBe(29);
-  });
-
-  test('days are zero-filled in order', () => {
+describe('monthly response omits per-day breakdown', () => {
+  test('monthlyReport has no days property', () => {
     const db = openDatabase(':memory:');
     addTx(db, { occurredOn: '2026-03-02', amountMinor: -1000 });
     const report = monthly(db, 2026, 3);
-    expect(report.days).toHaveLength(31);
-    expect(report.days[0]).toMatchObject({ day: 1, date: '2026-03-01', expenseMinor: 0 });
-    expect(report.days[1]).toMatchObject({ day: 2, expenseMinor: 1000, transactionCount: 1 });
+    expect('days' in report).toBe(false);
+    expect(report.transactions).toHaveLength(1);
+    expect(report.totals.expenseMinor).toBe(1000);
+  });
+
+  test('the leap-day handling is gone for February 2028', () => {
+    const db = openDatabase(':memory:');
+    const report = monthly(db, 2028, 2);
+    expect('days' in report).toBe(false);
+  });
+
+  test('the day-table template is removed and unreferenced', () => {
+    const root = path.resolve(import.meta.dir, '..');
+    const template = path.join(root, 'src/client/templates/partials/day-table.hbs');
+    expect(fs.existsSync(template)).toBe(false);
+    const dirs = [path.join(root, 'src/client/js'), path.join(root, 'src/client/templates')];
+    const walk = (dir) =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(dir, entry.name);
+        return entry.isDirectory() ? walk(full) : [full];
+      });
+    for (const file of dirs.flatMap(walk)) {
+      expect(fs.readFileSync(file, 'utf8'), path.relative(root, file)).not.toContain('day-table');
+    }
   });
 });
 

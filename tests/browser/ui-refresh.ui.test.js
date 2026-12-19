@@ -215,7 +215,7 @@ describe('006 UI refresh — reports styling & charts', () => {
   test('stat cards, cards, toolbar and chart/doughnut structure follow the refresh', async () => {
     const { db, tag } = reportDb();
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
-    await env.waitFor(() => env.$('#monthly-bar') && env.$$('tr[data-month]').length === 12, {
+    await env.waitFor(() => env.$('#monthly-bar') && env.$$('th[data-month]').length === 12, {
       label: 'yearly report',
     });
 
@@ -231,12 +231,13 @@ describe('006 UI refresh — reports styling & charts', () => {
     expect(env.$('.stat-card[data-stat="income"] .display-6').classList.contains('text-success')).toBe(true);
 
     expect(env.$('#monthly-bar').closest('.app-card')).toBeTruthy();
-    for (const row of env.$$('tr[data-month]')) {
+    expect(env.$('table.app-month-table').closest('.app-card')).toBeTruthy();
+    for (const row of env.$$('tr[data-metric]')) {
       expect(row.closest('.app-card')).toBeTruthy();
     }
     const doughnutCard = env.$('#tag-doughnut').closest('.app-card');
     expect(doughnutCard).toBeTruthy();
-    const tagRow = env.$$('#app table tbody tr').find((tr) => tr.querySelector('[data-filter-tag]'));
+    const tagRow = env.$$('#app table tbody tr').find((tr) => tr.hasAttribute('data-filter-tag'));
     expect(tagRow).toBeTruthy();
     expect(doughnutCard.contains(tagRow)).toBe(true);
 
@@ -292,30 +293,28 @@ describe('006 UI refresh — reports styling & charts', () => {
     expect(doughnut.options.plugins.legend.labels.boxWidth).toBe(8);
   });
 
-  test('monthly detail keeps the breadcrumb, cards and pagination footer', async () => {
+  test('monthly detail has the context label, cards and pagination footer, and no breadcrumb or Days card', async () => {
     const db = openDatabase(':memory:');
     const tag = seedTag(db, 'groceries', '#198754');
     const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
     assignTag(db, tx, tag, 'manual');
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
-    await env.waitFor(() => env.$('#page-next') && env.$('.breadcrumb-item.active'), { label: 'monthly view' });
+    await env.waitFor(() => env.$('#page-next') && env.$('#report-context'), { label: 'monthly view' });
 
-    expect(env.$('.breadcrumb-item.active').textContent.trim()).toBe('March');
+    expect(env.$('.breadcrumb')).toBeNull();
+    expect(env.$('.breadcrumb-item')).toBeNull();
+    expect(env.$('#report-context').textContent.trim()).toBe('March ' + YEAR);
     const filterCard = env.$('.app-card.app-filter-card');
     expect(filterCard).toBeTruthy();
     expect(env.$('#report-year').closest('.app-filter-card')).toBe(filterCard);
+    expect(env.$('#report-month').closest('.app-filter-card')).toBe(filterCard);
     expect(filterCard.querySelector('.display-6')).toBeNull();
     expect(env.$('#tag-doughnut').closest('.app-card')).toBeTruthy();
+    expect(env.$$('h2.app-card-title').some((h) => h.textContent.trim() === 'Days')).toBe(false);
 
-    const tables = env.$$('#app table');
-    const dayTable = tables.find((t) => t.textContent.includes('Expenses') && t.textContent.includes('Count') && !t.querySelector('[data-filter-tag]'));
-    expect(dayTable).toBeTruthy();
-    expect(dayTable.closest('.app-card')).toBeTruthy();
-
-    const transactionsTable = tables.find((t) => t.textContent.includes('Open'));
-    expect(transactionsTable).toBeTruthy();
-    const transactionsCard = transactionsTable.closest('.app-card');
+    const transactionsCard = env.$('#monthly-transactions-card');
     expect(transactionsCard).toBeTruthy();
+    expect(transactionsCard.querySelector('table')).toBeTruthy();
     expect(transactionsCard.contains(env.$('#page-prev'))).toBe(true);
     expect(transactionsCard.contains(env.$('#page-next'))).toBe(true);
   });
@@ -329,11 +328,9 @@ describe('006 UI refresh — reports styling & charts', () => {
     expect(empty.textContent).toContain('No transactions for 2030.');
     expect(empty.querySelector('a[href="#/import"]')).toBeTruthy();
     expect(env.Chart.instances.length).toBe(0);
-    const rows = env.$$('tr[data-month]');
-    expect(rows.length).toBe(12);
-    for (const row of rows) {
-      expect(row.closest('.app-card')).toBeTruthy();
-    }
+    expect(env.$$('th[data-month]').length).toBe(12);
+    expect(env.$$('tr[data-metric]').length).toBe(4);
+    expect(env.$('table.app-month-table').closest('.app-card')).toBeTruthy();
   });
 });
 
@@ -558,7 +555,7 @@ describe('006 UI refresh — network surface regression', () => {
   test('UI interactions only issue /api/... requests', async () => {
     const { db } = reportDb();
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
-    await env.waitFor(() => env.$('#monthly-bar') && env.$$('tr[data-month]').length === 12, {
+    await env.waitFor(() => env.$('#monthly-bar') && env.$$('th[data-month]').length === 12, {
       label: 'yearly report',
     });
 

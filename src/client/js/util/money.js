@@ -19,6 +19,8 @@ define(['./format'], function (format) {
     'December',
   ];
 
+  var SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
   /**
    * @param {number} minor
    * @param {string} [currency]
@@ -46,6 +48,14 @@ define(['./format'], function (format) {
    */
   function formatMonthLabel(month) {
     return MONTHS[month - 1] || String(month);
+  }
+
+  /**
+   * @param {number} month 1-12
+   * @returns {string} e.g. `3` → `"Mar"`
+   */
+  function formatMonthShortLabel(month) {
+    return SHORT_MONTHS[month - 1] || String(month);
   }
 
   /**
@@ -87,6 +97,7 @@ define(['./format'], function (format) {
     formatMinor: formatMinor,
     formatSignedMinor: formatSignedMinor,
     formatMonthLabel: formatMonthLabel,
+    formatMonthShortLabel: formatMonthShortLabel,
     parseAmountInput: parseAmountInput,
     minorToInput: minorToInput,
   };
