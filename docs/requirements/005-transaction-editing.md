@@ -6,7 +6,11 @@
 > `002-tagging-rules.md` (rule engine + manual tag semantics),
 > `004-auth.md` (all endpoints sit behind the session gate)
 > Related: `006-ui-refresh.md` — supersedes the visual styling in §UI spec;
-> all ids, `data-*` hooks and behaviours stay
+> all ids, `data-*` hooks and behaviours stay;
+> `008-list-pagination-and-actions.md` — adds pagination to the Transactions
+> page, extracts the shared edit/tag/delete action component, and reuses those
+> actions on monthly report transaction rows (reversing the "editing from the
+> monthly report" non-goal below)
 
 ## Summary & motivation
 
@@ -51,7 +55,10 @@ action.
 - **Editing `currency`, `source`, `import_batch_id`, `source_row`.** These are
   immutable through this API.
 - **Editing from the monthly report transaction table** (`003`). Those rows stay
-  read-only and link through to `#/transactions`.
+  read-only and link through to `#/transactions`. *(Superseded by
+  `008-list-pagination-and-actions.md`: monthly report rows now reuse the same
+  Edit / Edit tags / Delete actions; bulk delete from reports remains out of
+  scope.)*
 - **Optimistic concurrency / conflict detection** — single-user app.
 - **Locale-formatted amount input** (thousands separators, comma decimal) — the
   edit field uses a plain dot-decimal format (see §UI spec).

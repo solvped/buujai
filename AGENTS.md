@@ -146,6 +146,18 @@ Rules:
   the shell. Keep all existing DOM ids and `data-*` hooks stable — they are the
   browser-test contract. Follow `docs/style-guide.md` for cards, card-header
   actions, table row actions, filters, buttons, and new-view checklists.
+- **Lists, pagination & report layout (see `007-report-overview-refinements.md`
+  and `008-list-pagination-and-actions.md`).** Paginated lists use
+  `templates/partials/pagination.hbs` (`#page-prev` / `#page-next`,
+  `pageStart–pageEnd of total`, 50 rows per page; footer hidden when `total` is
+  0). Transactions paginate server-side via the existing `limit`/`offset` API;
+  Tags and Rules paginate their full in-memory lists client-side (so merge
+  targets and full-order rule reorder keep working). Report views keep the
+  filter card with `#report-context` (`Overview · YYYY` / `Month YYYY`) and
+  `#report-month`; the yearly month table is transposed with clickable month
+  column headers; the monthly report has no days breakdown and no breadcrumb;
+  monthly transaction rows reuse the same Edit / Edit tags / Delete row actions
+  as the transactions list via `js/components/transaction-actions.js`.
 
 ## Browser acceptance testing
 

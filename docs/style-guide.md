@@ -108,8 +108,46 @@ for destructive actions and errors.
   `btn btn-sm btn-outline-secondary`, destructive
   `btn btn-sm btn-outline-danger` last. Never split related actions across
   columns (e.g. Edit tags belongs with Edit/Delete, not in the Tags cell).
+  The monthly report transactions table uses the same Actions group
+  (`js/components/transaction-actions.js`); it has no `Open` link and no
+  checkbox/bulk column.
 - Empty state text is an in-table row or `.app-empty-state` card, with a clear
-  next action (e.g. link to Import).
+  next action (e.g. `btn btn-primary btn-sm` link to Import).
+
+### Pagination
+
+- Lists paginate at **50 rows** with `templates/partials/pagination.hbs`
+  inside the table card, after `.table-responsive`: `pageStart–pageEnd of total`
+  on the left and a `btn-group` of `btn btn-outline-secondary btn-sm`
+  `#page-prev` / `#page-next` on the right. Omit the footer when `total === 0`.
+- Transactions use server-side `limit`/`offset` (existing API); Tags and Rules
+  slice their full in-memory lists client-side (needed by merge target picker
+  and full-order rule reorder). Clamp the offset after mutations if the current
+  page empties. Use `js/util/pagination.js` for the shared math.
+
+### Reports
+
+- **Filter card** (`partials/report-filters.hbs`): inside `.app-card.app-filter-card`
+  show `#report-context` (`Overview · YYYY` on yearly, `Month YYYY` on monthly)
+  above `.app-toolbar`, plus `#report-year`, `#report-month` (All months +
+  Jan–Dec), tags dropdown, `#clear-filters`, and `.app-count-pill`. No
+  breadcrumb above the filter card. Clear resets tags/untagged/month while
+  keeping the year.
+- **Yearly overview:** `#monthly-spending-card` and `#by-tag-card` sit side by
+  side in `.row.row-cols-1.row-cols-lg-2` (stacked below `lg`), each
+  `.app-card.h-100`. The bar chart shows trailing months adapted to card width
+  (`js/util/report-window.js`; default 6). The tag table is compact: top 5 tags
+  by expense, an expandable `Others` row, and the Untagged row; rows are
+  clickable to filter (`tr[data-filter-tag]`, `tr[data-filter-untagged]`) — no
+  Filter button column.
+- **Month table** is transposed: months are columns with clickable
+  `th[data-month] button.app-month-link` headers; body rows are
+  `tr[data-metric="expense|income|net|count"]` with a first-column label.
+- **Monthly detail:** no Days card/table. Empty month shows only the filter
+  card, three totals cards, and `.app-empty-state` with a `btn btn-primary btn-sm`
+  Import CTA; the by-tag and transactions cards are hidden. Non-empty month
+  shows by-tag + transactions cards; transaction rows use the shared Actions
+  group and pagination footer.
 
 ### Forms & filters
 
@@ -117,7 +155,8 @@ for destructive actions and errors.
   accent focus ring). Keep inputs inside `.mb-3` spacing.
 - Filters sit in `.app-filter-card > .app-toolbar`; pill controls
   (`.app-pill`, `.app-filter-select`), result count in `.app-count-pill` pushed
-  right with `ms-auto`.
+  right with `ms-auto`. Report filter cards add `#report-context` above the
+  toolbar and `#report-month` among the controls.
 - Validation errors appear next to the form/field; never use browser alerts.
 
 ### Modals, dropdowns, toasts, alerts
@@ -141,7 +180,7 @@ for destructive actions and errors.
 - Loading: centered `.spinner-border` (accent colour); inside a button use
   `spinner-border-sm` inheriting button text colour.
 - Empty: `.app-empty-state` (white card, centered, icon optional) with a
-  concrete action link.
+  concrete primary action (`a.btn.btn-primary.btn-sm`, e.g. `Import a CSV`).
 - Error: `.alert.alert-danger` + a Retry button (`#*-retry`).
 
 ## 5. Charts

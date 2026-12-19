@@ -10,6 +10,10 @@
 > explicitly asserted by tests, events, API calls, and behaviour are unchanged.
 > Related: `docs/style-guide.md` — living component/layout rules distilled from
 > this spec for future specs and views.
+> Revised by: `007-report-overview-refinements.md` and
+> `008-list-pagination-and-actions.md` — see `§Revision 006.3` for the report
+> layout/filter/tag-table/empty-state and list-pagination/row-action details
+> superseded by those specs.
 
 ## Summary & motivation
 
@@ -875,6 +879,37 @@ Status: ready for implementation on top of 006.1.
 Update `tests/browser/ui-refresh.ui.test.js` with the two added criteria
 (Tags cell has no button and Actions order/hooks; bulk button class). Keep all
 existing suites green.
+
+## Revision 006.3 — superseded by 007 and 008
+
+Status: ready for implementation on top of 006.1/006.2.
+
+`007-report-overview-refinements.md` supersedes these visual/DOM details:
+
+- **§006.4 report filters:** the filter card now also carries `#report-context`
+  (`Overview · YYYY` / `Month YYYY`) and always-visible `#report-month` (All
+  months + Jan–Dec). The monthly breadcrumb above the filter card is removed.
+- **§006.4 totals cards:** the `.app-meta` transaction-count line below the
+  three cards is removed; the count appears only in `.app-count-pill`.
+- **§006.4 reports views:** Monthly spending and By tag are side-by-side cards
+  on `lg+` (`#monthly-spending-card`, `#by-tag-card`); the yearly month table is
+  transposed (`tr[data-metric]` rows, clickable `th[data-month] button`); the
+  monthly Days card/`partials/day-table.hbs` is deleted; the tag table has no
+  Filter button (`[data-filter-tag]` is the row), shows top 5 + `Others`/
+  `Show fewer` + Untagged; an empty month hides the tag and transaction cards
+  and shows a primary Import CTA in `.app-empty-state`.
+- **§006.4 `partials/empty-state.hbs`:** the action link becomes
+  `btn btn-primary btn-sm`; `.alert.alert-secondary.app-empty-state` and the
+  message/link href remain.
+
+`008-list-pagination-and-actions.md` supersedes:
+
+- **§006.4 monthly transactions table:** `Open` is removed; the Actions cell
+  uses the same Edit / Edit tags / Delete `btn-group.btn-group-sm` controls as
+  the transactions list.
+- **§006.6 transactions/tags/rules:** each list is paginated at 50 rows with
+  `partials/pagination.hbs` (`#page-prev`/`#page-next`, `pageStart–pageEnd of
+  total`); the existing card-head action placement and row action styles stay.
 
 ## Open questions
 

@@ -8,6 +8,12 @@
 > `006-ui-refresh.md` — supersedes the visual styling, shell placement and
 > chart colours below (see its §006.4/§006.5); all APIs, data hooks and report
 > math stay
+> Revised by: `007-report-overview-refinements.md` — removes the per-day
+> breakdown (`days`), transposes the month table, adds the month filter/context
+> label, makes the yearly cards side by side, compacts the tag table and makes
+> tag rows clickable; `008-list-pagination-and-actions.md` — replaces the
+> monthly transaction `Open` link with Edit / Edit tags / Delete row actions.
+> See `§Revision 003.1` for the superseded clauses.
 
 ## Summary & motivation
 
@@ -26,9 +32,10 @@ transaction carrying three tags is counted in full under each of them.
 
 ## Goals
 
-- Yearly overview: totals plus a 12-row month breakdown, always all 12 months.
-- Monthly detail: totals, per-day breakdown, per-tag breakdown, and the
-  transaction list.
+- Yearly overview: totals plus an always-12-month breakdown, shown transposed
+  with months as columns (`007`).
+- Monthly detail: totals, per-tag breakdown, and the paginated transaction
+  list; the per-day breakdown was removed by `007`.
 - Classify by sign: negative = expense, positive = income; show expense, income,
   and net.
 - Filter by any number of tags (OR), by "untagged", or by both together.
@@ -43,8 +50,10 @@ transaction carrying three tags is counted in full under each of them.
 - **Year-over-year or month-over-month comparison.** Single period at a time.
 - **Custom date ranges.** A year, or a year + month. Arbitrary `from`/`to` is a
   later spec.
-- **Editing or deleting transactions from the report.** The monthly view links
-  out to the transactions list; mutation lives there.
+- **Editing or deleting transactions from the yearly overview.** Monthly report
+  rows gain the same Edit / Edit tags / Delete actions as the transactions list
+  in `008-list-pagination-and-actions.md`; bulk edit/delete from reports stays
+  out of scope.
 - **Recurring-transaction detection, forecasting, or projections.**
 - **Export (CSV/PDF) of a report.**
 - **Currency conversion.** One app-wide currency, as in `001`.
@@ -81,9 +90,11 @@ transaction carrying three tags is counted in full under each of them.
 ### Flow — monthly detail
 
 1. `#/reports/2026/03` calls `api.reports.monthly({ year, month, tags, untagged })`.
-2. Renders totals cards, the per-tag doughnut, the per-day table, and the
-   paginated transaction list with tag chips.
-3. A breadcrumb returns to `#/reports/2026` with the filter intact.
+2. Renders totals cards, the per-tag doughnut, and the paginated transaction
+   list with tag chips and row actions (`007` removes the per-day table and
+   breadcrumb; `008` adds Edit / Edit tags / Delete row actions).
+3. The filter card's Month select (or `Clear filters`) returns to
+   `#/reports/2026` with the filter intact (`007`).
 
 ### Flow — tag filter
 
@@ -235,9 +246,6 @@ Drives the year selector, so it can offer years that actually have data.
         { "tagId": 3, "name": "groceries", "color": "#198754", "expenseMinor": 62400, "incomeMinor": 0, "netMinor": -62400, "transactionCount": 18 }
       ],
       "untagged": { "expenseMinor": 31000, "incomeMinor": 0, "netMinor": -31000, "transactionCount": 12 },
-      "days": [
-        { "day": 1, "date": "2026-03-01", "expenseMinor": 4210, "incomeMinor": 0, "netMinor": -4210, "transactionCount": 2 }
-      ],
       "transactions": [
         { "id": 5, "occurredOn": "2026-03-01", "title": "REWE Einkauf", "amountMinor": -4210,
           "currency": "EUR", "tags": [ { "id": 3, "name": "groceries", "color": "#198754", "source": "rule" } ] }
@@ -248,8 +256,7 @@ Drives the year selector, so it can offer years that actually have data.
     }
   }
   ```
-  - `days` has exactly the number of days in the month (28/29/30/31), in order,
-    with zeros for empty days. Leap years are handled (`2028-02` → 29 entries).
+  - `days` is **removed** by `007`; the key is absent from the response.
   - `byTag` follows the same ordering rules as `tagTotals`.
   - `transactions` is ordered by `occurred_on` descending, then `id` descending,
     and is paginated; `transactionsTruncated` is `true` when
@@ -289,13 +296,13 @@ Shown for the selected year + month:
 
 1. **Totals cards** — as above, for the month.
 2. **Per-tag doughnut** — `expenseMinor` by tag plus untagged, for the month.
-3. **Per-day table** — one row per day of the month: date, expense, income, net,
-   count. Days with no transactions are dimmed.
-4. **Transaction list** — paginated table: date, title, amount (signed,
+3. **Transaction list** — paginated table: date, title, amount (signed,
    colour-coded: expenses in the default text colour, income in green), tag
-   chips, and a link to the transactions list filtered to that transaction's
-   month. Uses `limit`/`offset` from the API.
-5. **Empty state** — "No transactions in March 2026" when the month is empty.
+   chips, and the shared Edit / Edit tags / Delete row actions (`008`; the old
+   `Open` link is removed). Uses `limit`/`offset` from the API.
+4. **Empty state** — "No transactions in March 2026" with a primary
+   `Import a CSV` action; when empty the by-tag card and transactions table are
+   hidden (`007`). The per-day table was removed by `007`.
 
 ### Aggregation
 
@@ -354,9 +361,9 @@ month's length.
 | shared | `templates/partials/report-filters.hbs` | Year select, tag multi-select, untagged toggle, clear |
 | shared | `templates/partials/totals-cards.hbs` | Expense / income / net / count cards |
 | shared | `templates/partials/month-table.hbs` | The 12-row month table |
-| shared | `templates/partials/tag-breakdown-table.hbs` | Per-tag table, reused for the month view |
-| shared | `templates/partials/day-table.hbs` | Per-day table |
-| shared | `templates/partials/transactions-table.hbs` | Paginated transaction list with tag chips |
+| shared | `templates/partials/tag-breakdown-table.hbs` | Per-tag table, reused for the month view; compact + click-to-filter per `007` |
+| shared | `templates/partials/day-table.hbs` | **Removed by `007`** (per-day breakdown deleted) |
+| shared | `templates/partials/transactions-table.hbs` | Paginated transaction list with tag chips and row actions per `008` |
 | shared | `templates/partials/empty-state.hbs` | "No transactions for …" + action link |
 
 Templates load via the `hbs!` convention established in `001`
@@ -624,3 +631,35 @@ reloads restore the exact view.
 - **Rounding.** All figures are exact integers, so nothing rounds. If a future
   percentage-of-total column is added, confirm it should be computed from minor
   units and rounded half-up at display time only.
+
+## Revision 003.1 — superseded by 007 and 008
+
+Status: ready for implementation on top of the implemented 003.
+
+`007-report-overview-refinements.md` supersedes the following 003 clauses:
+
+1. **Per-day breakdown removed.** `days` is removed from the monthly response
+   and service; `partials/day-table.hbs` and `daysInMonth` are deleted. The
+   unit/API/UI criteria about `days`/leap-year day counts are replaced by
+   `007`'s criteria asserting the key is absent and no Days card renders.
+2. **Transposed month table.** The yearly month table renders months as columns
+   and `Expenses` / `Income` / `Net` / `Count` as rows; month columns select
+   the month (old `tr[data-month]` row-link hook removed).
+3. **Month filter, context label, clear behaviour.** The filter card always has
+   `#report-month` and `#report-context` (`Overview · YYYY` / `Month YYYY`); the
+   monthly breadcrumb is removed; Clear filters resets tags/untagged/month while
+   keeping the selected year.
+4. **Yearly layout & compact By tag card.** Monthly spending and By tag are
+   side by side; the bar chart shows trailing N months adapted to card width;
+   the tag table shows top 5 + `Others` (expandable) + Untagged and filtering
+   is by clicking the row; the duplicate count line above the chart is removed.
+5. **Empty month.** Filter card + three totals cards + `.app-empty-state` with
+   a primary Import CTA; by-tag card and transactions table are hidden.
+
+`008-list-pagination-and-actions.md` supersedes:
+
+1. **Monthly transaction list is mutable.** The `Open` link is replaced by the
+   shared Edit / Edit tags / Delete row actions (same hooks/classes/modals as
+   the transactions page); the monthly view refetches after mutations.
+2. **Pagination footer** is shared with the Transactions, Tags, and Rules pages
+   through `partials/pagination.hbs` (see `008`).

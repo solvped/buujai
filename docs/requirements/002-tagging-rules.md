@@ -7,7 +7,10 @@
 > Related: `003-reporting.md` (written) — consumes tags for grouping;
 > `004-auth.md` (written) — authenticates every endpoint;
 > `006-ui-refresh.md` — supersedes the visual styling in §UI spec (tag-chip
-> markup changes to a neutral pill + colour dot; all hooks/behaviour stay)
+> markup changes to a neutral pill + colour dot; all hooks/behaviour stay);
+> `007-report-overview-refinements.md` — clickable tag rows + compact By tag
+> table; `008-list-pagination-and-actions.md` — client-side 50-row pagination
+> for the Tags and Rules lists
 
 ## Summary & motivation
 
