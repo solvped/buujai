@@ -11,6 +11,27 @@
 > `006-ui-refresh.md` (nav grows from 5 to 6 items with Privacy).
 > Related: `docs/style-guide.md`, `AGENTS.md`.
 >
+> **Revision 009.5** — Spacing consistency on **Import**: all Import states
+> (loading, locked, corrupt, wizard) render inside the same page-stack root
+> `<div id="import-view" class="app-import app-content">` whose **first child is
+> the empty `#import-alert` slot**, followed by state content (admonition card or
+> stepper + step) and `#import-modals` last — the exact structure Privacy uses
+> (`#privacy-view.app-content` + `#privacy-alert` first). This gives the same
+> title→first-content gap and inter-card gap (`1.25rem`; `0.9rem` mobile) as
+> Privacy/Tags/Rules/Reports and keeps the `#app > .app-import` contract from
+> `006`. Added to `docs/style-guide.md` as the general view-stack rule.
+>
+> **Revision 009.4** — (1) **Admonitions vs notifications:** persistent/important
+> page states/guidance only use admonition cards; transactional feedback (e.g.
+> sanitize “No transaction titles match…” or action errors) uses toasts
+> (`util/toast.js`), never a static alert/admonition. Privacy no longer stores
+> `state.info`; scrub no-match and action errors are toast-only. (2) **Spacing:**
+> `#privacy-view` becomes a stacked page container (`class="app-content"`) so
+> its children (empty `#privacy-alert` slot, info admonition, rules card) get
+> the same `1.25rem` vertical gap (0.9rem mobile) as other pages — consistent
+> gap between page title and info card and between info card and rules card.
+> Both rules are added to `docs/style-guide.md`.
+>
 > **Revision 009.3** — UI polish & admonition cards: (1) Locked/corrupt states
 > on Privacy **and Import** are **standalone full-colour admonition cards**
 > (`.app-admonition app-admonition--warning|--danger`, no white card wrapper,
@@ -348,8 +369,11 @@ dependency (WebCrypto is built into browsers and Bun).
    with `api.transactions.list({ limit: 200, offset })` until all `total` rows
    are read, applies `redactTitle(tx.title, rules)` in the browser, and
    collects changed rows `{ id, before, title: after }`.
-3. Zero changes → show info in `#privacy-alert` / toast
-   `No transaction titles match the redaction rules.` and do nothing.
+3. Zero changes → show **toast only** (`util/toast.js`)
+   `No transaction titles match the redaction rules.`; do not write to
+   `#privacy-alert` / any static alert or admonition, and do nothing else.
+   Scrub fetch failures also toast `error.message` (action errors are
+   transactional notifications, not static page alerts).
 4. Otherwise open `#scrub-preview-modal`: shows
    `#scrub-count` (“N title(s) will be rewritten”), a warning that rewriting
    cannot be undone, and a sample table (`#scrub-preview-rows`, up to 10 rows)
@@ -870,12 +894,26 @@ content are sent by the scrub.
 
 ### Privacy view (`js/views/privacy.js`, `templates/privacy.hbs`)
 
-Root `<div id="privacy-view">` with `#privacy-alert`, an info admonition card
-(`#privacy-info-admonition`) above the ONE rules card
+Root `<div id="privacy-view" class="app-content">` with `#privacy-alert`, an
+info admonition card (`#privacy-info-admonition`) above the ONE rules card
 (`#redaction-rules-card`), and `#privacy-modals`. The former `#scrub-card`
 (Existing transactions) is **removed**; its action moves into the rules card
 head, left of New rule, matching the Rules page (`#reapply-button` +
 `#new-rule` in `templates/rules-list.hbs`).
+
+- **View root spacing (009.4):** `class="app-content"` gives `#privacy-view` the
+  shared flex-column stack gap (`1.25rem`; `0.9rem` at `≤767.98px`), with the
+  empty `#privacy-alert` slot as first child — matching multi-root views
+  (Tags/Rules/Reports) direct children of `#app.app-content`. Spacing between
+  the page title and the first card, and between `#privacy-info-admonition` and
+  `#redaction-rules-card`, is the standard gap; no ad-hoc margins.
+- **No transactional static alerts (009.4):** `state.info` is removed. The
+  scrub no-match message (`No transaction titles match the redaction rules.`),
+  scrub fetch failure, reorder save failure and other action errors are shown
+  as **toasts** via `util/toast.js` (`#toast-container .toast-body`) only — not
+  in `#privacy-alert` / admonitions. `#privacy-alert` remains the page-level
+  load-error slot (e.g. vault metadata fetch failure), rendered only on such
+  errors. Modal/field errors stay inline in the modal.
 
 **Info admonition (shown for `ready` and `empty`):** its own standalone
 full-colour card above the rules card, using the style-guide admonition pattern
@@ -1060,6 +1098,23 @@ Modal `#redaction-rule-modal`, `modal-dialog modal-dialog-centered`:
 
 ### Import wizard changes (`views/import.js`)
 
+- **View root & spacing (009.5):** every Import render state (loading, locked,
+  corrupt, wizard) puts its content inside ONE page-stack root:
+  ```html
+  <div id="import-view" class="app-import app-content">
+    <div id="import-alert"></div>   <!-- empty alert slot, ALWAYS first child -->
+    <!-- state content: stepper + #import-step, OR locked/corrupt admonition -->
+    <div id="import-modals"></div>  <!-- modals last -->
+  </div>
+  ```
+  The wizard's stepper and `#import-step` are direct children of this root
+  (the old `#import-alert` that sat between stepper and step moves to the top
+  slot — still one `#import-alert` id). The `#app > .app-import` contract from
+  `006` is preserved (`app-import` stays on the root alongside `app-content`);
+  `.app-content` supplies the shared `1.25rem` gap (`0.9rem` mobile). This
+  matches Privacy's `#privacy-view.app-content` + `#privacy-alert` first-child
+  structure, giving the same title→first-content gap and inter-card gap; no
+  per-view margins.
 - State additions: `content` (decoded original CSV in memory), `scrubbedContent`
   (derived, `null` if not needed/stale), `redactionRules` (in-memory decrypted
   rules), `vaultGate` (`'loading' | 'empty' | 'ready' | 'locked' | 'corrupt'`).
@@ -1620,7 +1675,17 @@ Tag every criterion with its verification tier (`[unit]`, `[api]`, `[browser]`,
 - [ ] `[browser]` Given the preview modal, when I cancel, then no request is
       sent and titles are unchanged.
 - [ ] `[browser]` Given rules that match no existing title, then clicking
-      `#scrub-existing-button` shows the no-match message and no modal/request.
+      `#scrub-existing-button` shows a **toast only** (`#toast-container
+      .toast-body` contains `No transaction titles match the redaction rules.`)
+      and no modal/request; `#privacy-alert` is empty (no static alert/
+      admonition is rendered for the no-match result). Given a scrub fetch
+      failure, the error is also shown as a toast (not `#privacy-alert`).
+- [ ] `[browser]` Given `#/privacy` is ready/empty, then `#privacy-view` has
+      class `app-content` (flex-column stack gap) with `#privacy-alert` as its
+      first child followed by `#privacy-info-admonition` and
+      `#redaction-rules-card`; no ad-hoc/inline vertical margins are used on
+      the admonition or cards (spacing matches Tags/Rules/Reports at desktop and
+      mobile breakpoints).
 - [ ] `[browser]` Given no vault, `#scrub-existing-button` is disabled. Given a
       locked vault (after reload), on Privacy the button is not in the DOM at
       all (only `#vault-locked-card`); after unlocking it appears enabled (with
@@ -1660,6 +1725,13 @@ Tag every criterion with its verification tier (`[unit]`, `[api]`, `[browser]`,
       way to import unredacted in that state. With no vault (`empty`) or the
       vault auto-unlocked by login/ready, the wizard renders directly with no
       card/warning.
+- [ ] `[browser]` Given `#/import` in every state (locked, corrupt, wizard file
+      step, wizard map/preview step), the page has a single root
+      `#import-view.app-import.app-content` directly under `#app` with child
+      order: `#import-alert` first, then the state content (admonition card, or
+      `#import-stepper` + `#import-step`), then `#import-modals` last; there is
+      exactly one `#import-alert` and no ad-hoc/page-level margins — matching
+      `#privacy-view.app-content` child order (`#privacy-alert` first).
 - [ ] `[browser]` Given a corrupt vault, `#/import` renders only
       `#import-vault-corrupt-card` (`.app-admonition.app-admonition--danger`,
       no wizard/file drop, no unlock form) with `#import-vault-privacy-link`
@@ -1859,6 +1931,36 @@ Tag every criterion with its verification tier (`[unit]`, `[api]`, `[browser]`,
     standalone `.app-admonition--danger` with
     `#import-vault-privacy-link` → `#/privacy`. Update browser tests
     (`privacy.ui.test.js`, `import.ui.test.js`) and run `bun test`.
+
+### Revision 009.4 tasks (notifications vs admonitions; Privacy stack spacing)
+
+22. **Style & Privacy spacing/notifications.** Document admonition-vs-toast
+    rules and `.app-content` stack spacing in `docs/style-guide.md` (done).
+    Update `templates/privacy.hbs`: `<div id="privacy-view" class="app-content">`
+    keeping `#privacy-alert` as first child (empty), info admonition, rules
+    card, modals; remove ad-hoc margins if any. Update `views/privacy.js`:
+    delete `state.info`; scrub no-match → `toast.show(...)` only (no
+    `#privacy-alert`); scrub fetch failure and other action errors (move/delete
+    save failures) → toast only; keep `#privacy-alert` only for page-level load
+    errors. Update `tests/browser/privacy.ui.test.js`: no-match toast-only and
+    `#privacy-alert` empty; `#privacy-view.app-content` structure/order; run
+    `bun test`.
+
+### Revision 009.5 task (Import page-stack consistency)
+
+23. **Import root & spacing.** Update `templates/import-wizard.hbs`,
+    `templates/import-vault-locked.hbs`, `templates/import-vault-corrupt.hbs`
+    and `views/import.js` so every state renders inside `<div id="import-view"
+    class="app-import app-content">` with `#import-alert` as the first child,
+    then state content (stepper + `#import-step`, or the admonition card), then
+    `#import-modals` last (single root, single `#import-alert`). Keep the
+    `#app > .app-import` DOM contract (006) and all existing ids/hooks.
+    Remove the old `#import-alert` between stepper and step from
+    `import-wizard.hbs` (renderAlert still populates the top slot). Update
+    `tests/browser/import.ui.test.js`, `tests/browser/ui-refresh.ui.test.js`
+    (`#app > .app-import` still passes; assert `#import-view.app-content` root
+    and child order across states) and `tests/uiTokens.test.js` as needed; run
+    `bun test`.
 
 ## Open questions
 

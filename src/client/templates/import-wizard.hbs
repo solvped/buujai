@@ -1,16 +1,12 @@
-<div class="app-import">
-  <nav aria-label="Import steps" class="app-stepper">
-    <ul class="nav nav-pills app-stepper" id="import-stepper">
-      {{#each steps}}
-        <li class="nav-item">
-          <span class="nav-link{{#if this.active}} active{{/if}}{{#if this.done}} text-success{{/if}}" data-step="{{this.key}}">
-            <span class="badge rounded-pill bg-secondary me-1">{{this.index}}</span>{{this.label}}
-          </span>
-        </li>
-      {{/each}}
-    </ul>
-  </nav>
-  <div id="import-alert"></div>
-  <div id="import-step"></div>
-</div>
-<div id="import-modals"></div>
+<nav aria-label="Import steps" class="app-stepper">
+  <ul class="nav nav-pills app-stepper" id="import-stepper">
+    {{#each steps}}
+      <li class="nav-item">
+        <span class="nav-link{{#if this.active}} active{{/if}}{{#if this.done}} text-success{{/if}}" data-step="{{this.key}}">
+          <span class="badge rounded-pill bg-secondary me-1">{{this.index}}</span>{{this.label}}
+        </span>
+      </li>
+    {{/each}}
+  </ul>
+</nav>
+<div id="import-step"></div>

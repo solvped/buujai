@@ -315,13 +315,29 @@ define([
   // rendering
   // -------------------------------------------------------------------------
 
+  /**
+   * Render the single Import page-stack root shared by every state:
+   * `#import-view.app-import.app-content` with `#import-alert` first,
+   * the supplied state content, and `#import-modals` last.
+   * @param {string} contentHtml
+   */
+  function renderImportRoot(contentHtml) {
+    if (!mountEl) return;
+    mountEl.innerHTML =
+      '<div id="import-view" class="app-import app-content">' +
+      '<div id="import-alert"></div>' +
+      (contentHtml || '') +
+      '<div id="import-modals"></div>' +
+      '</div>';
+  }
+
   function renderStep() {
     if (!mountEl) return;
     if (vault.getState() === 'locked' || vault.getState() === 'corrupt') {
       ensureVaultUsable();
       return;
     }
-    mountEl.innerHTML = importWizardTpl({ steps: stepper.steps(state.step) });
+    renderImportRoot(importWizardTpl({ steps: stepper.steps(state.step) }));
     renderAlert();
 
     if (state.step === 'file') renderFile();
@@ -668,21 +684,21 @@ define([
   // -------------------------------------------------------------------------
 
   function renderLoading() {
-    if (!mountEl) return;
-    mountEl.innerHTML =
-      '<div class="text-center py-4"><span class="spinner-border" role="status" aria-label="Loading"></span></div>';
+    renderImportRoot(
+      '<div class="text-center py-4"><span class="spinner-border" role="status" aria-label="Loading"></span></div>'
+    );
   }
 
   function renderVaultGate() {
     if (!mountEl) return;
     if (vaultGate === 'locked') {
-      mountEl.innerHTML = importVaultLockedTpl({});
+      renderImportRoot(importVaultLockedTpl({}));
       var button = mountEl.querySelector('#import-unlock-button');
       if (button) button.addEventListener('click', openImportUnlockModal);
       return;
     }
     if (vaultGate === 'corrupt') {
-      mountEl.innerHTML = importVaultCorruptTpl({});
+      renderImportRoot(importVaultCorruptTpl({}));
     }
   }
 

@@ -17,9 +17,23 @@ import {
 const SIMPLE_CSV = 'Date;Description;Amount\n2026-03-01;REWE Einkauf;-42.10\n2026-03-02;Cafe;-3.50\n';
 
 describe('001 CSV import — UI acceptance', () => {
-  test('opening #/import shows the four-step wizard at step File', async () => {
+  test('opening #/import shows the four-step wizard at step File inside the page-stack root', async () => {
     const env = await createEnv({ hash: '#/import' });
     await env.waitFor(() => env.$('#file-input'), { label: 'File step' });
+    const root = env.$('#app > #import-view');
+    expect(root).toBeTruthy();
+    expect(root.classList.contains('app-import')).toBe(true);
+    expect(root.classList.contains('app-content')).toBe(true);
+    const children = Array.from(root.children);
+    expect(children.length).toBe(4);
+    expect(children[0].id).toBe('import-alert');
+    expect(children[1].classList.contains('app-stepper')).toBe(true);
+    expect(children[1].querySelector('#import-stepper')).toBeTruthy();
+    expect(children[2].id).toBe('import-step');
+    expect(children[3].id).toBe('import-modals');
+    expect(env.$$('#import-alert').length).toBe(1);
+    expect(env.$('#app').children.length).toBe(1);
+
     const steps = env.$$('#import-stepper [data-step]').map((el) => el.getAttribute('data-step'));
     expect(steps).toEqual(['file', 'map', 'preview', 'result']);
 
@@ -32,6 +46,17 @@ describe('001 CSV import — UI acceptance', () => {
   test('choosing a CSV advances to Map with delimiter, header row and mapping preselected', async () => {
     const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIMPLE_CSV);
+    const root = env.$('#app > #import-view');
+    expect(root.classList.contains('app-import')).toBe(true);
+    expect(root.classList.contains('app-content')).toBe(true);
+    expect(Array.from(root.children).map((el) => el.id)).toEqual([
+      'import-alert',
+      '',
+      'import-step',
+      'import-modals',
+    ]);
+    expect(root.children[1].querySelector('#import-stepper')).toBeTruthy();
+    expect(env.$$('#import-alert').length).toBe(1);
 
     expect(selectedOptionValue(env.$('#opt-delimiter'))).toBe(';');
 
@@ -520,6 +545,17 @@ describe('009.1 import redaction & client-side content', () => {
 
     const env2 = await createEnv({ hash: '#/import', db });
     await env2.waitFor(() => env2.$('#import-vault-locked-card'), { label: 'import locked card' });
+    const lockedRoot = env2.$('#app > #import-view');
+    expect(lockedRoot).toBeTruthy();
+    expect(lockedRoot.classList.contains('app-import')).toBe(true);
+    expect(lockedRoot.classList.contains('app-content')).toBe(true);
+    expect(Array.from(lockedRoot.children).map((el) => el.id)).toEqual([
+      'import-alert',
+      'import-vault-locked-card',
+      'import-modals',
+    ]);
+    expect(env2.$$('#import-alert').length).toBe(1);
+    expect(env2.$('#app').children.length).toBe(1);
     const card = env2.$('#import-vault-locked-card');
     expect(card.classList.contains('app-admonition')).toBe(true);
     expect(card.classList.contains('app-admonition--warning')).toBe(true);
@@ -596,6 +632,16 @@ describe('009.1 import redaction & client-side content', () => {
     ).run('AAAAAAAAAAAAAAAAAAAAAA==', 'AAAAAAAAAAAAAAAA', btoa('legacy'), now, now);
     const env = await createEnv({ hash: '#/import', db });
     await env.waitFor(() => env.$('#import-vault-corrupt-card'), { label: 'import corrupt card' });
+    const corruptRoot = env.$('#app > #import-view');
+    expect(corruptRoot).toBeTruthy();
+    expect(corruptRoot.classList.contains('app-import')).toBe(true);
+    expect(corruptRoot.classList.contains('app-content')).toBe(true);
+    expect(Array.from(corruptRoot.children).map((el) => el.id)).toEqual([
+      'import-alert',
+      'import-vault-corrupt-card',
+      'import-modals',
+    ]);
+    expect(env.$$('#import-alert').length).toBe(1);
     const card = env.$('#import-vault-corrupt-card');
     expect(card.classList.contains('app-admonition')).toBe(true);
     expect(card.classList.contains('app-admonition--danger')).toBe(true);
@@ -651,6 +697,14 @@ describe('009.1 import redaction & client-side content', () => {
     vault.clearMemory();
     env.change(env.$('#opt-date-format'), 'YYYY-MM-DD');
     await env.waitFor(() => env.$('#import-vault-locked-card'), { label: 'locked gate mid-wizard' });
+    const gateRoot = env.$('#app > #import-view');
+    expect(gateRoot.classList.contains('app-import')).toBe(true);
+    expect(gateRoot.classList.contains('app-content')).toBe(true);
+    expect(Array.from(gateRoot.children).map((el) => el.id)).toEqual([
+      'import-alert',
+      'import-vault-locked-card',
+      'import-modals',
+    ]);
     expect(previewCalls(env).length).toBe(previewsBefore);
     expect(env.$('#file-input')).toBeNull();
 

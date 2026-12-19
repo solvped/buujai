@@ -77,6 +77,16 @@ describe('006 UI refresh — design tokens & offline assets', () => {
     expect(css).toMatch(/\.app-admonition--danger\s+strong\s*\{[^}]*color\s*:\s*var\(--buu-danger\)/);
   });
 
+  test('009.4 .app-content defines the shared stacked page gap and mobile gap', () => {
+    const css = read('css/app.css');
+    const match = /\.app-content\s*\{([^}]*)\}/.exec(css);
+    expect(match).toBeTruthy();
+    expect(match[1]).toMatch(/display\s*:\s*flex/);
+    expect(match[1]).toMatch(/flex-direction\s*:\s*column/);
+    expect(match[1]).toMatch(/gap\s*:\s*1\.25rem/);
+    expect(css).toMatch(/@media\s*\(max-width:\s*767\.98px\)[\s\S]*?\.app-content\s*\{[^}]*gap\s*:\s*0\.9rem/);
+  });
+
   test('no external http/https stylesheet, script, font, or @import URL exists', () => {
     const files = [
       path.join(CLIENT, 'css/app.css'),

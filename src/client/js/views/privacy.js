@@ -59,7 +59,6 @@ define([
       scrub: { busy: false, changes: [], truncated: false, nextIndex: 0, appliedUpdated: 0 },
       busy: false,
       error: null,
-      info: null,
     };
   }
 
@@ -136,7 +135,6 @@ define([
 
     var alert = null;
     if (state.error) alert = { kind: 'danger', message: state.error.message };
-    else if (state.info) alert = { kind: 'info', message: state.info };
 
     var model = pagination.pageModel({
       total: total,
@@ -368,7 +366,6 @@ define([
             state.rules = rules;
             state.meta = vault.getMeta();
             state.error = null;
-            state.info = null;
             input.value = '';
             clearError();
             state.unlock = { mode: null, busy: false, error: null };
@@ -501,7 +498,6 @@ define([
             state.vault = vault.getState() === 'ready' ? 'ready' : state.vault;
             state.meta = vault.getMeta();
             state.error = null;
-            state.info = null;
             state.editing = null;
             modal.hide();
             toast.show(isEdit ? 'Redaction rule updated' : 'Redaction rule saved');
@@ -527,7 +523,6 @@ define([
     nextRules.splice(to, 0, moved);
     state.busy = true;
     state.error = null;
-    state.info = null;
     vault
       .save(nextRules)
       .then(function () {
@@ -539,7 +534,7 @@ define([
       })
       .catch(function (err) {
         state.busy = false;
-        state.error = normalizeError(err);
+        toast.show(normalizeError(err).message);
         render();
       });
   }
@@ -566,7 +561,6 @@ define([
               state.pageOffset
             );
             state.error = null;
-            state.info = null;
             modal.hide();
             toast.show('Redaction rule deleted');
             render();
@@ -594,7 +588,6 @@ define([
             state.pageOffset = 0;
             state.editing = null;
             state.error = null;
-            state.info = null;
             state.scrub = { busy: false, changes: [], truncated: false, nextIndex: 0, appliedUpdated: 0 };
             modal.hide();
             render();
@@ -612,11 +605,7 @@ define([
   // -------------------------------------------------------------------------
 
   function showNoMatchMessage() {
-    var message = 'No transaction titles match the redaction rules.';
-    state.info = message;
-    state.error = null;
-    render();
-    toast.show(message);
+    toast.show('No transaction titles match the redaction rules.');
   }
 
   function fetchAllTransactions() {
@@ -636,7 +625,6 @@ define([
   function doScrub() {
     if (!state.rules.length || state.vault !== 'ready' || state.scrub.busy) return;
     state.error = null;
-    state.info = null;
     state.scrub.busy = true;
     render();
 
@@ -666,7 +654,7 @@ define([
       })
       .catch(function (err) {
         state.scrub.busy = false;
-        state.error = normalizeError(err);
+        toast.show(normalizeError(err).message);
         render();
       });
   }

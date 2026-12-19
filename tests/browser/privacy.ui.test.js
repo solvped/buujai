@@ -88,6 +88,15 @@ describe('009.2 Privacy view & vault', () => {
       { label: 'empty rules table' }
     );
 
+    const viewRoot = env.$('#privacy-view');
+    expect(viewRoot.classList.contains('app-content')).toBe(true);
+    expect(Array.from(viewRoot.children).map((el) => el.id)).toEqual([
+      'privacy-alert',
+      'privacy-info-admonition',
+      'redaction-rules-card',
+      'privacy-modals',
+    ]);
+    expect(env.$('#privacy-alert').children.length).toBe(0);
     expect(env.$$('#privacy-view section.app-card').length).toBe(1);
     expect(env.$('#scrub-card')).toBeNull();
     const info = env.$('#privacy-info-admonition');
@@ -246,6 +255,12 @@ describe('009.2 Privacy view & vault', () => {
     const env2 = await createEnv({ hash: '#/privacy', db });
     await env2.waitFor(() => env2.$('#vault-locked-card'), { label: 'locked card' });
     expect(env2.$('#vault-password-modal')).toBeNull();
+    expect(env2.$('#privacy-view').classList.contains('app-content')).toBe(true);
+    expect(Array.from(env2.$('#privacy-view').children).map((el) => el.id)).toEqual([
+      'privacy-alert',
+      'vault-locked-card',
+      'privacy-modals',
+    ]);
     const lockedCard = env2.$('#vault-locked-card');
     expect(lockedCard.classList.contains('app-admonition')).toBe(true);
     expect(lockedCard.classList.contains('app-admonition--warning')).toBe(true);
@@ -371,6 +386,12 @@ describe('009.2 Privacy view & vault', () => {
     ).run('AAAAAAAAAAAAAAAAAAAAAA==', 'AAAAAAAAAAAAAAAA', btoa('legacy'), now, now);
     const env = await createEnv({ hash: '#/privacy', db });
     await env.waitFor(() => env.$('#vault-corrupt-card'), { label: 'corrupt card' });
+    expect(env.$('#privacy-view').classList.contains('app-content')).toBe(true);
+    expect(Array.from(env.$('#privacy-view').children).map((el) => el.id)).toEqual([
+      'privacy-alert',
+      'vault-corrupt-card',
+      'privacy-modals',
+    ]);
     const corruptCard = env.$('#vault-corrupt-card');
     expect(corruptCard.classList.contains('app-admonition')).toBe(true);
     expect(corruptCard.classList.contains('app-admonition--danger')).toBe(true);
@@ -691,13 +712,58 @@ describe('009.2 existing transaction scrub', () => {
     await waitForRuleRows(env, 1);
     env.click(env.$('#scrub-existing-button'));
     await env.waitFor(
-      () => env.$('#privacy-alert').textContent.includes('No transaction titles match the redaction rules.'),
-      { label: 'no-match message' }
+      () => toastTexts(env).includes('No transaction titles match the redaction rules.'),
+      { label: 'no-match toast' }
     );
     expect(env.$('#scrub-preview-modal')).toBeNull();
     expect(env.fetchLog.some((f) => f.url === '/api/transactions/update-titles')).toBe(false);
-    expect(toastTexts(env)).toContain('No transaction titles match the redaction rules.');
+    expect(env.$('#privacy-alert').textContent.trim()).toBe('');
+    expect(env.$('#privacy-alert').children.length).toBe(0);
+    expect(env.$('#privacy-alert .alert')).toBeNull();
   }, 15000);
+
+  test('scrub fetch failure and action save failures toast the error instead of using #privacy-alert', async () => {
+    const db = openDatabase(':memory:');
+    seedTransaction(db, { title: 'Payment John Smith', occurredOn: '2026-03-01' });
+    const env = await seedPrivacyEnv([rule('rr-1', 'John Smith'), rule('rr-2', 'Other')], db);
+    await waitForRuleRows(env, 2);
+    const api = env.loader.load('api');
+
+    const originalList = api.transactions.list;
+    api.transactions.list = function () {
+      return Promise.reject({ code: 'SCRUB_FAILED', message: 'Could not load transactions' });
+    };
+    try {
+      env.click(env.$('#scrub-existing-button'));
+      await env.waitFor(() => toastTexts(env).includes('Could not load transactions'), {
+        label: 'scrub fetch error toast',
+      });
+      expect(env.$('#privacy-alert').textContent.trim()).toBe('');
+      expect(env.$('#privacy-alert .alert')).toBeNull();
+      expect(env.$('#scrub-preview-modal')).toBeNull();
+    } finally {
+      api.transactions.list = originalList;
+    }
+
+    const originalSave = api.redactionRules.save;
+    api.redactionRules.save = function () {
+      return Promise.reject({ code: 'SAVE_FAILED', message: 'Could not reorder rules' });
+    };
+    try {
+      env.click(env.$('tr[data-redaction-rule-id]:first-child [data-action="down"]'));
+      await env.waitFor(() => toastTexts(env).includes('Could not reorder rules'), {
+        label: 'reorder error toast',
+      });
+      expect(env.$('#privacy-alert').textContent.trim()).toBe('');
+      expect(env.$('#privacy-alert .alert')).toBeNull();
+      expect(env.$$('tr[data-redaction-rule-id]').map((r) => r.getAttribute('data-redaction-rule-id'))).toEqual([
+        'rr-1',
+        'rr-2',
+      ]);
+    } finally {
+      api.redactionRules.save = originalSave;
+    }
+  }, 20000);
 
   test('no vault disables scrub; locked vault has no scrub button and sends no scrub request; unlock restores scrub flow', async () => {
     const envEmpty = await createEnv({ hash: '#/privacy' });

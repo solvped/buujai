@@ -246,6 +246,35 @@ their existing `.alert`s until migrated.
     yellow), accent `var(--buu-warning)`.
   - `.app-admonition--danger` — background `var(--buu-danger-soft)`, accent
     `var(--buu-danger)`.
+- **Admonitions are for persistent, important page states/guidance only**
+  (locked/corrupt vault, info note explaining a feature). **Transactional
+  feedback is a notification, never an admonition or static alert:** operation
+  results and no-op notices (e.g. “No transaction titles match the redaction
+  rules.”, “N transaction title(s) redacted”), action/save/delete outcomes, and
+  retriable action errors use `util/toast.js` (`#toast-container` /
+  `.toast-body`). Field/validation errors stay inline inside the owning
+  modal/form. Only page-level load failures keep a `#*-alert`
+  `.alert.alert-danger` region.
+- **Spacing (page-stack rule):** every view — whether it renders multiple
+  top-level roots into `#app.app-content` or wraps them in a single view root —
+  must produce the same vertical rhythm: page title → first content equals the
+  standard gap, and every card/admonition/step is separated by the shared gap
+  (`1.25rem`; `0.9rem` at `≤767.98px`). A wrapper root therefore carries
+  `class="app-content"` (Import additionally keeps `class="app-import"` for its
+  `006` contract) and keeps the empty alert slot as its **first child** before
+  any card/admonition/content:
+  - Privacy: `<div id="privacy-view" class="app-content">` → `#privacy-alert`
+    (empty), `#privacy-info-admonition`, `#redaction-rules-card`, `#privacy-modals`.
+  - Import (all states — wizard, locked, corrupt): `<div id="import-view"
+    class="app-import app-content">` → `#import-alert` (empty), then either the
+    stepper + `#import-step`, or the locked/corrupt admonition card, then
+    `#import-modals`.
+  - Multi-root views (Tags/Rules/Transactions/Reports) already get this from
+    `#app.app-content` because `#tags-alert` / `#rules-alert` etc. is the empty
+    first child.
+  Never wrap a multi-card view in a plain div with no gap or add per-view
+  vertical margins. The same wrapper/order applies in every state (loading,
+  locked, corrupt, empty, ready).
 - **Content:** short copy with `<strong>` around the key lead/phrase only
   (e.g. `<strong>Vault locked.</strong>`, `<strong>required to import</strong>`,
   `<strong>Reloading the page locks the vault.</strong>`); never bold a whole
@@ -264,9 +293,10 @@ their existing `.alert`s until migrated.
 - All modals use `.modal-dialog.modal-dialog-centered`; global modal styling
   supplies radius/shadow, no divider lines.
 - Account menu and filter menus use Bootstrap dropdowns with `data-bs-toggle="dropdown"`.
-- Success feedback uses `util/toast.js` (`.toast-body`); errors use
-  `.alert.alert-danger` in the nearest `#*-alert` region; warnings use
-  `.alert-warning`. Never mix toast and alert for the same failure.
+- Success and other transactional feedback uses `util/toast.js` (`.toast-body`)
+  — see §Admonition cards. Page-level load errors use `.alert.alert-danger` in
+  the nearest `#*-alert` region; warnings use `.alert-warning`. Never mix toast
+  and alert for the same failure.
 
 ### Tag chips
 

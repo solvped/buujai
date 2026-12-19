@@ -193,7 +193,16 @@ Rules:
   unredacted/skip path; `#/transactions`, reports, tags and rules stay usable.
   Admonition cards (`.app-admonition--info|--warning|--danger`, see
   `docs/style-guide.md`) are standalone coloured cards with no white wrapper and
-  bold key phrases only; `#privacy-info-admonition` sits above the rules card.
+  bold key phrases only, reserved for persistent/important page states;
+  transactional feedback (no-match notices, action errors, save/delete results)
+  uses toasts (`util/toast.js`), never a static alert/admonition.
+  `#privacy-info-admonition` sits above the rules card and `#privacy-view` uses
+  `class="app-content"` so its stack spacing (1.25rem; 0.9rem mobile) matches
+  the other pages. Import uses the same page-stack structure in every state:
+  `#import-view.app-import.app-content` with `#import-alert` as the empty first
+  child, then state content, then `#import-modals` (keeping the
+  `#app > .app-import` contract). See `docs/style-guide.md` §Admonition cards
+  spacing rule.
   All forms live in modals: the shared `#vault-password-modal` is the only
   unlock form on both Privacy and Import, and closes before the rule form opens
   (never stack modals). Vault creation verifies the password via

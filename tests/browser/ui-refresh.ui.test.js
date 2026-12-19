@@ -542,7 +542,12 @@ describe('006 UI refresh — import wizard', () => {
     ]);
     const importRoot = env.$('#app > .app-import');
     expect(importRoot).toBeTruthy();
+    expect(importRoot.id).toBe('import-view');
     expect(importRoot.classList.contains('app-import')).toBe(true);
+    expect(importRoot.classList.contains('app-content')).toBe(true);
+    expect(importRoot.children[0].id).toBe('import-alert');
+    expect(importRoot.children[importRoot.children.length - 1].id).toBe('import-modals');
+    expect(env.$$('#import-alert').length).toBe(1);
     expect(env.$('.col-xl-10')).toBeNull();
     expect(importRoot.querySelector('.row.justify-content-center')).toBeNull();
     expect(env.$$('#app > .row.justify-content-center').length).toBe(0);
