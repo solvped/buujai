@@ -165,16 +165,18 @@ for destructive actions and errors.
   legend buttons toggle the filter off on a second click and show an active
   state.
 
-### Privacy & redaction
+### Redaction page (formerly Privacy)
 
-- `#/privacy` uses ONE `Redaction rules` card (`#redaction-rules-card`) with the
+- Sidebar item label/topbar title **Redaction** (`#/redaction`; `#/privacy`
+  redirects to `#/redaction`). `#/redaction` uses ONE `Redaction rules` card
+  (`#redaction-rules-card`) inside `#privacy-view.app-content` with the
   card-head `.app-toolbar` holding `#scrub-existing-button`
   (`btn btn-sm btn-outline-secondary`) **left of** `#new-redaction-rule`
   (`btn btn-sm btn-primary`), matching the Rules page's Re-apply + New rule
-  toolbar. There is no separate Existing transactions card. The card contains
-  the `.table-responsive` table and the shared pagination footer (50 rows/page,
-  hidden when empty). Use the standard row-action `btn-group`s and centered
-  modals.
+  toolbar. There is no Existing transactions card, no info admonition and no
+  device card on this page. The card contains the `.table-responsive` table and
+  the shared pagination footer (50 rows/page, hidden when empty). Use the
+  standard row-action `btn-group`s and centered modals.
 - **Patterns are shown in plaintext while the app is unlocked.** Pattern cells
   render the pattern text directly in `[data-redaction-pattern]` — no `••••••`
   mask and no `Show`/`Hide` toggle. Replacement placeholders (`***`, `###`,
@@ -186,18 +188,10 @@ for destructive actions and errors.
   `#import-vault-locked-card`, unlock button or `#vault-password-modal`; login
   / setup (or the trusted-device record on reload) decrypts. The Secret Key is
   shown once in the mandatory static `#recovery-kit-modal` (secret display,
-  download, `#recovery-kit-remember` default checked, `Continue`); never allow
-  dismissal without confirmation.
-- **Privacy info admonition.** On `#/privacy` a standalone
-  `.app-admonition.app-admonition--info` card `#privacy-info-admonition` sits
-  above `#redaction-rules-card` with the encrypted end-to-end / password +
-  Secret Key / recovery-kit copy and bold key phrases; it is not inside the
-  rules card.
-- **Privacy device card.** `#device-card` (`section.app-card`) follows
-  `#redaction-rules-card`: title `This device`, `#device-status` (auto-unlock
-  vs not-stored copy), `.app-toolbar` with `#download-recovery-kit-button` and
-  `#forget-device-button` (secondary outlines; forget disabled when no
-  trusted-device record).
+  `#recovery-kit-download` required before `#recovery-kit-confirm` is enabled,
+  `#recovery-kit-remember` label **Remember this device**, default checked);
+  never allow dismissal without confirmation. Downloads are built locally from
+  the in-memory Secret Key (never fetched from server/localStorage).
 - **Error cards (global).** Corrupt vault/records render only
   `#vault-corrupt-card` (`.app-admonition.app-admonition--danger`, no white
   wrapper) with `#reset-vault-button` (`btn btn-sm btn-outline-danger`) and
@@ -213,6 +207,33 @@ for destructive actions and errors.
   paginated), and a `btn btn-danger` confirm.
 - Raw CSV is browser-memory only; import, preview, duplicate/tag checks and
   commit are local and send only encrypted records—never CSV content.
+
+### Auth pages
+
+- **Login promotion is hero-only.** `#/login` shows zero-knowledge encryption
+  in the left `.auth-hero` as `#auth-hero-zk` (`auth-hero-zk`): shield icon
+  (`#icon-privacy`, constrained to **2rem × 2rem** / 1.75rem compact,
+  top-aligned — `012`) + text (“**Zero-knowledge encryption.** Your data is
+  **encrypted in your browser**. Only **your password and Secret Key** can
+  decrypt it — never the server.”). No banner/note in the right `.auth-card`
+  (`#login-zk-note`/`.auth-zk-note` are removed). `#/setup` shows no
+  zero-knowledge block at all (`#auth-hero-zk` omitted, no `#setup-zk-note`).
+  Auth checkboxes read **Remember this device**.
+- **Settings page (`#/settings`, account menu `#nav-settings-link`).** Account
+  menu has Settings above Log out. `#settings-view.app-content` →
+  `#settings-alert` (empty), `#sessions-card`, `#recovery-kit-card`,
+  `#settings-modals`. `#sessions-card` has `#sessions-table`
+  (`tr[data-session-id]`, `data-current="true"` on the current row;
+  `[data-session-user-agent]`, `#current-session-badge` `This browser`, aligned
+  row `.btn-group.btn-group-sm`: non-current rows have `Sign out`
+  (secondary; `#session-revoke-modal`) **and** `Forget device` (danger outline;
+  `#session-forget-modal`, revokes + tombstone clears that browser's trusted
+  device on next contact via `POST /api/sessions/:id/forget`); current row has
+  `#forget-device-button` (disabled without a trusted-device record) + `Sign
+  out`, and `#device-status` below the table). **Forget this device** opens the
+  warning modal `#forget-device-modal` (`#forget-device-confirm` danger) before
+  removing `localStorage['buujai.trustedDevice.v1']`. `#recovery-kit-card` has
+  `#download-recovery-kit-button` (local in-memory download).
 
 ### Forms & filters
 
@@ -258,9 +279,10 @@ their existing `.alert`s until migrated.
   `class="app-content"` (Import additionally keeps `class="app-import"` for its
   `006` contract) and keeps the empty alert slot as its **first child** before
   any card/admonition/content:
-  - Privacy: `<div id="privacy-view" class="app-content">` → `#privacy-alert`
-    (empty), `#privacy-info-admonition`, `#redaction-rules-card`, `#device-card`,
-    `#privacy-modals`.
+  - Redaction: `<div id="privacy-view" class="app-content">` → `#privacy-alert`
+    (empty), `#redaction-rules-card`, `#privacy-modals`.
+  - Settings: `<div id="settings-view" class="app-content">` → `#settings-alert`
+    (empty), `#sessions-card`, `#recovery-kit-card`, `#settings-modals`.
   - Import: `<div id="import-view" class="app-import app-content">` →
     `#import-alert` (empty), stepper + `#import-step`, `#import-modals` (no
     vault lock/corrupt states).
@@ -277,11 +299,12 @@ their existing `.alert`s until migrated.
   paragraph. Actions/buttons sit inside the card below the copy.
 - **Forms live in modals:** an admonition may have a button that opens a modal
   (e.g. reset → `#vault-reset-modal`), never an inline password/form field.
-- Info example (Privacy): `#privacy-info-admonition` above the rules card:
-  “Your data is **encrypted end-to-end** in your browser. **Only your password
-  and Secret Key** can decrypt it. **Keep your recovery kit safe.**”
 - Danger examples: `#vault-corrupt-card` (reset via modal);
   `#vault-unsupported-card` (no destructive action).
+- Forgotten-device warning uses the standard centered modal
+  `#forget-device-modal` with `btn-danger` confirm; session revoke uses
+  `#session-revoke-modal`; recovery-kit download is mandatory before the
+  modal's Continue button can proceed.
 
 ### Modals, dropdowns, toasts, alerts
 

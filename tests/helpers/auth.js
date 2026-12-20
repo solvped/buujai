@@ -28,14 +28,15 @@ export function seedUser(db, opts = {}) {
 /**
  * Seed a user and a valid session; returns its cookie header and token.
  * @param {import('bun:sqlite').Database} db
- * @param {{email?: string}} [opts]
- * @returns {{userId: number, email: string, token: string, expiresAt: string, cookie: string}}
+ * @param {{email?: string, userAgent?: string}} [opts]
+ * @returns {{userId: number, sessionId: number, email: string, token: string, expiresAt: string, cookie: string}}
  */
 export function seedAuth(db, opts = {}) {
   const user = seedUser(db, opts);
-  const session = createSession(db, user.id);
+  const session = createSession(db, user.id, opts.userAgent);
   return {
     userId: user.id,
+    sessionId: session.id,
     email: user.email,
     token: session.token,
     expiresAt: session.expiresAt,

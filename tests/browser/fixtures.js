@@ -1,14 +1,28 @@
 /**
  * Shared fixtures/helpers for browser acceptance tests.
  *
- * Seeding helpers write rows directly to the in-memory SQLite database (same
- * approach as the route tests) so tests can set up state quickly; user actions
- * always go through the real UI -> `api` module -> REST handler.
+ * Encrypted records are seeded with the real client crypto codecs into
+ * `encrypted_records`; user actions still go through the real UI -> api module
+ * -> REST handler. Legacy-table and v2 redaction-vault helpers support the
+ * migration suites.
  */
 
 import { FIXTURE_PASSWORD } from './env.js';
+import {
+  clientCrypto,
+  defaultEmailForDb,
+  ensureFixtureVault,
+  fixtureForDb,
+  insertEncryptedRecord,
+  readEncryptedRecord,
+  readVaultRow,
+  updateEncryptedRecord,
+  writeFixtureTrustedDevice,
+  FIXED_SECRET_KEY,
+  getFixtureVault,
+} from './crypto-fixtures.js';
 
-export { FIXTURE_PASSWORD };
+export { FIXTURE_PASSWORD, FIXED_SECRET_KEY, clientCrypto, writeFixtureTrustedDevice };
 
 let seq = 0;
 
@@ -16,91 +30,222 @@ export function now() {
   return new Date().toISOString();
 }
 
-export function seedTag(db, name, color = '#198754') {
-  const result = db.query('INSERT INTO tags (name, color, created_at) VALUES (?, ?, ?)').run(name, color, now());
-  return Number(result.lastInsertRowid);
+function isEnv(target) {
+  return !!(target && target.db && typeof target.db.query === 'function');
 }
 
-export function seedRule(db, opts) {
-  const rule = Object.assign(
-    { match: 'contains', pattern: '', flags: null, caseSensitive: 0, priority: undefined, enabled: 1 },
-    opts
-  );
-  let priority = rule.priority;
-  if (priority === undefined) {
-    const row = db.query('SELECT COALESCE(MAX(priority), 0) AS m FROM tag_rules').get();
-    priority = row.m + 100;
+function dbOf(target) {
+  if (isEnv(target)) return target.db;
+  if (target && typeof target.query === 'function') return target;
+  throw new Error('Expected a database or browser env');
+}
+
+function emailOf(target) {
+  if (isEnv(target) && target.email) return target.email;
+  return defaultEmailForDb(dbOf(target));
+}
+
+async function fixtureOf(target) {
+  if (isEnv(target) && target.fixture) return target.fixture;
+  const db = dbOf(target);
+  const existing = await fixtureForDb(db);
+  if (existing) return existing;
+  return ensureFixtureVault(db, { email: emailOf(target) });
+}
+
+async function requireFixture(target) {
+  const fixture = await fixtureOf(target);
+  if (!fixture) throw new Error('No fixture vault available for this database');
+  if (isEnv(target)) target.fixture = fixture;
+  return fixture;
+}
+
+/**
+ * Seed generic encrypted record.
+ * @param {object} target env or db
+ * @param {string} kind
+ * @param {object} fields
+ * @param {{id?: string}} [opts]
+ */
+async function maybeReloadEnvStore(target, fixture) {
+  if (!isEnv(target) || !target.loader) return;
+  try {
+    const store = target.loader.load('components/encrypted-store');
+    if (store && store.isReady()) await store.load(fixture.dekKey);
+  } catch {
+    /* env may be on an auth route without a loaded store */
   }
-  const result = db
-    .query(
-      `INSERT INTO tag_rules (tag_id, match, pattern, flags, case_sensitive, priority, enabled, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(rule.tagId, rule.match, rule.pattern, rule.flags, rule.caseSensitive, priority, rule.enabled, now(), now());
-  return Number(result.lastInsertRowid);
 }
 
-export function seedTransaction(db, opts) {
-  const tx = Object.assign(
-    { occurredOn: '2026-03-01', title: 'Test', amountMinor: -1000, currency: 'EUR', source: 'csv', fingerprint: undefined },
+export async function seedRecord(target, kind, fields, opts = {}) {
+  const db = dbOf(target);
+  const fixture = await requireFixture(target);
+  const id = await insertEncryptedRecord(db, fixture, kind, fields, opts);
+  await maybeReloadEnvStore(target, fixture);
+  return id;
+}
+
+export async function seedTag(target, name, color = '#198754') {
+  return seedRecord(target, 'tag', {
+    name,
+    color,
+    createdAt: now(),
+  });
+}
+
+const priorityByDb = new WeakMap();
+
+async function nextPriorityFor(db, fixture) {
+  if (!priorityByDb.has(db)) {
+    let max = 0;
+    const rows = db.query('SELECT * FROM encrypted_records').all();
+    for (const row of rows) {
+      try {
+        const payload = await clientCrypto.decryptRecord(row.id, row, fixture.dekKey);
+        if (payload.kind === 'tag_rule' && Number.isInteger(payload.priority) && payload.priority > max) {
+          max = payload.priority;
+        }
+      } catch {
+        /* ignore non-fixture records */
+      }
+    }
+    priorityByDb.set(db, max);
+  }
+  const next = priorityByDb.get(db) + 100;
+  priorityByDb.set(db, next);
+  return next;
+}
+
+export async function seedRule(target, opts) {
+  const rule = Object.assign(
+    { match: 'contains', pattern: '', flags: null, caseSensitive: false, priority: undefined, enabled: true },
     opts
   );
-  seq++;
-  const fingerprint = tx.fingerprint || 'fp-' + seq + '-' + Math.random().toString(36).slice(2);
-  const result = db
-    .query(
-      `INSERT INTO transactions (occurred_on, title, amount_minor, currency, fingerprint, source, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(tx.occurredOn, tx.title, tx.amountMinor, tx.currency, fingerprint, tx.source, now());
-  return Number(result.lastInsertRowid);
+  const db = dbOf(target);
+  const fixture = await requireFixture(target);
+  let priority = rule.priority;
+  if (priority === undefined) priority = await nextPriorityFor(db, fixture);
+  const stamp = now();
+  const caseSensitive =
+    rule.caseSensitive === 1 || rule.caseSensitive === true;
+  const enabled = !(rule.enabled === 0 || rule.enabled === false);
+  return seedRecord(target, 'tag_rule', {
+    tagId: rule.tagId,
+    match: rule.match,
+    pattern: rule.pattern,
+    flags: rule.match === 'regex' ? (rule.flags == null ? 'i' : rule.flags) : null,
+    caseSensitive,
+    priority,
+    enabled,
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
 }
 
-/**
- * Load the client redaction vault module for an env.
- * @param {ReturnType<import('./env.js').createEnv>} env
- */
-export function vaultFor(env) {
-  return env.loader.load('components/redaction-vault');
+function normalizeTitle(title) {
+  return String(title ?? '')
+    .normalize('NFC')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
 }
 
-/**
- * Seed a password-protected redaction vault (real PBKDF2 + encrypted PUT) using
- * the fixture account password by default.
- * @param {ReturnType<import('./env.js').createEnv>} env
- * @param {Array<object>} rules
- * @param {string} [password]
- */
-export async function seedVault(env, rules, password = FIXTURE_PASSWORD) {
-  const vault = vaultFor(env);
-  await vault.create(password, rules);
-  return vault;
+async function computeFingerprint(tx) {
+  const payload = `${tx.occurredOn}\u0000${normalizeTitle(tx.title)}\u0000${String(tx.amountMinor)}\u0000${tx.currency}`;
+  return clientCrypto.sha256Hex(payload);
 }
 
-/**
- * Unlock an existing vault in an env with the fixture account password.
- * @param {ReturnType<import('./env.js').createEnv>} env
- * @param {string} [password]
- */
-export async function unlockVault(env, password = FIXTURE_PASSWORD) {
-  return vaultFor(env).unlock(password);
-}
-
-export function assignTag(db, transactionId, tagId, source = 'rule') {
-  db.query('INSERT INTO transaction_tags (transaction_id, tag_id, source, created_at) VALUES (?, ?, ?, ?)').run(
-    transactionId,
-    tagId,
-    source,
-    now()
+export async function seedTransaction(target, opts) {
+  const tx = Object.assign(
+    { occurredOn: '2026-03-01', title: 'Test', amountMinor: -1000, currency: 'EUR', source: 'csv' },
+    opts
   );
+  const fingerprint = tx.fingerprint || (await computeFingerprint(tx));
+  const fields = {
+    occurredOn: tx.occurredOn,
+    title: tx.title,
+    amountMinor: tx.amountMinor,
+    currency: tx.currency,
+    fingerprint,
+    source: tx.source === 'manual' ? 'manual' : 'csv',
+    importBatchId: tx.importBatchId === undefined ? null : tx.importBatchId,
+    sourceRow: tx.sourceRow === undefined ? null : tx.sourceRow,
+    tags: tx.tags || [],
+    createdAt: tx.createdAt || now(),
+  };
+  return seedRecord(target, 'transaction', fields);
+}
+
+export async function seedRedactionRule(target, opts) {
+  const rule = Object.assign(
+    { match: 'word', pattern: '', caseSensitive: false, flags: null, replacement: '***' },
+    opts
+  );
+  const stamp = now();
+  const fields = {
+    match: rule.match,
+    pattern: rule.pattern,
+    caseSensitive: rule.caseSensitive === true,
+    flags: rule.match === 'regex' ? (rule.flags == null ? 'i' : rule.flags) : null,
+    replacement: rule.replacement,
+    position: rule.position === undefined ? 0 : rule.position,
+    createdAt: rule.createdAt || stamp,
+    updatedAt: rule.updatedAt || stamp,
+  };
+  return seedRecord(target, 'redaction_rule', fields);
+}
+
+export async function assignTag(target, transactionId, tagId, source = 'rule', createdAt = now()) {
+  const db = dbOf(target);
+  const fixture = await requireFixture(target);
+  const record = await readEncryptedRecord(db, fixture, transactionId);
+  if (!record) throw new Error('Transaction not found: ' + transactionId);
+  const payload = Object.assign({}, record);
+  delete payload.id;
+  payload.tags = (payload.tags || []).slice();
+  const existing = payload.tags.find((assignment) => assignment.tagId === tagId);
+  if (existing) {
+    if (source === 'manual') existing.source = 'manual';
+  } else {
+    payload.tags.push({ tagId, source, createdAt });
+  }
+  await updateEncryptedRecord(db, fixture, transactionId, payload);
+  await maybeReloadEnvStore(target, fixture);
 }
 
 /**
- * Choose a CSV through the wizard's file input and wait for the upload to stage
- * and the Map step to render.
+ * Ensure the fixture v3 vault row + trusted-device record exist for an env.
  * @param {ReturnType<import('./env.js').createEnv>} env
- * @param {string} content
- * @param {string} [filename]
+ * @param {{email?: string, password?: string, trustedDevice?: boolean}} [opts]
+ */
+export async function seedVault(env, opts = {}) {
+  const db = env.db;
+  const email = opts.email || env.email || emailOf(env);
+  let fixture = null;
+  if (readVaultRow(db)) {
+    fixture = await fixtureForDb(db);
+    if (!fixture) fixture = await getFixtureVault(email, opts.password || FIXTURE_PASSWORD);
+  } else {
+    fixture = await ensureFixtureVault(db, { email, password: opts.password || FIXTURE_PASSWORD });
+  }
+  env.fixture = fixture;
+  if (opts.trustedDevice !== false) {
+    writeFixtureTrustedDevice(env.window.localStorage, fixture);
+  }
+  return fixture;
+}
+
+export function vaultFor(env) {
+  return env.loader.load('components/vault');
+}
+
+export function storeFor(env) {
+  return env.loader.load('components/encrypted-store');
+}
+
+/**
+ * Choose a CSV through the wizard's file input and wait for the local Map step
+ * to render.
  */
 export async function uploadCsv(env, content, filename = 'statement.csv') {
   const input = await env.waitFor(() => env.$('#file-input'), { label: 'File step to render' });
@@ -112,13 +257,213 @@ export async function uploadCsv(env, content, filename = 'statement.csv') {
   }, { label: 'Map step to render after upload' });
 }
 
-/**
- * Value of the selected `<option>` in a select (happy-dom does not sync
- * `.value` from the parsed `selected` attribute reliably).
- * @param {HTMLSelectElement|null} select
- */
 export function selectedOptionValue(select) {
   if (!select) return null;
   const option = select.querySelector('option[selected]');
   return option ? option.getAttribute('value') : null;
+}
+
+// ---------------------------------------------------------------------------
+// Legacy plaintext + v2 redaction-vault fixtures (migration tests)
+// ---------------------------------------------------------------------------
+
+export function ensureLegacyTables(db) {
+  db.run(`
+    CREATE TABLE IF NOT EXISTS import_batches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      filename TEXT NOT NULL,
+      byte_size INTEGER NOT NULL,
+      detected_delimiter TEXT,
+      detected_encoding TEXT NOT NULL DEFAULT 'utf-8',
+      status TEXT NOT NULL DEFAULT 'staged',
+      row_count INTEGER,
+      imported_count INTEGER NOT NULL DEFAULT 0,
+      duplicate_count INTEGER NOT NULL DEFAULT 0,
+      error_count INTEGER NOT NULL DEFAULT 0,
+      options_json TEXT,
+      warnings_json TEXT,
+      raw_content TEXT,
+      created_at TEXT NOT NULL,
+      committed_at TEXT
+    );
+  `);
+  db.run(`
+    CREATE TABLE IF NOT EXISTS transactions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      occurred_on TEXT NOT NULL,
+      title TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      fingerprint TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'csv',
+      import_batch_id INTEGER REFERENCES import_batches(id),
+      source_row INTEGER,
+      user_id INTEGER,
+      created_at TEXT NOT NULL
+    );
+  `);
+  db.run(`
+    CREATE TABLE IF NOT EXISTS tags (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      color TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
+  db.run(`
+    CREATE TABLE IF NOT EXISTS tag_rules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tag_id INTEGER NOT NULL REFERENCES tags(id),
+      match TEXT NOT NULL,
+      pattern TEXT NOT NULL,
+      flags TEXT,
+      case_sensitive INTEGER NOT NULL DEFAULT 0,
+      priority INTEGER NOT NULL DEFAULT 100,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  db.run(`
+    CREATE TABLE IF NOT EXISTS transaction_tags (
+      transaction_id INTEGER NOT NULL REFERENCES transactions(id),
+      tag_id INTEGER NOT NULL REFERENCES tags(id),
+      source TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (transaction_id, tag_id)
+    );
+  `);
+  db.run(`
+    CREATE TABLE IF NOT EXISTS redaction_vault (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      version INTEGER NOT NULL,
+      alg TEXT NOT NULL,
+      kdf TEXT NOT NULL,
+      iterations INTEGER NOT NULL,
+      salt TEXT NOT NULL,
+      iv TEXT NOT NULL,
+      ciphertext TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+}
+
+export function markMigrationPending(db) {
+  db.run("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  db.query("INSERT INTO app_meta (key, value) VALUES ('data_migration', 'pending') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
+}
+
+/**
+ * Seed legacy plaintext rows and mark the database migration-pending.
+ * @param {import('bun:sqlite').Database} db
+ * @param {{tags?: Array<object>, tagRules?: Array<object>, importBatches?: Array<object>, transactions?: Array<object>}} data
+ */
+export function seedLegacyData(db, data = {}) {
+  ensureLegacyTables(db);
+  const stamp = now();
+  const tagIds = [];
+  for (const tag of data.tags || []) {
+    const res = db
+      .query('INSERT INTO tags (name, color, created_at) VALUES (?, ?, ?)')
+      .run(tag.name, tag.color || '#6c757d', tag.createdAt || stamp);
+    tagIds.push(Number(res.lastInsertRowid));
+  }
+  const batchIds = [];
+  for (const batch of data.importBatches || []) {
+    const res = db
+      .query(
+        `INSERT INTO import_batches
+           (filename, byte_size, detected_delimiter, detected_encoding, status, row_count,
+            imported_count, duplicate_count, error_count, options_json, warnings_json, created_at, committed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        batch.filename,
+        batch.byteSize || 0,
+        batch.detectedDelimiter || null,
+        batch.encoding || 'utf-8',
+        batch.status || 'committed',
+        batch.rowCount === undefined ? 0 : batch.rowCount,
+        batch.importedCount || 0,
+        batch.duplicateCount || 0,
+        batch.errorCount || 0,
+        JSON.stringify(batch.options || {}),
+        JSON.stringify(batch.warnings || []),
+        batch.createdAt || stamp,
+        batch.committedAt === undefined ? null : batch.committedAt
+      );
+    batchIds.push(Number(res.lastInsertRowid));
+  }
+  for (const rule of data.tagRules || []) {
+    db.query(
+      `INSERT INTO tag_rules
+         (tag_id, match, pattern, flags, case_sensitive, priority, enabled, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      rule.tagId,
+      rule.match || 'contains',
+      rule.pattern || '',
+      rule.flags === undefined ? null : rule.flags,
+      rule.caseSensitive ? 1 : 0,
+      rule.priority === undefined ? 100 : rule.priority,
+      rule.enabled === false ? 0 : 1,
+      rule.createdAt || stamp,
+      rule.updatedAt || stamp
+    );
+  }
+  const txIds = [];
+  for (const tx of data.transactions || []) {
+    const res = db
+      .query(
+        `INSERT INTO transactions
+           (occurred_on, title, amount_minor, currency, fingerprint, source,
+            import_batch_id, source_row, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        tx.occurredOn,
+        tx.title,
+        tx.amountMinor,
+        tx.currency || 'EUR',
+        tx.fingerprint || 'legacy-fp-' + (txIds.length + 1).toString().padStart(56, '0'),
+        tx.source || 'csv',
+        tx.importBatchId === undefined ? null : tx.importBatchId,
+        tx.sourceRow === undefined ? null : tx.sourceRow,
+        tx.createdAt || stamp
+      );
+    const txId = Number(res.lastInsertRowid);
+    txIds.push(txId);
+    for (const assignment of tx.tags || []) {
+      db.query(
+        'INSERT INTO transaction_tags (transaction_id, tag_id, source, created_at) VALUES (?, ?, ?, ?)'
+      ).run(txId, assignment.tagId, assignment.source || 'rule', assignment.createdAt || stamp);
+    }
+  }
+  markMigrationPending(db);
+  return { tagIds, batchIds, txIds };
+}
+
+/**
+ * Seed a real legacy v2 AES-GCM redaction vault row.
+ * @param {import('bun:sqlite').Database} db
+ * @param {Array<object>} rules
+ * @param {string} [password]
+ */
+export async function seedLegacyV2Vault(db, rules, password = FIXTURE_PASSWORD) {
+  ensureLegacyTables(db);
+  const salt = clientCrypto.generateSalt();
+  const iterations = 600000;
+  const key = await clientCrypto.legacyDeriveKey(password, salt, iterations);
+  const envelope = await clientCrypto.encryptJson({ version: 2, rules }, key);
+  const stamp = now();
+  db.query(
+    `INSERT OR REPLACE INTO redaction_vault
+       (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+     VALUES (1, 2, 'AES-GCM', 'PBKDF2-SHA-256', ?, ?, ?, ?, ?, ?)`
+  ).run(iterations, salt, envelope.iv, envelope.ciphertext, stamp, stamp);
+}
+
+export async function seedLegacyVault(env, rules, password = FIXTURE_PASSWORD) {
+  return seedLegacyV2Vault(env.db, rules, password);
 }

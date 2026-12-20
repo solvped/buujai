@@ -1,455 +1,233 @@
 import { describe, expect, test } from 'bun:test';
-import { openDatabase } from '../src/server/db/index.js';
-import {
-  validateRuleInput,
-  matches,
-  compileRule,
-  reapply,
-  simulate,
-  computeDiff,
-} from '../src/server/services/tagRules.js';
+import path from 'node:path';
+import { createAmdLoader } from './browser/amd.js';
 
-// ---------------------------------------------------------------------------
-// helpers
-// ---------------------------------------------------------------------------
+const ROOT = path.resolve(import.meta.dir, '..');
+const loader = createAmdLoader({
+  jsDir: path.join(ROOT, 'src/client/js'),
+  templatesDir: path.join(ROOT, 'src/client/templates'),
+  handlebars: null,
+});
+const tagRules = loader.load('util/tag-rules');
+const { validateRuleInput, matches, compileRule, computeDiff, runReapply, simulate, mergeTagState, reorderRules } = tagRules;
 
-function now() {
-  return new Date().toISOString();
+const NOW = '2026-03-01T10:00:00.000Z';
+const TAG1 = '1'.repeat(32);
+const TAG2 = '2'.repeat(32);
+const TAG3 = '3'.repeat(32);
+
+function tag(id, name) {
+  return { id, name, color: '#198754', createdAt: NOW };
 }
-
-function seedDb() {
-  const db = openDatabase(':memory:');
-  db.query('INSERT INTO tags (name, color, created_at) VALUES (?, ?, ?)').run('groceries', '#198754', now());
-  db.query('INSERT INTO tags (name, color, created_at) VALUES (?, ?, ?)').run('misc', '#6c757d', now());
-  return db;
-}
-
-let fingerprintSeq = 0;
-function addTransaction(db, title, occurredOn = '2026-03-01', amountMinor = -1000) {
-  fingerprintSeq++;
-  const result = db
-    .query(
-      `INSERT INTO transactions (occurred_on, title, amount_minor, currency, fingerprint, source, created_at)
-       VALUES (?, ?, ?, ?, ?, 'csv', ?)`
-    )
-    .run(occurredOn, title, amountMinor, 'EUR', `fp-${fingerprintSeq}`, now());
-  return Number(result.lastInsertRowid);
-}
-
-function addRule(db, over = {}) {
-  const rule = {
-    tag_id: 1,
-    match: 'contains',
-    pattern: 'REWE',
-    flags: null,
-    case_sensitive: 0,
-    priority: 100,
-    enabled: 1,
-    ...over,
+function tx(id, title, tags = []) {
+  return {
+    id,
+    occurredOn: '2026-03-01',
+    title,
+    amountMinor: -1000,
+    currency: 'EUR',
+    tags: tags.map((a) => ({ tagId: a[0], source: a[1], createdAt: NOW })),
+    createdAt: NOW,
   };
-  const result = db
-    .query(
-      `INSERT INTO tag_rules (tag_id, match, pattern, flags, case_sensitive, priority, enabled, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(rule.tag_id, rule.match, rule.pattern, rule.flags, rule.case_sensitive, rule.priority, rule.enabled, now(), now());
-  return Number(result.lastInsertRowid);
 }
-
 function rule(over = {}) {
   return {
-    id: 1,
-    tag_id: 1,
+    id: 'r1',
+    tagId: TAG1,
     match: 'contains',
     pattern: 'rewe',
     flags: null,
-    case_sensitive: 0,
+    caseSensitive: false,
     priority: 100,
-    enabled: 1,
+    enabled: true,
+    createdAt: NOW,
+    updatedAt: NOW,
     ...over,
   };
 }
+const TAGS = [tag(TAG1, 'groceries'), tag(TAG2, 'misc'), tag(TAG3, 'transport')];
 
-function tagRows(db, transactionId) {
-  return db
-    .query('SELECT tag_id, source FROM transaction_tags WHERE transaction_id = ? ORDER BY tag_id')
-    .all(transactionId);
-}
-
-function allTagRows(db) {
-  return db.query('SELECT transaction_id, tag_id, source FROM transaction_tags ORDER BY transaction_id, tag_id').all();
-}
-
-// ---------------------------------------------------------------------------
-// rule validation
-// ---------------------------------------------------------------------------
-
-describe('rule validation', () => {
-  test('rejects a regex that does not compile', () => {
-    const db = seedDb();
-    expect(() => validateRuleInput(db, { tagId: 1, match: 'regex', pattern: '[' })).toThrow();
-    try {
-      validateRuleInput(db, { tagId: 1, match: 'regex', pattern: '[' });
-    } catch (err) {
-      expect(err.code).toBe('INVALID_REGEX');
+describe('tag rule validation', () => {
+  test('rejects invalid regex, unsupported flags, empty/long patterns, bad match/priority/tag', () => {
+    const ctx = { tags: TAGS, rules: [] };
+    expect(() => validateRuleInput({ tagId: TAG1, match: 'regex', pattern: '[' }, ctx)).toThrow();
+    try { validateRuleInput({ tagId: TAG1, match: 'regex', pattern: '[' }, ctx); } catch (e) { expect(e.code).toBe('INVALID_REGEX'); }
+    try { validateRuleInput({ tagId: TAG1, match: 'regex', pattern: 'REWE', flags: 'gi' }, ctx); } catch (e) {
+      expect(e.code).toBe('UNSUPPORTED_FLAG');
+      expect(e.message).toContain('g');
     }
+    try { validateRuleInput({ tagId: TAG1, match: 'contains', pattern: '' }, ctx); } catch (e) { expect(e.code).toBe('INVALID_PATTERN'); }
+    try { validateRuleInput({ tagId: TAG1, match: 'contains', pattern: 'x'.repeat(257) }, ctx); } catch (e) { expect(e.code).toBe('INVALID_PATTERN'); }
+    try { validateRuleInput({ tagId: TAG1, match: 'nope', pattern: 'x' }, ctx); } catch (e) { expect(e.code).toBe('INVALID_MATCH'); }
+    try { validateRuleInput({ tagId: TAG1, match: 'contains', pattern: 'x', priority: 10001 }, ctx); } catch (e) { expect(e.code).toBe('INVALID_PRIORITY'); }
+    try { validateRuleInput({ tagId: '9'.repeat(32), match: 'contains', pattern: 'x' }, ctx); } catch (e) { expect(e.code).toBe('TAG_NOT_FOUND'); }
   });
 
-  test('rejects the g flag, naming it', () => {
-    const db = seedDb();
-    try {
-      validateRuleInput(db, { tagId: 1, match: 'regex', pattern: 'REWE', flags: 'gi' });
-      throw new Error('should have thrown');
-    } catch (err) {
-      expect(err.code).toBe('UNSUPPORTED_FLAG');
-      expect(err.message).toContain('g');
-    }
-  });
-
-  test('rejects an empty pattern', () => {
-    const db = seedDb();
-    try {
-      validateRuleInput(db, { tagId: 1, match: 'contains', pattern: '' });
-    } catch (err) {
-      expect(err.code).toBe('INVALID_PATTERN');
-    }
-  });
-
-  test('rejects a pattern over 256 characters', () => {
-    const db = seedDb();
-    try {
-      validateRuleInput(db, { tagId: 1, match: 'contains', pattern: 'x'.repeat(257) });
-    } catch (err) {
-      expect(err.code).toBe('INVALID_PATTERN');
-    }
-  });
-
-  test('rejects an unknown match type', () => {
-    const db = seedDb();
-    try {
-      validateRuleInput(db, { tagId: 1, match: 'nope', pattern: 'x' });
-    } catch (err) {
-      expect(err.code).toBe('INVALID_MATCH');
-    }
-  });
-
-  test('rejects an out-of-range priority', () => {
-    const db = seedDb();
-    try {
-      validateRuleInput(db, { tagId: 1, match: 'contains', pattern: 'x', priority: 10001 });
-    } catch (err) {
-      expect(err.code).toBe('INVALID_PRIORITY');
-    }
-  });
-
-  test('rejects a nonexistent tag', () => {
-    const db = seedDb();
-    try {
-      validateRuleInput(db, { tagId: 999, match: 'contains', pattern: 'x' });
-    } catch (err) {
-      expect(err.code).toBe('TAG_NOT_FOUND');
-    }
-  });
-
-  test('accepts a valid rule and defaults flags to i for regex', () => {
-    const db = seedDb();
-    const validated = validateRuleInput(db, { tagId: 1, match: 'regex', pattern: '^REWE' });
+  test('accepts valid rules, defaults regex flags to i, clears non-regex flags, assigns next priority', () => {
+    let validated = validateRuleInput({ tagId: TAG1, match: 'regex', pattern: '^REWE' }, { tags: TAGS, rules: [] });
     expect(validated.flags).toBe('i');
     expect(validated.priority).toBe(100);
+    expect(validated.caseSensitive).toBe(false);
     expect(validated.case_sensitive).toBe(0);
-  });
-
-  test('clears flags for non-regex matches', () => {
-    const db = seedDb();
-    const validated = validateRuleInput(db, { tagId: 1, match: 'contains', pattern: 'REWE', flags: 'i' });
+    validated = validateRuleInput({ tagId: TAG1, match: 'contains', pattern: 'REWE', flags: 'i' }, { tags: TAGS, rules: [rule({ priority: 200 })] });
     expect(validated.flags).toBeNull();
+    expect(validated.priority).toBe(300);
   });
 });
 
-// ---------------------------------------------------------------------------
-// matching
-// ---------------------------------------------------------------------------
-
-describe('matching', () => {
-  test('contains is case-insensitive by default', () => {
-    expect(matches(rule({ match: 'contains', pattern: 'rewe', case_sensitive: 0 }), 'REWE Einkauf')).toBe(true);
-    expect(matches(rule({ match: 'contains', pattern: 'rewe', case_sensitive: 1 }), 'REWE Einkauf')).toBe(false);
-  });
-
-  test('starts_with', () => {
-    const r = rule({ match: 'starts_with', pattern: 'REWE' });
-    expect(matches(r, 'REWE Markt')).toBe(true);
-    expect(matches(r, 'Bei REWE')).toBe(false);
-  });
-
-  test('ends_with', () => {
+describe('tag rule matching', () => {
+  test('contains/starts_with/ends_with/equals case sensitivity and regex flags', () => {
+    expect(matches(rule({ match: 'contains', pattern: 'rewe' }), 'REWE Einkauf')).toBe(true);
+    expect(matches(rule({ match: 'contains', pattern: 'rewe', caseSensitive: true }), 'REWE Einkauf')).toBe(false);
+    expect(matches(rule({ match: 'starts_with', pattern: 'REWE' }), 'REWE Markt')).toBe(true);
+    expect(matches(rule({ match: 'starts_with', pattern: 'REWE' }), 'Bei REWE')).toBe(false);
     expect(matches(rule({ match: 'ends_with', pattern: 'GmbH' }), 'ACME GmbH')).toBe(true);
-  });
-
-  test('equals', () => {
-    const r = rule({ match: 'equals', pattern: 'Lohn' });
-    expect(matches(r, 'Lohn')).toBe(true);
-    expect(matches(r, 'Lohn März')).toBe(false);
-  });
-
-  test('regex with empty flags is case-sensitive', () => {
+    expect(matches(rule({ match: 'equals', pattern: 'Lohn' }), 'Lohn')).toBe(true);
+    expect(matches(rule({ match: 'equals', pattern: 'Lohn' }), 'Lohn März')).toBe(false);
     expect(matches(rule({ match: 'regex', pattern: '^REWE', flags: '' }), 'rewe')).toBe(false);
-  });
-
-  test('regex defaults to the i flag', () => {
     expect(matches(rule({ match: 'regex', pattern: '^REWE', flags: null }), 'rewe')).toBe(true);
-  });
-
-  test('titles are truncated to 512 characters before matching', () => {
-    const title = 'a'.repeat(550) + 'XYZ';
-    expect(title.length).toBeGreaterThan(512);
-    expect(matches(rule({ match: 'contains', pattern: 'XYZ' }), title)).toBe(false);
-  });
-
-  test('no accent folding', () => {
+    expect(matches(rule({ match: 'contains', pattern: 'XYZ' }), 'a'.repeat(512) + 'XYZ')).toBe(false);
     expect(matches(rule({ match: 'contains', pattern: 'Cafe' }), 'Café')).toBe(false);
-  });
-
-  test('compileRule throws on an invalid regex', () => {
     expect(() => compileRule(rule({ match: 'regex', pattern: '[' }))).toThrow();
   });
-});
 
-// ---------------------------------------------------------------------------
-// assignment semantics
-// ---------------------------------------------------------------------------
-
-describe('assignment semantics', () => {
-  test('three matching rules assign all three tags', async () => {
-    const db = seedDb();
-    db.query('INSERT INTO tags (name, color, created_at) VALUES (?, ?, ?)').run('transport', '#0d6efd', now());
-    const tx = addTransaction(db, 'REWE Einkauf');
-    addRule(db, { tag_id: 1, pattern: 'REWE' });
-    addRule(db, { tag_id: 2, pattern: 'Einkauf' });
-    addRule(db, { tag_id: 3, pattern: 'rewe', case_sensitive: 0 });
-
-    await reapply(db, { dryRun: false });
-    expect(tagRows(db, tx)).toEqual([
-      { tag_id: 1, source: 'rule' },
-      { tag_id: 2, source: 'rule' },
-      { tag_id: 3, source: 'rule' },
-    ]);
-  });
-
-  test('two rules pointing at the same tag store one row', async () => {
-    const db = seedDb();
-    const tx = addTransaction(db, 'REWE Einkauf');
-    addRule(db, { tag_id: 1, pattern: 'REWE' });
-    addRule(db, { tag_id: 1, pattern: 'Einkauf', priority: 200 });
-
-    await reapply(db, { dryRun: false });
-    expect(tagRows(db, tx)).toEqual([{ tag_id: 1, source: 'rule' }]);
-  });
-
-  test('a disabled rule contributes nothing', async () => {
-    const db = seedDb();
-    const tx = addTransaction(db, 'REWE Einkauf');
-    addRule(db, { tag_id: 1, pattern: 'REWE', enabled: 0 });
-
-    await reapply(db, { dryRun: false });
-    expect(tagRows(db, tx)).toEqual([]);
-  });
-
-  test('a manual tag matched by a rule stays manual', async () => {
-    const db = seedDb();
-    const tx = addTransaction(db, 'REWE Einkauf');
-    db.query("INSERT INTO transaction_tags (transaction_id, tag_id, source, created_at) VALUES (?, 1, 'manual', ?)").run(
-      tx,
-      now()
-    );
-    addRule(db, { tag_id: 1, pattern: 'REWE' });
-
-    await reapply(db, { dryRun: false });
-    expect(tagRows(db, tx)).toEqual([{ tag_id: 1, source: 'manual' }]);
-  });
-
-  test('rules at priority 100 and 200 both assign, in order', async () => {
-    const db = seedDb();
-    const tx = addTransaction(db, 'REWE Einkauf');
-    addRule(db, { tag_id: 1, pattern: 'REWE', priority: 100 });
-    addRule(db, { tag_id: 2, pattern: 'Einkauf', priority: 200 });
-
-    await reapply(db, { dryRun: false });
-    expect(tagRows(db, tx)).toEqual([
-      { tag_id: 1, source: 'rule' },
-      { tag_id: 2, source: 'rule' },
-    ]);
+  test('applyRules is additive, skips invalid regex and dedupes tag ids', () => {
+    const rules = [
+      { id: '1', tagId: TAG1, match: 'contains', pattern: 'rewe', priority: 10, enabled: true },
+      { id: '2', tagId: TAG2, match: 'regex', pattern: '^bahnhof', flags: 'i', priority: 20, enabled: true },
+      { id: '3', tagId: TAG1, match: 'starts_with', pattern: 'REWE', priority: 30, enabled: true },
+      { id: '4', tagId: TAG3, match: 'regex', pattern: '([', flags: 'i', priority: 40, enabled: true },
+    ];
+    const res = tagRules.applyRules('rewe Einkauf', rules);
+    expect(res.tagIds).toEqual([TAG1]);
+    expect(res.invalidRuleIds).toEqual(['4']);
+    expect(tagRules.applyRules('Bahnhof Apotheke', rules).tagIds).toEqual([TAG2]);
   });
 });
 
-// ---------------------------------------------------------------------------
-// re-application
-// ---------------------------------------------------------------------------
-
-describe('re-application', () => {
-  test('creating a rule assigns its tag and reports one changed transaction', async () => {
-    const db = seedDb();
-    const tx = addTransaction(db, 'REWE Einkauf');
-    addRule(db, { tag_id: 1, pattern: 'REWE' });
-
-    const summary = await reapply(db, { dryRun: false });
-    expect(summary.transactionsScanned).toBe(1);
-    expect(summary.transactionsChanged).toBe(1);
-    expect(summary.assignmentsAdded).toBe(1);
-    expect(summary.dryRun).toBe(false);
-    expect(tagRows(db, tx)).toEqual([{ tag_id: 1, source: 'rule' }]);
-  });
-
-  test('deleting the rule removes the assignment', async () => {
-    const db = seedDb();
-    const tx = addTransaction(db, 'REWE Einkauf');
-    const ruleId = addRule(db, { tag_id: 1, pattern: 'REWE' });
-    await reapply(db, { dryRun: false });
-
-    db.query('DELETE FROM tag_rules WHERE id = ?').run(ruleId);
-    const summary = await reapply(db, { dryRun: false });
-    expect(summary.assignmentsRemoved).toBe(1);
-    expect(tagRows(db, tx)).toEqual([]);
-  });
-
-  test('disabling a rule removes its assignments', async () => {
-    const db = seedDb();
-    const tx = addTransaction(db, 'REWE Einkauf');
-    const ruleId = addRule(db, { tag_id: 1, pattern: 'REWE' });
-    await reapply(db, { dryRun: false });
-
-    db.query('UPDATE tag_rules SET enabled = 0 WHERE id = ?').run(ruleId);
-    const summary = await reapply(db, { dryRun: false });
-    expect(summary.assignmentsRemoved).toBe(1);
-    expect(tagRows(db, tx)).toEqual([]);
-  });
-
-  test('a manual tag survives a rule-triggered re-apply', async () => {
-    const db = seedDb();
-    const tx = addTransaction(db, 'Cafe Central');
-    db.query("INSERT INTO transaction_tags (transaction_id, tag_id, source, created_at) VALUES (?, 2, 'manual', ?)").run(
-      tx,
-      now()
-    );
-    addRule(db, { tag_id: 1, pattern: 'REWE' });
-
-    await reapply(db, { dryRun: false });
-    expect(tagRows(db, tx)).toEqual([{ tag_id: 2, source: 'manual' }]);
-  });
-
-  test('simulate writes nothing', async () => {
-    const db = seedDb();
-    addTransaction(db, 'REWE Einkauf');
-    const before = JSON.stringify(allTagRows(db));
-
-    const summary = await simulate(db, {
-      change: { op: 'create', rule: { tagId: 1, match: 'contains', pattern: 'REWE' } },
-    });
-    expect(summary.dryRun).toBe(true);
-    expect(summary.assignmentsAdded).toBe(1);
-    expect(JSON.stringify(allTagRows(db))).toBe(before);
-  });
-
-  test('simulate delete reports the rule current assignment count', async () => {
-    const db = seedDb();
-    addTransaction(db, 'REWE Einkauf');
-    addTransaction(db, 'REWE Markt');
-    addTransaction(db, 'Cafe Central');
-    const ruleId = addRule(db, { tag_id: 1, pattern: 'REWE' });
-    await reapply(db, { dryRun: false });
-
-    const summary = await simulate(db, { change: { op: 'delete', rule: { id: ruleId } } });
-    expect(summary.assignmentsRemoved).toBe(2);
+describe('tag rule re-application', () => {
+  test('adds all matching tags, dedupes same tag, ignores disabled, preserves manual', () => {
+    const transactions = [
+      tx('t1', 'REWE Einkauf'),
+      tx('t2', 'REWE Einkauf', [[TAG1, 'manual']]),
+      tx('t3', 'Cafe'),
+    ];
+    const rules = [
+      rule({ id: 'r1', tagId: TAG1, pattern: 'REWE', priority: 100 }),
+      rule({ id: 'r2', tagId: TAG2, pattern: 'Einkauf', priority: 200 }),
+      rule({ id: 'r3', tagId: TAG3, pattern: 'Cafe', enabled: false, priority: 300 }),
+    ];
+    const summary = runReapply(transactions, TAGS, rules, { dryRun: false, now: NOW });
+    expect(summary.transactionsScanned).toBe(3);
     expect(summary.transactionsChanged).toBe(2);
+    expect(summary.assignmentsAdded).toBe(3);
+    expect(transactions[0].tags.map((a) => a.tagId)).toEqual([TAG1, TAG2]);
+    expect(transactions[1].tags.map((a) => a.tagId)).toEqual([TAG1, TAG2]);
+    expect(transactions[1].tags[0].source).toBe('manual');
+    expect(transactions[1].tags[1].source).toBe('rule');
+    expect(transactions[2].tags).toEqual([]);
+    const again = runReapply(transactions, TAGS, rules, { dryRun: false, now: NOW });
+    expect(again.transactionsChanged).toBe(0);
+    expect(again.assignmentsAdded).toBe(0);
   });
 
-  test('a re-apply that throws rolls back and surfaces REAPPLY_FAILED', async () => {
-    const db = seedDb();
-    addTransaction(db, 'REWE Einkauf');
-    addRule(db, { tag_id: 1, pattern: 'REWE' });
-    db.run(
-      `CREATE TRIGGER boom BEFORE INSERT ON transaction_tags
-       BEGIN SELECT RAISE(ABORT, 'boom'); END;`
-    );
-
-    let caught = null;
-    try {
-      await reapply(db, { dryRun: false });
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).not.toBeNull();
-    expect(caught.code).toBe('REAPPLY_FAILED');
-    expect(allTagRows(db)).toEqual([]);
+  test('deleting/disabling a rule removes its rule assignments but keeps manual tags', () => {
+    const transactions = [tx('t1', 'REWE Einkauf', [[TAG1, 'rule'], [TAG2, 'manual']])];
+    const summary = runReapply(transactions, TAGS, [], { dryRun: false, now: NOW });
+    expect(summary.assignmentsRemoved).toBe(1);
+    expect(transactions[0].tags).toEqual([{ tagId: TAG2, source: 'manual', createdAt: NOW }]);
   });
 
-  test('two concurrent re-applies both complete with a single-run final state', async () => {
-    const db = seedDb();
-    const tx = addTransaction(db, 'REWE Einkauf');
-    addRule(db, { tag_id: 1, pattern: 'REWE' });
-
-    const [a, b] = await Promise.all([reapply(db, { dryRun: false }), reapply(db, { dryRun: false })]);
-    expect(a.transactionsChanged).toBe(1);
-    expect(b.transactionsChanged).toBe(0); // second run sees the first run's result
-    expect(tagRows(db, tx)).toEqual([{ tag_id: 1, source: 'rule' }]);
+  test('simulate writes nothing and reports changed counts', () => {
+    const transactions = [tx('t1', 'REWE Einkauf'), tx('t2', 'Cafe')];
+    const rules = [rule({ tagId: TAG1, pattern: 'REWE' })];
+    const before = JSON.stringify(transactions);
+    return simulate(transactions, TAGS, rules, {
+      change: { op: 'delete', rule: { id: 'r1' } },
+      limit: 5,
+    }).then((summary) => {
+      expect(summary.dryRun).toBe(true);
+      expect(summary.assignmentsRemoved).toBe(0); // no rule assignment currently stored
+      expect(JSON.stringify(transactions)).toBe(before);
+      return simulate(transactions, TAGS, [], {
+        change: { op: 'create', rule: { tagId: TAG1, match: 'contains', pattern: 'REWE' } },
+        limit: 5,
+      });
+    }).then((summary) => {
+      expect(summary.transactionsChanged).toBe(1);
+      expect(summary.assignmentsAdded).toBe(1);
+      expect(JSON.stringify(transactions)).toBe(before);
+    });
   });
 
-  test('a manual tag matched by a rule stays manual and is not counted as a change', async () => {
-    const db = seedDb();
-    const tx = addTransaction(db, 'REWE Einkauf');
-    db.query("INSERT INTO transaction_tags (transaction_id, tag_id, source, created_at) VALUES (?, 1, 'manual', ?)").run(
-      tx,
-      now()
-    );
-    addRule(db, { tag_id: 1, pattern: 'REWE' });
-
-    const summary = await reapply(db, { dryRun: false });
-    expect(tagRows(db, tx)).toEqual([{ tag_id: 1, source: 'manual' }]);
-    expect(summary.assignmentsAdded).toBe(0);
-    expect(summary.transactionsChanged).toBe(0);
+  test('simulate delete reports current assignment count', () => {
+    const transactions = [tx('t1', 'REWE Einkauf', [[TAG1, 'rule']]), tx('t2', 'REWE Markt', [[TAG1, 'rule']])];
+    const rules = [rule({ tagId: TAG1, pattern: 'REWE' })];
+    return simulate(transactions, TAGS, rules, { change: { op: 'delete', rule: { id: 'r1' } } }).then((summary) => {
+      expect(summary.assignmentsRemoved).toBe(2);
+      expect(summary.transactionsChanged).toBe(2);
+    });
   });
 
-  test('the counters are idempotent across two runs', async () => {
-    const db = seedDb();
-    const tx = addTransaction(db, 'REWE Einkauf');
-    db.query("INSERT INTO transaction_tags (transaction_id, tag_id, source, created_at) VALUES (?, 1, 'manual', ?)").run(
-      tx,
-      now()
-    );
-    addRule(db, { tag_id: 1, pattern: 'REWE' });
-    addRule(db, { tag_id: 2, pattern: 'Einkauf', priority: 200 });
-
-    const first = await reapply(db, { dryRun: false });
-    expect(first.assignmentsAdded).toBe(1); // tag 2 (tag 1 is already manual)
-    expect(first.transactionsChanged).toBe(1);
-
-    const second = await reapply(db, { dryRun: false });
-    expect(second.transactionsChanged).toBe(0);
-    expect(second.assignmentsAdded).toBe(0);
-    expect(second.assignmentsRemoved).toBe(0);
-  });
-
-  test('a second-run simulate also reports zero changes', async () => {
-    const db = seedDb();
-    addTransaction(db, 'REWE Einkauf');
-    addRule(db, { tag_id: 1, pattern: 'REWE' });
-    await reapply(db, { dryRun: false });
-
-    const summary = await simulate(db, { change: { op: 'create', rule: { tagId: 2, match: 'contains', pattern: 'zzz' } } });
-    expect(summary.transactionsChanged).toBe(0);
-    expect(summary.assignmentsAdded).toBe(0);
-    expect(summary.assignmentsRemoved).toBe(0);
-  });
-
-  test('computeDiff reports changed tag counts', () => {
-    const db = seedDb();
-    addTransaction(db, 'REWE Einkauf');
-    addTransaction(db, 'Cafe Central');
-    const diff = computeDiff(db, [
-      { id: 1, tag_id: 1, match: 'contains', pattern: 'REWE', flags: null, case_sensitive: 0, priority: 100, enabled: 1 },
-    ]);
+  test('computeDiff reports tagCounts and change names', () => {
+    const transactions = [tx('t1', 'REWE Einkauf'), tx('t2', 'Cafe')];
+    const diff = computeDiff(transactions, TAGS, [rule({ tagId: TAG1, pattern: 'REWE' })]);
     expect(diff.assignmentsAdded).toBe(1);
-    expect(diff.tagCounts).toEqual({ 1: 1 });
+    expect(diff.tagCounts).toEqual({ [TAG1]: 1 });
     expect(diff.changes[0].added).toEqual(['groceries']);
+  });
+
+  test('reorderRules assigns (index + 1) * 100 priorities and validates the id set', () => {
+    const rules = [rule({ id: 'a', priority: 100 }), rule({ id: 'b', priority: 200 }), rule({ id: 'c', priority: 300 })];
+    const res = reorderRules(rules, ['c', 'a', 'b'], NOW);
+    expect(res.rules.map((r) => [r.id, r.priority])).toEqual([['c', 100], ['a', 200], ['b', 300]]);
+    try {
+      reorderRules(rules, ['a', 'a', 'b'], NOW);
+      throw new Error('should fail');
+    } catch (err) {
+      expect(err.code).toBe('INVALID_ORDER');
+    }
+  });
+});
+
+describe('tag merge helper', () => {
+  test('moves/collapses assignments, repoints/dedupes rules and deletes source in dry-run and apply', () => {
+    const transactions = [
+      tx('t1', 'A', [[TAG1, 'manual']]),
+      tx('t2', 'B', [[TAG1, 'rule'], [TAG2, 'rule']]),
+      tx('t3', 'C', [[TAG2, 'rule']]),
+      tx('t4', 'REWE'),
+    ];
+    const rules = [
+      rule({ id: 'r1', tagId: TAG1, pattern: 'REWE', priority: 100 }),
+      rule({ id: 'r2', tagId: TAG2, pattern: 'REWE', priority: 200 }),
+    ];
+    const dry = mergeTagState({
+      transactions,
+      tags: TAGS,
+      rules,
+      sourceId: TAG1,
+      targetId: TAG2,
+      dryRun: true,
+      now: NOW,
+    });
+    expect(dry.assignmentsMoved).toBe(1);
+    expect(dry.assignmentsCollapsed).toBe(1);
+    expect(dry.rulesDropped).toBe(1);
+    expect(dry.tags.map((t) => t.id)).toEqual([TAG2, TAG3]);
+    expect(transactions[0].tags[0].tagId).toBe(TAG1); // pure preview does not mutate input
+    const applied = mergeTagState({
+      transactions,
+      tags: TAGS,
+      rules,
+      sourceId: TAG1,
+      targetId: TAG2,
+      dryRun: false,
+      now: NOW,
+    });
+    const t1 = applied.transactions.find((t) => t.id === 't1');
+    expect(t1.tags).toEqual([{ tagId: TAG2, source: 'manual', createdAt: NOW }]);
+    expect(applied.tags.some((t) => t.id === TAG1)).toBe(false);
+    expect(applied.deletedTagId).toBe(TAG1);
   });
 });

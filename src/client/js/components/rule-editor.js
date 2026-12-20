@@ -1,19 +1,18 @@
 /**
- * Rule form modal with a debounced `simulate` preview.
+ * Rule form modal with a debounced local simulate preview.
  */
 define([
-  '../api',
   '../util/debounce',
+  './rule-actions',
   'bootstrap',
   'hbs!templates/rule-form',
   'hbs!templates/rule-simulate-panel',
   'hbs!templates/partials/diff-summary',
-], function (api, debounce, bootstrap, formTpl, simulateTpl) {
+], function (debounce, ruleActions, bootstrap, formTpl, simulateTpl) {
   'use strict';
 
   var MATCHES = ['contains', 'starts_with', 'ends_with', 'equals', 'regex'];
 
-  /** @param {unknown} value @returns {string} */
   function escapeHtml(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
@@ -27,11 +26,10 @@ define([
     var container = opts.container;
     var rule = opts.rule || null;
     var isEdit = !!rule;
-
     var view = {
       title: isEdit ? 'Edit rule' : 'New rule',
       tags: (opts.tags || []).map(function (tag) {
-        return { id: tag.id, name: tag.name, selected: isEdit && rule.tag.id === tag.id };
+        return { id: tag.id, name: tag.name, selected: isEdit && rule.tag && rule.tag.id === tag.id };
       }),
       matches: MATCHES.map(function (match) {
         return { value: match, label: match, selected: (isEdit ? rule.match : 'contains') === match };
@@ -42,7 +40,6 @@ define([
       priority: isEdit ? rule.priority : '',
       enabled: isEdit ? rule.enabled : true,
     };
-
     container.innerHTML = formTpl(view);
     var modalEl = container.firstElementChild;
     var modal = new bootstrap.Modal(modalEl);
@@ -65,7 +62,7 @@ define([
       var priorityRaw = modalEl.querySelector('#rule-priority').value;
       var tagValue = modalEl.querySelector('#rule-tag').value;
       return {
-        tagId: tagValue ? Number(tagValue) : null,
+        tagId: tagValue ? tagValue : null,
         match: matchSelect.value,
         pattern: modalEl.querySelector('#rule-pattern').value,
         flags: matchSelect.value === 'regex' ? modalEl.querySelector('#rule-flags').value : null,
@@ -81,8 +78,8 @@ define([
         ? { op: 'update', rule: Object.assign({ id: rule.id }, payload) }
         : { op: 'create', rule: payload };
       simulateBox.innerHTML = simulateTpl({ busy: true });
-      api.tagRules
-        .simulate({ change: change, limit: 5 })
+      ruleActions
+        .simulate(change, 5)
         .then(function (summary) {
           simulateBox.innerHTML = simulateTpl({ summary: summary });
         })
@@ -97,7 +94,6 @@ define([
       scheduleSimulate();
     });
     toggleGroups();
-
     ['#rule-pattern', '#rule-flags', '#rule-priority', '#rule-tag'].forEach(function (selector) {
       var node = modalEl.querySelector(selector);
       if (!node) return;
@@ -112,8 +108,8 @@ define([
       var alert = modalEl.querySelector('#rule-form-alert');
       alert.innerHTML = '';
       var promise = isEdit
-        ? api.tagRules.update(Object.assign({ id: rule.id }, payload))
-        : api.tagRules.create(payload);
+        ? ruleActions.updateRule(rule.id, payload)
+        : ruleActions.createRule(payload);
       promise
         .then(function (result) {
           modal.hide();
@@ -128,7 +124,6 @@ define([
             ')</span></div>';
         });
     });
-
     modal.show();
     runSimulate();
   }

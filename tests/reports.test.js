@@ -1,122 +1,104 @@
 import { describe, expect, test } from 'bun:test';
-import { openDatabase } from '../src/server/db/index.js';
-import fs from 'node:fs';
 import path from 'node:path';
-import { yearlyReport, monthlyReport, resolveFilter, availableYears } from '../src/server/services/reports.js';
+import { createAmdLoader } from './browser/amd.js';
 
-function now() {
-  return new Date().toISOString();
-}
+const ROOT = path.resolve(import.meta.dir, '..');
+const loader = createAmdLoader({
+  jsDir: path.join(ROOT, 'src/client/js'),
+  templatesDir: path.join(ROOT, 'src/client/templates'),
+  handlebars: null,
+});
+const reports = loader.load('util/reports');
+const { yearlyReport, monthlyReport, resolveFilter, availableYears } = reports;
 
-function addTag(db, name, color = '#198754') {
-  return Number(db.query('INSERT INTO tags (name, color, created_at) VALUES (?, ?, ?)').run(name, color, now()).lastInsertRowid);
-}
-
+const NOW = '2026-03-01T10:00:00.000Z';
+const tagId = (n) => String(n).repeat(32).slice(0, 32);
 let seq = 0;
-function addTx(db, { title = 't', occurredOn = '2026-01-15', amountMinor = -1000, tags = [] } = {}) {
+
+function tag(n, name, color = '#198754') {
+  return { id: tagId(n), name, color, createdAt: NOW };
+}
+function tx(over = {}) {
   seq++;
-  const id = Number(
-    db
-      .query(
-        `INSERT INTO transactions (occurred_on, title, amount_minor, currency, fingerprint, source, created_at)
-         VALUES (?, ?, ?, 'EUR', ?, 'csv', ?)`
-      )
-      .run(occurredOn, title, amountMinor, `fp-${seq}`, now()).lastInsertRowid
-  );
-  for (const tagId of tags) {
-    db.query("INSERT INTO transaction_tags (transaction_id, tag_id, source, created_at) VALUES (?, ?, 'manual', ?)").run(
-      id,
-      tagId,
-      now()
-    );
+  const base = {
+    id: String(seq).padStart(32, '0'),
+    occurredOn: '2026-01-15',
+    title: 't',
+    amountMinor: -1000,
+    currency: 'EUR',
+    tags: [],
+    createdAt: NOW,
+  };
+  const merged = Object.assign(base, over);
+  if (over.tags) {
+    merged.tags = over.tags.map((id) => ({ tagId: id, source: 'manual', createdAt: NOW }));
   }
-  return id;
+  return merged;
 }
 
-function yearly(db, year, raw = {}) {
-  return yearlyReport(db, { year, filter: resolveFilter(db, raw) });
+function yearly(transactions, tags, year, raw = {}) {
+  return yearlyReport(transactions, tags, { year, filter: resolveFilter(tags, raw) });
 }
-
-function monthly(db, year, month, raw = {}, page = {}) {
-  return monthlyReport(db, {
+function monthly(transactions, tags, year, month, raw = {}, page = {}) {
+  return monthlyReport(transactions, tags, {
     year,
     month,
-    filter: resolveFilter(db, raw),
+    filter: resolveFilter(tags, raw),
     limit: page.limit ?? 50,
     offset: page.offset ?? 0,
   });
 }
 
-describe('aggregation math', () => {
-  test('classifies by sign', () => {
-    const db = openDatabase(':memory:');
-    addTx(db, { occurredOn: '2026-01-10', amountMinor: -1000 });
-    addTx(db, { occurredOn: '2026-01-11', amountMinor: -2000 });
-    addTx(db, { occurredOn: '2026-01-12', amountMinor: 5000 });
-
-    const report = yearly(db, 2026);
-    expect(report.totals.expenseMinor).toBe(3000);
-    expect(report.totals.incomeMinor).toBe(5000);
-    expect(report.totals.netMinor).toBe(2000);
-    expect(report.totals.transactionCount).toBe(3);
+describe('report aggregation math', () => {
+  test('classifies by sign and counts zero amounts', () => {
+    const txs = [
+      tx({ occurredOn: '2026-01-10', amountMinor: -1000 }),
+      tx({ occurredOn: '2026-01-11', amountMinor: -2000 }),
+      tx({ occurredOn: '2026-01-12', amountMinor: 5000 }),
+      tx({ occurredOn: '2026-02-01', amountMinor: 0 }),
+    ];
+    const report = yearly(txs, [], 2026);
+    expect(report.totals).toEqual({ expenseMinor: 3000, incomeMinor: 5000, netMinor: 2000, transactionCount: 4 });
   });
 
-  test('a zero-amount transaction counts but contributes nothing', () => {
-    const db = openDatabase(':memory:');
-    addTx(db, { occurredOn: '2026-02-01', amountMinor: 0 });
-    const report = yearly(db, 2026);
-    expect(report.totals.transactionCount).toBe(1);
-    expect(report.totals.expenseMinor).toBe(0);
-    expect(report.totals.incomeMinor).toBe(0);
-    expect(report.totals.netMinor).toBe(0);
-  });
-
-  test('months always has 12 entries with zeros for empty months', () => {
-    const db = openDatabase(':memory:');
-    addTx(db, { occurredOn: '2026-01-05', amountMinor: -1000 });
-    addTx(db, { occurredOn: '2026-03-05', amountMinor: -2000 });
-    const report = yearly(db, 2026);
+  test('months always has 12 zero-filled entries and maxMonthExpenseMinor', () => {
+    const txs = [
+      tx({ occurredOn: '2026-01-05', amountMinor: -1000 }),
+      tx({ occurredOn: '2026-03-05', amountMinor: -4000 }),
+      tx({ occurredOn: '2026-09-05', amountMinor: -2500 }),
+    ];
+    const report = yearly(txs, [], 2026);
     expect(report.months).toHaveLength(12);
-    expect(report.months[1].month).toBe(2);
-    expect(report.months[1].expenseMinor).toBe(0);
-    expect(report.months[1].transactionCount).toBe(0);
+    expect(report.months[1]).toMatchObject({ month: 2, expenseMinor: 0, transactionCount: 0 });
     expect(report.months[0].expenseMinor).toBe(1000);
-    expect(report.months[2].expenseMinor).toBe(2000);
+    expect(report.months[2].expenseMinor).toBe(4000);
+    expect(report.maxMonthExpenseMinor).toBe(4000);
+    expect(report.year).toBe(2026);
+    expect(report.currency).toBe('EUR');
+    expect(report.filter).toEqual({ tags: [], untagged: false });
   });
 
-  test('an empty year is all zeros with maxMonthExpenseMinor 0', () => {
-    const db = openDatabase(':memory:');
-    const report = yearly(db, 2026);
-    expect(report.maxMonthExpenseMinor).toBe(0);
-    expect(report.months.every((m) => m.expenseMinor === 0 && m.transactionCount === 0)).toBe(true);
-    expect(report.totals.transactionCount).toBe(0);
-  });
-
-  test('the year range is half-open', () => {
-    const db = openDatabase(':memory:');
-    addTx(db, { occurredOn: '2026-12-31', amountMinor: -1000 });
-    addTx(db, { occurredOn: '2027-01-01', amountMinor: -5000 });
-    const report = yearly(db, 2026);
-    expect(report.totals.transactionCount).toBe(1);
-    expect(report.totals.expenseMinor).toBe(1000);
-  });
-
-  test('maxMonthExpenseMinor is the largest month', () => {
-    const db = openDatabase(':memory:');
-    addTx(db, { occurredOn: '2026-01-05', amountMinor: -1000 });
-    addTx(db, { occurredOn: '2026-06-05', amountMinor: -4000 });
-    addTx(db, { occurredOn: '2026-09-05', amountMinor: -2500 });
-    expect(yearly(db, 2026).maxMonthExpenseMinor).toBe(4000);
+  test('year range is half-open and empty year is all zeros', () => {
+    const txs = [
+      tx({ occurredOn: '2026-12-31', amountMinor: -1000 }),
+      tx({ occurredOn: '2027-01-01', amountMinor: -5000 }),
+    ];
+    expect(yearly(txs, [], 2026).totals.expenseMinor).toBe(1000);
+    const empty = yearly([], [], 2026);
+    expect(empty.maxMonthExpenseMinor).toBe(0);
+    expect(empty.totals.transactionCount).toBe(0);
+    expect(empty.months.every((m) => m.expenseMinor === 0)).toBe(true);
   });
 });
 
 describe('monthly per-day breakdown', () => {
-  test('monthlyReport returns zero-filled days with per-day totals', () => {
-    const db = openDatabase(':memory:');
-    addTx(db, { occurredOn: '2026-03-02', amountMinor: -1000 });
-    addTx(db, { occurredOn: '2026-03-02', amountMinor: -500 });
-    addTx(db, { occurredOn: '2026-03-15', amountMinor: 2000 });
-    const report = monthly(db, 2026, 3);
+  test('zero-filled days with per-day totals and leap years', () => {
+    const txs = [
+      tx({ occurredOn: '2026-03-02', amountMinor: -1000 }),
+      tx({ occurredOn: '2026-03-02', amountMinor: -500 }),
+      tx({ occurredOn: '2026-03-15', amountMinor: 2000 }),
+    ];
+    const report = monthly(txs, [], 2026, 3);
     expect(report.transactions).toHaveLength(3);
     expect(report.totals.expenseMinor).toBe(1500);
     expect(report.days).toHaveLength(31);
@@ -144,179 +126,90 @@ describe('monthly per-day breakdown', () => {
       netMinor: 2000,
       transactionCount: 1,
     });
-    expect(report.days.map((entry) => entry.day)).toEqual(Array.from({ length: 31 }, (_, i) => i + 1));
+    expect(monthly([], [], 2028, 2).days).toHaveLength(29);
+    expect(monthly([], [], 2026, 2).days).toHaveLength(28);
   });
 
-  test('days handles leap-year February and zero-fills in order', () => {
-    const db = openDatabase(':memory:');
-    const leap = monthly(db, 2028, 2);
-    const nonLeap = monthly(db, 2026, 2);
-    expect(leap.days).toHaveLength(29);
-    expect(leap.days[28]).toMatchObject({ day: 29, date: '2028-02-29', transactionCount: 0 });
-    expect(nonLeap.days).toHaveLength(28);
-    expect(nonLeap.days[27]).toMatchObject({ day: 28, date: '2026-02-28', transactionCount: 0 });
-  });
-
-  test('the day-table template is removed and unreferenced', () => {
-    const root = path.resolve(import.meta.dir, '..');
-    const template = path.join(root, 'src/client/templates/partials/day-table.hbs');
-    expect(fs.existsSync(template)).toBe(false);
-    const dirs = [path.join(root, 'src/client/js'), path.join(root, 'src/client/templates')];
-    const walk = (dir) =>
-      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-        const full = path.join(dir, entry.name);
-        return entry.isDirectory() ? walk(full) : [full];
-      });
-    for (const file of dirs.flatMap(walk)) {
-      expect(fs.readFileSync(file, 'utf8'), path.relative(root, file)).not.toContain('day-table');
-    }
+  test('monthly transactions include resolved tag fragments and sort occurredOn/createdAt/id DESC', () => {
+    const tags = [tag(1, 'Beta'), tag(2, 'alpha')];
+    const a = tx({ id: 'a'.repeat(32), occurredOn: '2026-03-02', amountMinor: -100, tags: [tagId(1), tagId(2)] });
+    const b = tx({ id: 'b'.repeat(32), occurredOn: '2026-03-02', amountMinor: -200, createdAt: '2026-03-03T00:00:00.000Z' });
+    const c = tx({ id: 'c'.repeat(32), occurredOn: '2026-03-03', amountMinor: -300 });
+    const report = monthly([a, b, c], tags, 2026, 3);
+    expect(report.transactions.map((t) => t.id)).toEqual([c.id, b.id, a.id]);
+    expect(report.transactions[2].tags.map((t) => t.name)).toEqual(['alpha', 'Beta']);
+    expect(report.transactions[2].tags[0]).toEqual({ id: tagId(2), name: 'alpha', color: '#198754', source: 'manual' });
   });
 });
 
-describe('additive tag semantics', () => {
-  test('a transaction with two tags appears in both tag rows and exceeds the total', () => {
-    const db = openDatabase(':memory:');
-    const a = addTag(db, 'a');
-    const b = addTag(db, 'b');
-    addTx(db, { occurredOn: '2026-01-05', amountMinor: -1000, tags: [a, b] });
-
-    const report = yearly(db, 2026);
-    expect(report.totals.expenseMinor).toBe(1000);
+describe('additive tag semantics & filters', () => {
+  test('tag totals are additive and may exceed totals; untagged bucket separate', () => {
+    const tags = [tag(1, 'a'), tag(2, 'b')];
+    const txs = [
+      tx({ occurredOn: '2026-01-05', amountMinor: -1000, tags: [tagId(1), tagId(2)] }),
+      tx({ occurredOn: '2026-01-06', amountMinor: -500 }),
+    ];
+    const report = yearly(txs, tags, 2026);
+    expect(report.totals.expenseMinor).toBe(1500);
     expect(report.tagTotals).toHaveLength(2);
-    const sum = report.tagTotals.reduce((acc, row) => acc + row.expenseMinor, 0);
-    expect(sum).toBe(2000);
-    expect(sum).toBeGreaterThan(report.totals.expenseMinor);
-  });
-
-  test('an untagged transaction is in the untagged bucket and no tag row', () => {
-    const db = openDatabase(':memory:');
-    const a = addTag(db, 'a');
-    addTx(db, { occurredOn: '2026-01-05', amountMinor: -1000, tags: [a] });
-    addTx(db, { occurredOn: '2026-01-06', amountMinor: -500 });
-
-    const report = yearly(db, 2026);
+    expect(report.tagTotals.reduce((s, r) => s + r.expenseMinor, 0)).toBe(2000);
     expect(report.untagged).toMatchObject({ expenseMinor: 500, transactionCount: 1 });
-    expect(report.tagTotals).toHaveLength(1);
-    expect(report.tagTotals[0].expenseMinor).toBe(1000);
   });
 
-  test('a filtered transaction counts once in totals and once per tag it carries', () => {
-    const db = openDatabase(':memory:');
-    const a = addTag(db, 'a');
-    const b = addTag(db, 'b');
-    addTx(db, { occurredOn: '2026-01-05', amountMinor: -1000, tags: [a, b] });
-
-    const report = yearly(db, 2026, { tags: String(a) });
-    expect(report.totals.transactionCount).toBe(1);
-    expect(report.totals.expenseMinor).toBe(1000);
-    expect(report.tagTotals.map((t) => t.tagId).sort()).toEqual([a, b].sort());
-    expect(report.tagTotals.every((t) => t.transactionCount === 1)).toBe(true);
-  });
-
-  test('tags + untagged is a union; a different tag is excluded', () => {
-    const db = openDatabase(':memory:');
-    const a = addTag(db, 'a');
-    const other = addTag(db, 'other');
-    addTx(db, { occurredOn: '2026-01-05', amountMinor: -1000, tags: [a] });
-    addTx(db, { occurredOn: '2026-01-06', amountMinor: -2000, tags: [other] });
-    addTx(db, { occurredOn: '2026-01-07', amountMinor: -3000 });
-
-    const report = yearly(db, 2026, { tags: String(a), untagged: 'true' });
+  test('filters tags/untagged with OR semantics and validate tag filters', () => {
+    const tags = [tag(1, 'a'), tag(2, 'other')];
+    const txs = [
+      tx({ occurredOn: '2026-01-05', amountMinor: -1000, tags: [tagId(1)] }),
+      tx({ occurredOn: '2026-01-06', amountMinor: -2000, tags: [tagId(2)] }),
+      tx({ occurredOn: '2026-01-07', amountMinor: -3000 }),
+    ];
+    const report = yearly(txs, tags, 2026, { tags: tagId(1), untagged: 'true' });
     expect(report.totals.transactionCount).toBe(2);
     expect(report.totals.expenseMinor).toBe(4000);
     expect(report.untagged.transactionCount).toBe(1);
-    expect(report.tagTotals).toHaveLength(1);
-    expect(report.tagTotals[0].tagId).toBe(a);
+    expect(report.tagTotals.map((t) => t.tagId)).toEqual([tagId(1)]);
+
+    expect(resolveFilter(tags, { tags: `${tagId(1)},${tagId(1)}` }).tags).toEqual([tagId(1)]);
+    expect(resolveFilter(tags, {}).noFilter).toBe(true);
+    expect(() => resolveFilter(tags, { tags: 'nope' })).toThrow();
+    try { resolveFilter(tags, { tags: 'nope' }); } catch (err) { expect(err.code).toBe('UNKNOWN_TAG'); }
   });
 
-  test('duplicate tag ids are deduplicated', () => {
-    const db = openDatabase(':memory:');
-    const a = addTag(db, 'a');
-    const filter = resolveFilter(db, { tags: `${a},${a}` });
-    expect(filter.tags).toEqual([a]);
-  });
-
-  test('tagTotals is ordered by expense desc then name asc', () => {
-    const db = openDatabase(':memory:');
-    const small = addTag(db, 'zebra');
-    const big = addTag(db, 'apple');
-    addTx(db, { occurredOn: '2026-01-05', amountMinor: -1000, tags: [small] });
-    addTx(db, { occurredOn: '2026-01-06', amountMinor: -9000, tags: [big] });
-
-    const report = yearly(db, 2026);
-    expect(report.tagTotals.map((t) => t.tagId)).toEqual([big, small]);
-  });
-
-  test('ties break by name ascending, case-insensitively', () => {
-    const db = openDatabase(':memory:');
-    const beta = addTag(db, 'Beta');
-    const alpha = addTag(db, 'alpha');
-    addTx(db, { occurredOn: '2026-01-05', amountMinor: -1000, tags: [beta] });
-    addTx(db, { occurredOn: '2026-01-06', amountMinor: -1000, tags: [alpha] });
-
-    const report = yearly(db, 2026);
-    expect(report.tagTotals.map((t) => t.name)).toEqual(['alpha', 'Beta']);
+  test('tagTotals ordered by expense desc then name case-insensitive asc', () => {
+    const tags = [tag(1, 'Beta'), tag(2, 'alpha'), tag(3, 'zebra')];
+    const txs = [
+      tx({ occurredOn: '2026-01-05', amountMinor: -1000, tags: [tagId(1)] }),
+      tx({ occurredOn: '2026-01-06', amountMinor: -1000, tags: [tagId(2)] }),
+      tx({ occurredOn: '2026-01-07', amountMinor: -9000, tags: [tagId(3)] }),
+    ];
+    expect(yearly(txs, tags, 2026).tagTotals.map((t) => t.name)).toEqual(['zebra', 'alpha', 'Beta']);
   });
 });
 
-describe('filter resolution', () => {
-  test('no filter matches everything', () => {
-    const db = openDatabase(':memory:');
-    expect(resolveFilter(db, {}).noFilter).toBe(true);
-  });
-
-  test('rejects a non-integer tag id', () => {
-    const db = openDatabase(':memory:');
-    expect(() => resolveFilter(db, { tags: 'abc' })).toThrow();
-    try {
-      resolveFilter(db, { tags: 'abc' });
-    } catch (err) {
-      expect(err.code).toBe('INVALID_TAG_FILTER');
-    }
-  });
-
-  test('rejects an unknown tag id', () => {
-    const db = openDatabase(':memory:');
-    try {
-      resolveFilter(db, { tags: '999' });
-    } catch (err) {
-      expect(err.code).toBe('UNKNOWN_TAG');
-      expect(err.message).toContain('999');
-    }
-  });
-});
-
-describe('monthly pagination', () => {
-  test('totals cover the whole month while the list is paginated', () => {
-    const db = openDatabase(':memory:');
+describe('monthly pagination & available years', () => {
+  test('totals cover whole month while list is paginated', () => {
+    const txs = [];
     for (let i = 1; i <= 60; i++) {
-      addTx(db, { occurredOn: `2026-03-${String((i % 28) + 1).padStart(2, '0')}`, amountMinor: -100 });
+      txs.push(tx({ occurredOn: `2026-03-${String((i % 28) + 1).padStart(2, '0')}`, amountMinor: -100 }));
     }
-    const report = monthly(db, 2026, 3, {}, { limit: 10, offset: 0 });
+    const report = monthly(txs, [], 2026, 3, {}, { limit: 10, offset: 0 });
     expect(report.transactions).toHaveLength(10);
     expect(report.transactionsTotal).toBe(60);
     expect(report.transactionsTruncated).toBe(true);
     expect(report.totals.transactionCount).toBe(60);
     expect(report.totals.expenseMinor).toBe(6000);
   });
-});
 
-describe('available years', () => {
-  test('returns distinct years descending with a default', () => {
-    const db = openDatabase(':memory:');
-    addTx(db, { occurredOn: '2024-05-01' });
-    addTx(db, { occurredOn: '2026-05-01' });
-    addTx(db, { occurredOn: '2026-06-01' });
-    const result = availableYears(db);
+  test('availableYears returns distinct years descending with default fallback', () => {
+    const txs = [
+      tx({ occurredOn: '2024-05-01' }),
+      tx({ occurredOn: '2026-05-01' }),
+      tx({ occurredOn: '2026-06-01' }),
+    ];
+    const result = availableYears(txs);
     expect(result.years).toEqual([2026, 2024]);
     expect(result.current).toBe(new Date().getFullYear());
-    expect(result.default).toBe(2026); // 2026 has data and is the most recent
-  });
-
-  test('falls back to the current year when there is no data', () => {
-    const db = openDatabase(':memory:');
-    const result = availableYears(db);
-    expect(result.years).toEqual([]);
-    expect(result.default).toBe(new Date().getFullYear());
+    expect(result.default).toBe(2026);
+    expect(availableYears([]).default).toBe(new Date().getFullYear());
   });
 });

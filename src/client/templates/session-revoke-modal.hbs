@@ -1,0 +1,19 @@
+<div class="modal fade" id="session-revoke-modal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Sign out this session?</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="session-revoke-error"></div>
+        <p class="mb-2">Sign out this session? That browser will need to sign in again.</p>
+        <p class="mb-0 text-muted small">Browser: <span id="session-revoke-target" data-session-user-agent>{{userAgent}}</span></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="session-revoke-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="session-revoke-confirm">Sign out</button>
+      </div>
+    </div>
+  </div>
+</div>

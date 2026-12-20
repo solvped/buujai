@@ -5,77 +5,49 @@
     {{/if}}
   </div>
 
-  {{#if loading}}
-    <div class="text-center py-4"><span class="spinner-border" role="status"></span></div>
-  {{/if}}
-
-  {{#if locked}}
-    <section class="app-admonition app-admonition--warning" id="vault-locked-card">
-      <div id="vault-locked-alert">
-        <p class="mb-2"><strong>Vault locked.</strong> Your redaction rules are stored in a private vault that only you can access. <strong>Reloading the page locks the vault.</strong></p>
-        <button type="button" class="btn btn-sm btn-primary" id="unlock-vault-button">Unlock</button>
+  <section class="app-card" id="redaction-rules-card">
+    <div class="app-card-head">
+      <h2 class="app-card-title">Redaction rules</h2>
+      <div class="app-toolbar">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="scrub-existing-button"{{#if scrubDisabled}} disabled{{/if}}>Sanitize existing titles</button>
+        <button type="button" class="btn btn-sm btn-primary" id="new-redaction-rule">New rule</button>
       </div>
-    </section>
-  {{/if}}
+    </div>
 
-  {{#if corrupt}}
-    <section class="app-admonition app-admonition--danger" id="vault-corrupt-card">
-      <div id="vault-corrupt-alert">
-        <p class="mb-2"><strong>Vault damaged.</strong> Your redaction rules cannot be unlocked and must be reset.</p>
-        <button type="button" class="btn btn-sm btn-outline-danger" id="reset-vault-button">Delete encrypted rules</button>
-      </div>
-    </section>
-  {{/if}}
-
-  {{#if showRules}}
-    <section class="app-admonition app-admonition--info" id="privacy-info-admonition">
-      <p class="mb-0">Rules are <strong>encrypted with your account password</strong> before being stored. <strong>Sanitize existing titles</strong> applies the rules to stored titles after a preview.</p>
-    </section>
-
-    <section class="app-card" id="redaction-rules-card">
-      <div class="app-card-head">
-        <h2 class="app-card-title">Redaction rules</h2>
-        <div class="app-toolbar">
-          <button type="button" class="btn btn-sm btn-outline-secondary" id="scrub-existing-button"{{#if scrubDisabled}} disabled{{/if}}>Sanitize existing titles</button>
-          <button type="button" class="btn btn-sm btn-primary" id="new-redaction-rule">New rule</button>
-        </div>
-      </div>
-
-      <div class="table-responsive">
-        <table class="table table-hover align-middle" id="redaction-rules-table">
-          <thead>
-            <tr>
-              <th>Match</th>
-              <th>Pattern</th>
-              <th>Replacement</th>
-              <th class="text-end">Actions</th>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle" id="redaction-rules-table">
+        <thead>
+          <tr>
+            <th>Match</th>
+            <th>Pattern</th>
+            <th>Replacement</th>
+            <th class="text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{#each rules}}
+            <tr data-redaction-rule-id="{{this.id}}">
+              <td><code>{{this.match}}</code>{{#if this.isRegex}} <span class="text-muted">/{{this.flags}}</span>{{/if}}</td>
+              <td><span data-redaction-pattern>{{this.pattern}}</span></td>
+              <td><code>{{this.replacement}}</code></td>
+              <td class="text-end">
+                <div class="btn-group btn-group-sm">
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-action="up"{{#if this.isFirst}} disabled{{/if}}>Up</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-action="down"{{#if this.isLast}} disabled{{/if}}>Down</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-action="edit">Edit</button>
+                  <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete">Delete</button>
+                </div>
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {{#each rules}}
-              <tr data-redaction-rule-id="{{this.id}}">
-                <td><code>{{this.match}}</code>{{#if this.isRegex}} <span class="text-muted">/{{this.flags}}</span>{{/if}}</td>
-                <td><span data-redaction-pattern>{{this.pattern}}</span></td>
-                <td><code>{{this.replacement}}</code></td>
-                <td class="text-end">
-                  <div class="btn-group btn-group-sm">
-                    <button type="button" class="btn btn-sm btn-outline-secondary" data-action="up"{{#if this.isFirst}} disabled{{/if}}>Up</button>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" data-action="down"{{#if this.isLast}} disabled{{/if}}>Down</button>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" data-action="edit">Edit</button>
-                    <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete">Delete</button>
-                  </div>
-                </td>
-              </tr>
-            {{/each}}
-            {{#if showEmptyRow}}
-              <tr><td colspan="4" class="text-muted text-center py-4">No redaction rules yet.</td></tr>
-            {{/if}}
-          </tbody>
-        </table>
-      </div>
-      {{#if total}}{{> pagination}}{{/if}}
-    </section>
-  {{/if}}
+          {{/each}}
+          {{#if showEmptyRow}}
+            <tr><td colspan="4" class="text-muted text-center py-4">No redaction rules yet.</td></tr>
+          {{/if}}
+        </tbody>
+      </table>
+    </div>
+    {{#if total}}{{> pagination}}{{/if}}
+  </section>
 
   <div id="privacy-modals"></div>
 </div>

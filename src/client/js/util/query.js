@@ -15,13 +15,13 @@ define(function () {
     var query = queryIndex === -1 ? '' : source.slice(queryIndex + 1);
     var params = new URLSearchParams(query);
 
-    /** @type {number[]} */
+    /** @type {string[]} */
     var tags = [];
     var rawTags = params.get('tags');
     if (rawTags) {
       rawTags.split(',').forEach(function (part) {
-        var id = Number(part.trim());
-        if (Number.isInteger(id) && id > 0 && tags.indexOf(id) === -1) tags.push(id);
+        var id = part.trim();
+        if (id !== '' && tags.indexOf(id) === -1) tags.push(id);
       });
     }
     var rawUntagged = params.get('untagged');
@@ -29,8 +29,8 @@ define(function () {
   }
 
   /**
-   * @param {{tags?: number[], untagged?: boolean}} filter
-   * @returns {string} `?tags=3,5&untagged=1` or `''`
+   * @param {{tags?: string[], untagged?: boolean}} filter
+   * @returns {string} `?tags=<id>,<id>&untagged=1` or `''`
    */
   function serialize(filter) {
     var parts = [];

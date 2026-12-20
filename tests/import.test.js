@@ -1,5 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import {
+import path from 'node:path';
+import { createAmdLoader } from './browser/amd.js';
+
+const ROOT = path.resolve(import.meta.dir, '..');
+const loader = createAmdLoader({
+  jsDir: path.join(ROOT, 'src/client/js'),
+  templatesDir: path.join(ROOT, 'src/client/templates'),
+  handlebars: null,
+});
+const {
   parseDate,
   detectDateFormat,
   parseAmount,
@@ -11,128 +20,128 @@ import {
   fingerprint,
   normalizeTitle,
   applyRules,
-} from '../src/server/services/import.js';
+} = loader.load('util/import');
 
-describe('date parsing', () => {
-  test('DD.MM.YYYY', () => {
+describe('date parsing', async () => {
+  test('DD.MM.YYYY', async () => {
     expect(parseDate('01.03.2026', 'DD.MM.YYYY').iso).toBe('2026-03-01');
   });
 
-  test('rejects an impossible calendar date', () => {
+  test('rejects an impossible calendar date', async () => {
     const res = parseDate('31.02.2026', 'DD.MM.YYYY');
     expect(res.error.code).toBe('INVALID_DATE');
     expect(res.error.message).toContain('31.02.2026');
   });
 
-  test('ignores a trailing time part', () => {
+  test('ignores a trailing time part', async () => {
     expect(parseDate('2026-03-01 12:34:56', 'auto').iso).toBe('2026-03-01');
     expect(parseDate('2026-03-01T12:34', 'auto').iso).toBe('2026-03-01');
   });
 
-  test('two-digit years: <= 69 -> 20YY, else 19YY', () => {
+  test('two-digit years: <= 69 -> 20YY, else 19YY', async () => {
     expect(parseDate('01.03.26', 'DD.MM.YYYY').iso).toBe('2026-03-01');
     expect(parseDate('01.03.75', 'DD.MM.YYYY').iso).toBe('1975-03-01');
   });
 
-  test('dot and slash separators are interchangeable', () => {
+  test('dot and slash separators are interchangeable', async () => {
     expect(parseDate('01/03/2026', 'DD.MM.YYYY').iso).toBe('2026-03-01');
   });
 
-  test('Excel serial fallback when no format matches', () => {
+  test('Excel serial fallback when no format matches', async () => {
     const res = parseDate('45300', 'YYYY-MM-DD');
     expect(res.iso).toBe('2024-01-09');
     expect(res.excelSerial).toBe(true);
   });
 
-  test('empty date cell', () => {
+  test('empty date cell', async () => {
     expect(parseDate('', 'auto').error.code).toBe('MISSING_DATE');
   });
 
-  test('auto assumes DD/MM/YYYY when every day value is <= 12', () => {
+  test('auto assumes DD/MM/YYYY when every day value is <= 12', async () => {
     const det = detectDateFormat(['01/03/2026', '05/04/2026']);
     expect(det.format).toBe('DD/MM/YYYY');
     expect(det.ambiguous).toBe(true);
   });
 
-  test('auto assumes DD.MM.YYYY when every day value is <= 12 and the separator is a dot', () => {
+  test('auto assumes DD.MM.YYYY when every day value is <= 12 and the separator is a dot', async () => {
     const det = detectDateFormat(['01.03.2026', '05.03.2026']);
     expect(det.format).toBe('DD.MM.YYYY');
     expect(det.ambiguous).toBe(true);
   });
 
-  test('dotted day-first dates report DD.MM.YYYY without ambiguity when a day is > 12', () => {
+  test('dotted day-first dates report DD.MM.YYYY without ambiguity when a day is > 12', async () => {
     const det = detectDateFormat(['01.03.2026', '13.03.2026']);
     expect(det.format).toBe('DD.MM.YYYY');
     expect(det.ambiguous).toBe(false);
   });
 
-  test('auto detects day-first when a first component is > 12', () => {
+  test('auto detects day-first when a first component is > 12', async () => {
     const det = detectDateFormat(['13/03/2026', '05/04/2026']);
     expect(det.format).toBe('DD/MM/YYYY');
     expect(det.ambiguous).toBe(false);
   });
 
-  test('auto detects month-first when a second component is > 12', () => {
+  test('auto detects month-first when a second component is > 12', async () => {
     const det = detectDateFormat(['03/13/2026', '05/04/2026']);
     expect(det.format).toBe('MM/DD/YYYY');
     expect(det.ambiguous).toBe(false);
   });
 
-  test('detects a dotted German date as DD.MM.YYYY', () => {
+  test('detects a dotted German date as DD.MM.YYYY', async () => {
     const det = detectDateFormat(['01.03.2026', '05.03.2026']);
     expect(det.format).toBe('DD.MM.YYYY');
     expect(det.ambiguous).toBe(true);
   });
 });
 
-describe('number parsing', () => {
-  test('comma decimal', () => {
+describe('number parsing', async () => {
+  test('comma decimal', async () => {
     expect(parseAmount('-42,10', 'comma').amountMinor).toBe(-4210);
   });
 
-  test('parentheses are negative', () => {
+  test('parentheses are negative', async () => {
     expect(parseAmount('(42,10)').amountMinor).toBe(-4210);
   });
 
-  test('trailing minus is negative', () => {
+  test('trailing minus is negative', async () => {
     expect(parseAmount('42,10-').amountMinor).toBe(-4210);
   });
 
-  test('both separators: rightmost is the decimal separator', () => {
+  test('both separators: rightmost is the decimal separator', async () => {
     expect(parseAmount('1.234,56', 'auto').amountMinor).toBe(123456);
     expect(parseAmount('1,234.56', 'auto').amountMinor).toBe(123456);
   });
 
-  test('a single separator followed by exactly 3 digits is thousands', () => {
+  test('a single separator followed by exactly 3 digits is thousands', async () => {
     expect(parseAmount('1,234', 'auto').amountMinor).toBe(123400);
   });
 
-  test('rounds half away from zero on the third decimal', () => {
+  test('rounds half away from zero on the third decimal', async () => {
     expect(parseAmount('12.3456', 'dot').amountMinor).toBe(1235);
     expect(parseAmount('12,3456', 'comma').amountMinor).toBe(1235);
   });
 
-  test('12,3456 with dot treats the comma as a thousands separator', () => {
+  test('12,3456 with dot treats the comma as a thousands separator', async () => {
     expect(parseAmount('12,3456', 'dot').amountMinor).toBe(12345600);
   });
 
-  test('strips currency symbols, codes and spaces', () => {
+  test('strips currency symbols, codes and spaces', async () => {
     expect(parseAmount('1\u00a0234,56 €', 'auto').amountMinor).toBe(123456);
     expect(parseAmount('€ 1,234.56', 'auto').amountMinor).toBe(123456);
     expect(parseAmount('42,10 EUR', 'auto').amountMinor).toBe(4210);
   });
 
-  test('empty and unparseable amounts', () => {
+  test('empty and unparseable amounts', async () => {
     expect(parseAmount('', 'auto').error.code).toBe('MISSING_AMOUNT');
     expect(parseAmount('abc', 'auto').error.code).toBe('INVALID_AMOUNT');
   });
 
-  test('zero is valid', () => {
+  test('zero is valid', async () => {
     expect(parseAmount('0', 'auto').amountMinor).toBe(0);
     expect(parseAmount('0,00', 'auto').amountMinor).toBe(0);
   });
 
-  test('toMinorUnits without floating point', () => {
+  test('toMinorUnits without floating point', async () => {
     expect(toMinorUnits('1234', '.')).toBe(123400);
     expect(toMinorUnits('1234,56', ',')).toBe(123456);
     expect(toMinorUnits('0.005', '.')).toBe(1);
@@ -141,13 +150,13 @@ describe('number parsing', () => {
     expect(toMinorUnits('12.', '.')).toBe(1200);
   });
 
-  test('detects the decimal format of a column', () => {
+  test('detects the decimal format of a column', async () => {
     expect(detectDecimalFormat(['1.234,56', '42,10'])).toBe('comma');
     expect(detectDecimalFormat(['1,234.56', '42.10'])).toBe('dot');
   });
 });
 
-describe('amountSign and sign column', () => {
+describe('amountSign and sign column', async () => {
   const base = {
     delimiter: ';',
     headerRow: 1,
@@ -156,32 +165,32 @@ describe('amountSign and sign column', () => {
     decimalFormat: 'comma',
   };
 
-  test('amountSign = invert flips the parsed sign', () => {
-    const { rows } = buildRows('date;title;amount\n2026-03-01;A;-42,10\n', { ...base, amountSign: 'invert' });
+  test('amountSign = invert flips the parsed sign', async () => {
+    const { rows } = await buildRows('date;title;amount\n2026-03-01;A;-42,10\n', { ...base, amountSign: 'invert' });
     expect(rows[0].amountMinor).toBe(4210);
   });
 
-  test('a debit sign column forces a negative amount', () => {
+  test('a debit sign column forces a negative amount', async () => {
     const text = 'date;title;amount;sign\n2026-03-01;A;42,10;D\n';
-    const { rows } = buildRows(text, {
+    const { rows } = await buildRows(text, {
       ...base,
       mapping: { date: 0, title: 1, amount: 2, sign: 3 },
     });
     expect(rows[0].amountMinor).toBe(-4210);
   });
 
-  test('a credit sign column forces a positive amount', () => {
+  test('a credit sign column forces a positive amount', async () => {
     const text = 'date;title;amount;sign\n2026-03-01;A;-42,10;C\n';
-    const { rows } = buildRows(text, {
+    const { rows } = await buildRows(text, {
       ...base,
       mapping: { date: 0, title: 1, amount: 2, sign: 3 },
     });
     expect(rows[0].amountMinor).toBe(4210);
   });
 
-  test('an unknown sign value warns and falls back to amountSign', () => {
+  test('an unknown sign value warns and falls back to amountSign', async () => {
     const text = 'date;title;amount;sign\n2026-03-01;A;42,10;X\n';
-    const { rows, warnings } = buildRows(text, {
+    const { rows, warnings } = await buildRows(text, {
       ...base,
       amountSign: 'invert',
       mapping: { date: 0, title: 1, amount: 2, sign: 3 },
@@ -192,7 +201,7 @@ describe('amountSign and sign column', () => {
   });
 });
 
-describe('file-level warnings', () => {
+describe('file-level warnings', async () => {
   const base = {
     delimiter: ',',
     headerRow: 1,
@@ -201,33 +210,33 @@ describe('file-level warnings', () => {
     decimalFormat: 'auto',
   };
 
-  test('warns about Excel serial dates', () => {
-    const { warnings, rows } = buildRows('date,title,amount\n45300,A,10\n', base);
+  test('warns about Excel serial dates', async () => {
+    const { warnings, rows } = await buildRows('date,title,amount\n45300,A,10\n', base);
     expect(rows[0].occurredOn).toBe('2024-01-09');
     expect(warnings.map((w) => w.code)).toContain('EXCEL_SERIAL_DATES');
   });
 
-  test('warns about ambiguous dates', () => {
-    const { warnings } = buildRows('date,title,amount\n01/03/2026,A,10\n05/04/2026,B,20\n', base);
+  test('warns about ambiguous dates', async () => {
+    const { warnings } = await buildRows('date,title,amount\n01/03/2026,A,10\n05/04/2026,B,20\n', base);
     expect(warnings.map((w) => w.code)).toContain('AMBIGUOUS_DATE_FORMAT');
   });
 
-  test('warns about ambiguous dotted dates and reports DD.MM.YYYY', () => {
+  test('warns about ambiguous dotted dates and reports DD.MM.YYYY', async () => {
     const text = 'date,title,amount\n01.03.2026,A,10\n05.04.2026,B,20\n';
-    const { warnings, dateFormat } = buildRows(text, base);
+    const { warnings, dateFormat } = await buildRows(text, base);
     expect(dateFormat).toBe('DD.MM.YYYY');
     expect(warnings.map((w) => w.code)).toContain('AMBIGUOUS_DATE_FORMAT');
   });
 });
 
-describe('structure detection', () => {
-  test('finds a header on record 3', () => {
+describe('structure detection', async () => {
+  test('finds a header on record 3', async () => {
     const text = 'foo,bar\nbaz,qux\nDatum,Beschreibung,Betrag\n01.03.2026,REWE,-42,10\n';
     const structure = detectStructure(text);
     expect(structure.suggestedHeaderRow).toBe(3);
   });
 
-  test('detects a German header and mapping', () => {
+  test('detects a German header and mapping', async () => {
     const text = 'Datum;Beschreibung;Betrag\n01.03.2026;REWE;-42,10\n05.03.2026;Bahnhof;-3,50\n';
     const structure = detectStructure(text);
     expect(structure.delimiter).toBe(';');
@@ -237,7 +246,7 @@ describe('structure detection', () => {
     expect(structure.detectedDecimalFormat).toBe('comma');
   });
 
-  test('falls back to record 1 and returns header candidates when there is no header', () => {
+  test('falls back to record 1 and returns header candidates when there is no header', async () => {
     const text = 'foo,bar,baz\n1,2,3\n4,5,6\n';
     const structure = detectStructure(text);
     expect(structure.suggestedHeaderRow).toBe(1);
@@ -245,14 +254,14 @@ describe('structure detection', () => {
     expect(structure.headerCandidates[0].record).toBe(1);
   });
 
-  test('caps header candidates at 10 records and 12 cells', () => {
+  test('caps header candidates at 10 records and 12 cells', async () => {
     const rows = Array.from({ length: 15 }, (_, i) => Array.from({ length: 15 }, (_, j) => `${i}-${j}`).join(','));
     const structure = detectStructure(rows.join('\n'));
     expect(structure.headerCandidates).toHaveLength(10);
     expect(structure.headerCandidates[0].cells).toHaveLength(12);
   });
 
-  test('columnCount is the max width even when record 1 has 1 cell and record 3 has 6', () => {
+  test('columnCount is the max width even when record 1 has 1 cell and record 3 has 6', async () => {
     const text = [
       'onlyone',
       'x',
@@ -269,27 +278,27 @@ describe('structure detection', () => {
     expect(structure.suggestedHeaderRow).toBe(3);
   });
 
-  test('columnCount is the maximum width while modalColumnCount is the most frequent', () => {
+  test('columnCount is the maximum width while modalColumnCount is the most frequent', async () => {
     const text = ['a', 'b;c;d', 'e;f;g', '1;2;3;4;5;6'].join('\n');
     const structure = detectStructure(text);
     expect(structure.columnCount).toBe(6);
     expect(structure.modalColumnCount).toBe(3);
   });
 
-  test('fallback header selection picks a text-like record with width >= modalColumnCount', () => {
+  test('fallback header selection picks a text-like record with width >= modalColumnCount', async () => {
     const text = ['1;2;3', '2026-03-01;10;20', 'Alpha;Beta;Gamma'].join('\n');
     const structure = detectStructure(text);
     expect(structure.suggestedHeaderRow).toBe(3);
   });
 
-  test('suggested mapping falls back to content-type inference when labels match no synonym', () => {
+  test('suggested mapping falls back to content-type inference when labels match no synonym', async () => {
     const text = ['H1;H2;H3;H4', '01.03.2026;REWE;-42,10;EUR', '02.03.2026;Cafe;-3,50;EUR'].join('\n');
     const structure = detectStructure(text);
     expect(structure.suggestedHeaderRow).toBe(1);
     expect(structure.suggestedMapping).toEqual({ date: 0, title: 1, amount: 2, sign: null });
   });
 
-  test('mapping index 5 is valid for a 6-wide file even when the suggested header row is shorter', () => {
+  test('mapping index 5 is valid for a 6-wide file even when the suggested header row is shorter', async () => {
     const text = ['date;title', '2026-03-01;REWE;-1.00;0;0;EUR', '2026-03-02;Cafe;-2.00;0;0;EUR'].join('\n');
     const structure = detectStructure(text);
     expect(structure.suggestedHeaderRow).toBe(1);
@@ -297,7 +306,7 @@ describe('structure detection', () => {
     expect(resolveColumnCount(text, { headerRow: 1 })).toBe(6);
   });
 
-  test('recordCount is recordTotal minus the suggested header row', () => {
+  test('recordCount is recordTotal minus the suggested header row', async () => {
     const text = ['a;b;c;d;e;f', '2026-03-01;REWE;x;-1,00;0;EUR', '2026-03-02;Cafe;y;-2,00;0;EUR'].join('\n');
     const structure = detectStructure(text);
     expect(structure.suggestedHeaderRow).toBe(1);
@@ -308,7 +317,7 @@ describe('structure detection', () => {
   });
 });
 
-describe('duplicate detection', () => {
+describe('duplicate detection', async () => {
   const base = {
     delimiter: ',',
     headerRow: 1,
@@ -317,24 +326,24 @@ describe('duplicate detection', () => {
     decimalFormat: 'dot',
   };
 
-  test('fingerprints ignore case and repeated whitespace', () => {
-    const a = fingerprint({ occurredOn: '2026-03-01', title: 'REWE  Einkauf', amountMinor: -4210, currency: 'EUR' });
-    const b = fingerprint({ occurredOn: '2026-03-01', title: 'rewe einkauf', amountMinor: -4210, currency: 'EUR' });
+  test('fingerprints ignore case and repeated whitespace', async () => {
+    const a = await fingerprint({ occurredOn: '2026-03-01', title: 'REWE  Einkauf', amountMinor: -4210, currency: 'EUR' });
+    const b = await fingerprint({ occurredOn: '2026-03-01', title: 'rewe einkauf', amountMinor: -4210, currency: 'EUR' });
     expect(a).toBe(b);
     expect(normalizeTitle('  A   B  ')).toBe('a b');
   });
 
-  test('a row matching an existing transaction is a duplicate', () => {
+  test('a row matching an existing transaction is a duplicate', async () => {
     const text = 'date,title,amount\n2026-03-01,REWE,-42.10\n';
-    const fp = fingerprint({ occurredOn: '2026-03-01', title: 'REWE', amountMinor: -4210, currency: 'EUR' });
-    const { rows, summary } = buildRows(text, base, { existingFingerprints: new Set([fp]) });
+    const fp = await fingerprint({ occurredOn: '2026-03-01', title: 'REWE', amountMinor: -4210, currency: 'EUR' });
+    const { rows, summary } = await buildRows(text, base, { existingFingerprints: new Set([fp]) });
     expect(rows[0].status).toBe('duplicate');
     expect(summary.duplicates).toBe(1);
   });
 
-  test('the second occurrence within one file is a duplicate', () => {
+  test('the second occurrence within one file is a duplicate', async () => {
     const text = 'date,title,amount\n2026-03-01,REWE,-42.10\n2026-03-01,rewe,-42.10\n';
-    const { rows, summary } = buildRows(text, base);
+    const { rows, summary } = await buildRows(text, base);
     expect(rows[0].status).toBe('ok');
     expect(rows[1].status).toBe('duplicate');
     expect(summary.valid).toBe(1);
@@ -342,24 +351,24 @@ describe('duplicate detection', () => {
   });
 });
 
-describe('tagging rule engine', () => {
+describe('tagging rule engine', async () => {
   const rules = [
     { id: 1, tag_id: 10, match: 'contains', pattern: 'rewe', case_sensitive: 0, priority: 10 },
     { id: 2, tag_id: 11, match: 'regex', pattern: '^bahnhof', flags: 'i', priority: 20 },
     { id: 3, tag_id: 12, match: 'starts_with', pattern: 'REWE', case_sensitive: 1, priority: 30 },
   ];
 
-  test('additive, case-insensitive by default', () => {
+  test('additive, case-insensitive by default', async () => {
     const { tagIds } = applyRules('rewe Einkauf', rules);
     expect(tagIds).toContain(10);
     expect(tagIds).not.toContain(12); // case-sensitive rule does not match lower-case title
   });
 
-  test('regex flags govern case sensitivity', () => {
+  test('regex flags govern case sensitivity', async () => {
     expect(applyRules('Bahnhof Apotheke', rules).tagIds).toContain(11);
   });
 
-  test('an invalid regex rule is skipped', () => {
+  test('an invalid regex rule is skipped', async () => {
     const bad = [{ id: 5, tag_id: 20, match: 'regex', pattern: '([', flags: 'i', priority: 1 }];
     const { tagIds, invalidRuleIds } = applyRules('anything', bad);
     expect(tagIds).toEqual([]);

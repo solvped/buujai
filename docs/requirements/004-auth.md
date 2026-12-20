@@ -601,6 +601,48 @@ Status: ready.
   password-verified data reset. Session expiry/logout clears in-memory keys
   and decrypted records via `vault.lock()`; all other `004` behaviour stays.
 
+## Revision 004.3 — account sessions & user agent (`011`)
+
+Status: ready.
+
+- Migration `4 — account-sessions` adds `sessions.user_agent` (default
+  `Unknown browser`, max 512 chars) and `sessions.last_seen_at` (backfilled to
+  `created_at`), appended to `src/server/db/migrations.js` without editing
+  migrations 1–3. Existing sessions are preserved.
+- `POST /api/session/setup` and `POST /api/session/login` accept optional
+  `userAgent` (string ≤ 512, else `422 INVALID_USER_AGENT`); effective agent
+  falls back to the `User-Agent` header, then `Unknown browser`. `last_seen_at`
+  is updated lazily at most once per 60 s on authenticated requests.
+- New authenticated endpoints:
+  - `GET /api/sessions` → `{ items: [{ id, current, userAgent, createdAt,
+    lastSeenAt, expiresAt }], total }`, current first then `last_seen_at DESC,
+    id DESC`; expired rows lazily deleted; no token hashes/cookies.
+  - `DELETE /api/sessions/:id` → `200 { id, current }`; deletes that account's
+    session row and clears the cookie (`Max-Age=0`) when it is the current
+    session; `404 SESSION_NOT_FOUND`, `422 INVALID_SESSION_ID`, `401
+    UNAUTHENTICATED`, origin check applies.
+- All other `004` behavior (cookie flags, argon2 hashing, CSRF, verify,
+  `/api/session` flags) stays. Frontend `api.sessions.list/delete` and
+  `api.session.setup/login` send `userAgent`; UI in `011` Settings page.
+
+## Revision 004.4 — forgotten-session signal (`012`)
+
+Status: ready.
+
+- Migration `5 — session-forget` adds `sessions.revoked_at` (nullable) and
+  `sessions.revoked_forget` (0/1 default 0). `POST /api/sessions/:id/forget`
+  soft-revokes a session and marks it forgotten (tombstone kept until
+  `expires_at`); `DELETE /api/sessions/:id` stays a hard delete.
+- The gate returns `401` with `code: "SESSION_FORGOTTEN"` (message `This device
+  was forgotten`) when the request cookie matches an active forgotten
+  tombstone; missing/expired/plain-revoked/unknown cookies remain `401
+  UNAUTHENTICATED`.
+- `GET /api/session` always includes `forgotten: boolean` (`true` only for a
+  forgotten-tombstone cookie, with `authenticated: false, user: null,
+  expiresAt: null`; `false` otherwise).
+- All other `004` behavior (cookies, argon2, CSRF, verify) unchanged; client
+  consumes `SESSION_FORGOTTEN` to clear local trusted-device storage.
+
 ## Open questions
 
 - **Rate limiting / lockout.** Any authenticated request is cheap, but login is

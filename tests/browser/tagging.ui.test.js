@@ -1,38 +1,32 @@
 import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createEnv, sleep } from './env.js';
-import { assignTag, seedRule, seedTag, seedTransaction } from './fixtures.js';
+import { assignTag, seedRule, seedTag, seedTransaction, storeFor } from './fixtures.js';
 
 function toastTexts(env) {
   return env.$$('.toast-body').map((el) => el.textContent.trim());
 }
 
-function addRuleCalls(env) {
-  return env.fetchLog.filter((f) => f.url === '/api/tag-rules/simulate').length;
-}
-
 describe('002 tagging rules — UI acceptance', () => {
-  test('typing a rule pattern shows a debounced simulate preview of affected transactions', async () => {
+  test('typing a rule pattern shows a debounced local simulate preview with no network calls', async () => {
     const db = openDatabase(':memory:');
-    const tagId = seedTag(db, 'groceries');
-    seedTransaction(db, { title: 'REWE Einkauf', occurredOn: '2026-03-01' });
-    seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-02' });
+    const tagId = await seedTag(db, 'groceries');
+    await seedTransaction(db, { title: 'REWE Einkauf', occurredOn: '2026-03-01' });
+    await seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-02' });
 
     const env = await createEnv({ hash: '#/rules', db });
     await env.waitFor(() => env.$('#new-rule'), { label: 'rules view' });
     env.click(env.$('#new-rule'));
     await env.waitFor(() => env.$('#rule-save'), { label: 'rule form modal' });
-    await env.settle(40); // let the initial simulate settle
+    await env.settle(40);
+    const callsBefore = env.fetchLog.length;
 
-    const callsBefore = addRuleCalls(env);
-    env.change(env.$('#rule-tag'), String(tagId));
+    env.change(env.$('#rule-tag'), tagId);
     env.type(env.$('#rule-pattern'), 'REWE');
-
-    // Debounced 300ms: no simulate request in the first 100ms.
     await sleep(100);
-    expect(addRuleCalls(env)).toBe(callsBefore);
+    // Preview is local: no new requests at all.
+    expect(env.fetchLog.length).toBe(callsBefore);
 
-    await env.waitFor(() => addRuleCalls(env) > callsBefore, { label: 'simulate request', timeout: 2000 });
     await env.waitFor(
       () => {
         const text = env.$('#rule-simulate') ? env.$('#rule-simulate').textContent : '';
@@ -40,13 +34,14 @@ describe('002 tagging rules — UI acceptance', () => {
       },
       { label: 'simulate preview shows 1 affected transaction', timeout: 2000 }
     );
+    expect(env.fetchLog.some((f) => f.url.includes('/api/tag-rules'))).toBe(false);
   });
 
-  test('saving a rule that affects 14 transactions shows a toast reporting 14 retagged', async () => {
+  test('saving a rule that affects 14 transactions writes encrypted records and reports 14 retagged', async () => {
     const db = openDatabase(':memory:');
-    const tagId = seedTag(db, 'groceries');
-    for (let i = 0; i < 14; i++) seedTransaction(db, { title: 'REWE ' + i, occurredOn: '2026-03-01' });
-    seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-02' });
+    const tagId = await seedTag(db, 'groceries');
+    for (let i = 0; i < 14; i++) await seedTransaction(db, { title: 'REWE ' + i, occurredOn: '2026-03-01' });
+    await seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-02' });
 
     const env = await createEnv({ hash: '#/rules', db });
     await env.waitFor(() => env.$('#new-rule'), { label: 'rules view' });
@@ -54,7 +49,7 @@ describe('002 tagging rules — UI acceptance', () => {
     await env.waitFor(() => env.$('#rule-save'), { label: 'rule form modal' });
     await env.settle(30);
 
-    env.change(env.$('#rule-tag'), String(tagId));
+    env.change(env.$('#rule-tag'), tagId);
     env.type(env.$('#rule-pattern'), 'REWE');
     await env.waitFor(
       () => env.$('#rule-simulate') && /Would affect\s+14\s+transaction/.test(env.$('#rule-simulate').textContent.replace(/\s+/g, ' ')),
@@ -66,27 +61,26 @@ describe('002 tagging rules — UI acceptance', () => {
       () => toastTexts(env).some((t) => /14 transaction\(s\) retagged/.test(t)),
       { label: 'toast reporting 14 retagged', timeout: 2000 }
     );
-
-    const count = db.query('SELECT COUNT(*) AS c FROM transaction_tags').get().c;
-    expect(count).toBe(14);
+    const store = storeFor(env);
+    const tagged = store.getAll('transaction').filter((tx) => (tx.tags || []).some((a) => a.tagId === tagId));
+    expect(tagged).toHaveLength(14);
     await env.waitFor(() => env.$('#rules-table tr[data-rule-id]'), { label: 'rule appears in list' });
+    expect(env.fetchLog.some((f) => f.url.includes('/api/tag-rules'))).toBe(false);
   });
 
   test("toggling a rule's enable switch updates the list and reports the change count", async () => {
     const db = openDatabase(':memory:');
-    const tagId = seedTag(db, 'groceries');
-    const tx1 = seedTransaction(db, { title: 'REWE 1', occurredOn: '2026-03-01' });
-    const tx2 = seedTransaction(db, { title: 'REWE 2', occurredOn: '2026-03-02' });
-    const ruleId = seedRule(db, { tagId, pattern: 'REWE' });
-    assignTag(db, tx1, tagId, 'rule');
-    assignTag(db, tx2, tagId, 'rule');
+    const tagId = await seedTag(db, 'groceries');
+    const tx1 = await seedTransaction(db, { title: 'REWE 1', occurredOn: '2026-03-01' });
+    const tx2 = await seedTransaction(db, { title: 'REWE 2', occurredOn: '2026-03-02' });
+    const ruleId = await seedRule(db, { tagId, pattern: 'REWE' });
+    await assignTag(db, tx1, tagId, 'rule');
+    await assignTag(db, tx2, tagId, 'rule');
 
     const env = await createEnv({ hash: '#/rules', db });
     await env.waitFor(() => env.$('tr[data-rule-id="' + ruleId + '"]'), { label: 'rule row' });
-
     const toggleBefore = env.$('tr[data-rule-id="' + ruleId + '"] input[data-action=toggle]');
     expect(toggleBefore.checked).toBe(true);
-
     env.check(toggleBefore, false);
     await env.waitFor(
       () => toastTexts(env).some((t) => /2 transaction\(s\) retagged/.test(t)),
@@ -100,17 +94,16 @@ describe('002 tagging rules — UI acceptance', () => {
       },
       { label: 'list refreshed with rule disabled' }
     );
-
-    expect(db.query('SELECT COUNT(*) AS c FROM transaction_tags').get().c).toBe(0);
+    const store = storeFor(env);
+    expect(store.getAll('transaction').every((tx) => (tx.tags || []).length === 0)).toBe(true);
   });
 
   test('re-apply shows a diff summary and writes nothing until confirmed', async () => {
     const db = openDatabase(':memory:');
-    const tagId = seedTag(db, 'groceries');
-    seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
-    seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-02' });
-    seedRule(db, { tagId, pattern: 'REWE' });
-
+    const tagId = await seedTag(db, 'groceries');
+    await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
+    await seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-02' });
+    await seedRule(db, { tagId, pattern: 'REWE' });
     const env = await createEnv({ hash: '#/rules', db });
     await env.waitFor(() => env.$('#reapply-button'), { label: 'rules view' });
     env.click(env.$('#reapply-button'));
@@ -128,25 +121,22 @@ describe('002 tagging rules — UI acceptance', () => {
       },
       { label: 'dry-run diff summary' }
     );
-
-    // Nothing written before confirming.
-    expect(db.query('SELECT COUNT(*) AS c FROM transaction_tags').get().c).toBe(0);
-    const dryRuns = env.fetchLog.filter((f) => f.url === '/api/tags/reapply').length;
-    expect(dryRuns).toBe(1);
-
+    const store = storeFor(env);
+    expect(store.getAll('transaction').every((tx) => (tx.tags || []).length === 0)).toBe(true);
+    const callsBefore = env.fetchLog.length;
     env.click(env.$('#reapply-confirm'));
     await env.waitFor(
       () => toastTexts(env).some((t) => /1 transaction\(s\) retagged/.test(t)),
       { label: 'toast after apply', timeout: 2000 }
     );
-    expect(db.query('SELECT COUNT(*) AS c FROM transaction_tags').get().c).toBe(1);
+    expect(store.getAll('transaction').filter((tx) => (tx.tags || []).length === 1)).toHaveLength(1);
+    expect(env.fetchLog.slice(callsBefore).every((f) => f.url.startsWith('/api/records'))).toBe(true);
   });
 
   test('toggling a tag in a transaction row updates its chip immediately and persists after reload', async () => {
     const db = openDatabase(':memory:');
-    const tagId = seedTag(db, 'groceries');
-    const txId = seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
-
+    const tagId = await seedTag(db, 'groceries');
+    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
     const env = await createEnv({ hash: '#/transactions', db });
     await env.waitFor(() => env.$('tr[data-transaction-id="' + txId + '"]'), { label: 'transactions list' });
     env.click(env.$('button[data-action=edit-tags][data-transaction-id="' + txId + '"]'));
@@ -156,7 +146,6 @@ describe('002 tagging rules — UI acceptance', () => {
     expect(checkbox.checked).toBe(false);
     env.check(checkbox, true);
     env.click(env.$('#transaction-tags-save'));
-
     await env.waitFor(
       () => {
         const span = env.$('[data-tags-for="' + txId + '"]');
@@ -164,42 +153,65 @@ describe('002 tagging rules — UI acceptance', () => {
       },
       { label: 'chip updated immediately' }
     );
-    const row = db.query('SELECT source FROM transaction_tags WHERE transaction_id = ? AND tag_id = ?').get(txId, tagId);
-    expect(row.source).toBe('manual');
+    const stored = storeFor(env).get(txId);
+    expect(stored.tags.find((a) => a.tagId === tagId).source).toBe('manual');
+    expect(env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/records/' + txId)).toBe(true);
 
-    // "Reload": a fresh page load against the same database.
     const env2 = await createEnv({ hash: '#/transactions', db });
     await env2.waitFor(() => env2.$('tr[data-transaction-id="' + txId + '"]'), { label: 'reloaded list' });
-    const span2 = env2.$('[data-tags-for="' + txId + '"]');
-    expect(span2.textContent).toContain('groceries');
+    expect(env2.$('[data-tags-for="' + txId + '"]').textContent).toContain('groceries');
   });
 
   test('rule-derived tags are shown but not editable in the manual tag editor', async () => {
     const db = openDatabase(':memory:');
-    const tagA = seedTag(db, 'groceries', '#198754');
-    const tagB = seedTag(db, 'travel', '#0d6efd');
-    const txId = seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
-    assignTag(db, txId, tagA, 'rule');
+    const tagA = await seedTag(db, 'groceries', '#198754');
+    const tagB = await seedTag(db, 'travel', '#0d6efd');
+    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
+    await assignTag(db, txId, tagA, 'rule');
 
     const env = await createEnv({ hash: '#/transactions', db });
     await env.waitFor(() => env.$('tr[data-transaction-id="' + txId + '"]'), { label: 'transactions list' });
     env.click(env.$('button[data-action=edit-tags][data-transaction-id="' + txId + '"]'));
     await env.waitFor(() => env.$('#transaction-tags-save'), { label: 'tag editor modal' });
-
     const ruleCheckbox = env.$('input[data-tag-id="' + tagA + '"]');
     expect(ruleCheckbox.checked).toBe(true);
     expect(ruleCheckbox.disabled).toBe(true);
     expect(ruleCheckbox.closest('li').textContent).toContain('rule');
+    expect(env.$('input[data-tag-id="' + tagB + '"]').disabled).toBe(false);
+  });
 
-    const manualCheckbox = env.$('input[data-tag-id="' + tagB + '"]');
-    expect(manualCheckbox.disabled).toBe(false);
+  test('merging a tag moves assignments/rules to the target, deletes the source and toasts', async () => {
+    const db = openDatabase(':memory:');
+    const source = await seedTag(db, 'oldtag');
+    const target = await seedTag(db, 'newtag');
+    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
+    await assignTag(db, txId, source, 'manual');
+    await seedRule(db, { tagId: source, pattern: 'REWE' });
+    const env = await createEnv({ hash: '#/tags', db });
+    await env.waitFor(() => env.$('tr[data-tag-id="' + source + '"]'), { label: 'tags list' });
+    env.click(env.$('tr[data-tag-id="' + source + '"] [data-action="merge"]'));
+    await env.waitFor(() => env.$('#merge-target'), { label: 'merge modal' });
+    env.change(env.$('#merge-target'), target);
+    await env.waitFor(() => env.$('#merge-confirm') && !env.$('#merge-confirm').disabled, {
+      label: 'merge preview',
+    });
+    env.click(env.$('#merge-confirm'));
+    await env.waitFor(() => env.$('tr[data-tag-id="' + source + '"]') === null, {
+      label: 'source tag removed',
+    });
+    await env.waitFor(() => toastTexts(env).some((t) => t.includes('Merged — 1 assignment(s) moved')), {
+      label: 'merge toast',
+    });
+    const store = storeFor(env);
+    expect(store.getAll('tag').map((t) => t.id)).toEqual([target]);
+    expect(store.getAll('transaction')[0].tags[0].tagId).toBe(target);
+    expect(store.getAll('tag_rule')[0].tagId).toBe(target);
   });
 
   test('deleting a tag used by rules warns which rules use it and requires confirmation', async () => {
     const db = openDatabase(':memory:');
-    const tagId = seedTag(db, 'groceries');
-    const ruleId = seedRule(db, { tagId, pattern: 'REWE' });
-
+    const tagId = await seedTag(db, 'groceries');
+    const ruleId = await seedRule(db, { tagId, pattern: 'REWE' });
     const env = await createEnv({ hash: '#/tags', db });
     await env.waitFor(() => env.$('tr[data-tag-id="' + tagId + '"]'), { label: 'tags list' });
     env.click(env.$('tr[data-tag-id="' + tagId + '"] [data-action=delete]'));
@@ -208,14 +220,13 @@ describe('002 tagging rules — UI acceptance', () => {
     const modalText = env.$('#tag-delete-confirm').closest('.modal').textContent.replace(/\s+/g, ' ');
     expect(modalText).toContain('used by 1 rule(s)');
     expect(modalText).toContain('#' + ruleId);
-
-    // Not deleted until confirmed.
-    expect(db.query('SELECT COUNT(*) AS c FROM tags').get().c).toBe(1);
+    const store = storeFor(env);
+    expect(store.getAll('tag')).toHaveLength(1);
     expect(env.$('tr[data-tag-id="' + tagId + '"]')).toBeTruthy();
 
     env.click(env.$('#tag-delete-confirm'));
     await env.waitFor(() => env.$('tr[data-tag-id="' + tagId + '"]') === null, { label: 'tag row removed' });
-    expect(db.query('SELECT COUNT(*) AS c FROM tags').get().c).toBe(0);
-    expect(db.query('SELECT COUNT(*) AS c FROM tag_rules').get().c).toBe(0);
+    expect(store.getAll('tag')).toHaveLength(0);
+    expect(store.getAll('tag_rule')).toHaveLength(0);
   });
 });

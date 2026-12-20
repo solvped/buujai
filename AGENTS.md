@@ -79,10 +79,13 @@ with RequireJS. There is no other place that talks to the network.
 ```js
 require(['api'], function (api) {
   api.session.get()
-  api.session.setup({ email, password })
-  api.session.login({ email, password })
+  api.session.setup({ email, password, userAgent })
+  api.session.login({ email, password, userAgent })
   api.session.logout()
   api.session.verify({ password })
+  api.sessions.list()
+  api.sessions.delete({ id })
+  api.sessions.forget({ id })
   api.vault.get()
   api.vault.save({ version: 3, alg: 'AES-GCM', kdf: '2SKD-PBKDF2-SHA-256+HKDF-SHA-256', iterations, salt, iv, ciphertext })
   api.vault.reset()
@@ -190,29 +193,50 @@ Rules:
   unwraps a random 256-bit **DEK** stored only as an opaque wrapped envelope
   in `data_vault`; records use the DEK with per-record IV and AAD =
   `buujai-record-v1:<id>`. The Secret Key is shown once in a mandatory
-  recovery-kit modal (copyable/downloadable) and never sent to the server;
-  `localStorage['buujai.trustedDevice.v1']` optionally stores the Secret Key +
-  device-wrapped DEK (with vault fingerprint) so reloads on that device stay
-  unlocked while the session is valid. No password, raw DEK, plaintext data or
-  CSV is ever written to browser storage; logout/session expiry clears memory.
+  recovery-kit modal and never sent to the server; **download must be clicked
+  before Continue is enabled** and wording is **Remember this device**
+  (`#recovery-kit-remember`, `#login-remember-device`). Recovery-kit downloads
+  are generated locally from the in-memory Secret Key (no server call, no
+  localStorage read). `localStorage['buujai.trustedDevice.v1']` optionally
+  stores the Secret Key + device-wrapped DEK (with vault fingerprint) so reloads
+  on that device stay unlocked while the session is valid; **Forget this
+  device** opens a warning confirmation modal before removing it. No password,
+  raw DEK, plaintext data or CSV is ever written to browser storage;
+  logout/session expiry clears memory.
   **There is no separate vault lock/unlock UX**: no locked/corrupt Privacy or
   Import gates, no `#vault-password-modal`, no unlock buttons; login/setup (or
-  trusted-device reload) is what decrypts. CSV parsing/preview/commit, tag
+  trusted-device reload) is what decrypts. **Auth pages (`011`)**: login shows
+  the zero-knowledge shield+text only in the left `.auth-hero`
+  (`#auth-hero-zk`); no security banner in the auth card; `#/setup` shows no
+  zero-knowledge block. **Privacy is renamed Redaction** (`011`): sidebar nav
+  item/topbar title `Redaction`, route `#/redaction` with `#/privacy`
+  redirecting; the page contains only `#redaction-rules-card` (no info
+  admonition or device card; `#privacy-view` id stays). Account menu gains
+  `#nav-settings-link` → `#/settings` (`#sessions-card` listing all active
+  sessions with browser user agents, `This browser` badge/`data-current` on
+  the current row; non-current rows offer `Sign out` and remote `Forget device`
+  (`POST /api/sessions/:id/forget`, tombstone → `401 SESSION_FORGOTTEN`/`GET
+  /api/session.forgotten`; that browser clears its trusted-device record on
+  next contact; `#session-forget-modal`), current row offers `#forget-device-button`
+  (warning `#forget-device-modal`) + `Sign out`; `#recovery-kit-card` with
+  `#download-recovery-kit-button`; `#device-status` for remembered/not-remembered
+  browser). While authenticated the client refreshes `GET /api/session` on
+  focus/visibility and every 60 s to react to remote revocation/forget; a
+  forgotten session clears the local trusted-device record. Auth hero
+  `.auth-hero-zk .app-icon` is 2rem (1.75rem compact). CSV parsing/preview/commit, tag
   engine, transactions, reports and redaction scrub are pure client modules
   (`001`–`003`, `005`, `009` semantics preserved; DOM ids/routes/templates
-  stay unless `010` removes them). Legacy plaintext tables + v2 redaction
-  vault are migrated on the next successful login into encrypted records,
-  verified, then dropped/vacuumed. Admonition cards
+  stay unless `010`/`011` remove/rename them). Legacy plaintext tables + v2
+  redaction vault are migrated on the next successful login into encrypted
+  records, verified, then dropped/vacuumed. Admonition cards
   (`.app-admonition--info|--warning|--danger`, see `docs/style-guide.md`) are
   standalone coloured cards with no white wrapper and bold key phrases only,
-  reserved for persistent/important states (info on Privacy, corrupt
-  `#vault-corrupt-card`, unsupported `#vault-unsupported-card`); transactional
-  feedback uses toasts. `#privacy-info-admonition` sits above
-  `#redaction-rules-card`; `#device-card` follows the rules card with device
-  status, `#download-recovery-kit-button` and `#forget-device-button`;
+  reserved for persistent/important states (corrupt `#vault-corrupt-card`,
+  unsupported `#vault-unsupported-card`); transactional feedback uses toasts.
   `#privacy-view` / `#import-view` keep their `app-content` page-stack
   structure. All forms stay in modals (redaction rule/delete/scrub, recovery
-  kit, reset, transaction/tag/rule modals) and never stack.
+  kit, forget-device, session revoke, reset, transaction/tag/rule modals) and
+  never stack.
 - **Database & format upgrades (see `010-zero-knowledge-encryption.md`
   §Upgrade paths).** Every server schema change is an append-only numbered
   migration in `src/server/db/migrations.js` recorded in `schema_migrations`
@@ -252,10 +276,10 @@ therefore verified by a DOM harness that runs under `bun test`:
     `uploadCsv` and `selectedOptionValue`. Tests seed encrypted records via the
     real client crypto/record codecs; no server plaintext tables exist after
     `010`.
-  - Suites: `vault.ui.test.js`, `migration.ui.test.js`, `privacy.ui.test.js`,
-    `import.ui.test.js`, `tagging.ui.test.js`, `reports.ui.test.js`,
-    `transactions.ui.test.js`, `pagination.ui.test.js`, `auth.ui.test.js`,
-    `ui-refresh.ui.test.js`, `network.ui.test.js`.
+  - Suites: `vault.ui.test.js`, `migration.ui.test.js`, `settings.ui.test.js`,
+    `privacy.ui.test.js`, `import.ui.test.js`, `tagging.ui.test.js`,
+    `reports.ui.test.js`, `transactions.ui.test.js`, `pagination.ui.test.js`,
+    `auth.ui.test.js`, `ui-refresh.ui.test.js`, `network.ui.test.js`.
   - Fixtures/assertions must assert the zero-knowledge invariant: request
     bodies and DB rows never contain plaintext titles/tags/patterns/filenames/
     CSV or the Secret Key.

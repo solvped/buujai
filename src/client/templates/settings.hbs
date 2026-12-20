@@ -1,0 +1,75 @@
+<div id="settings-view" class="app-content">
+  <div id="settings-alert">
+    {{#if error}}
+      <div class="alert alert-danger">
+        {{error.message}}
+        <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="settings-retry">Retry</button>
+      </div>
+    {{/if}}
+  </div>
+
+  <section class="app-card" id="sessions-card">
+    <div class="app-card-head">
+      <h2 class="app-card-title">Devices &amp; sessions</h2>
+    </div>
+    <p class="text-body-secondary">Browsers signed in to your account. Signing out a session ends it immediately.</p>
+    <p class="text-body-secondary small">Forget device signs that browser out and clears its stored Secret Key the next time it connects.</p>
+    {{#if loading}}
+      <div class="text-center py-4"><span class="spinner-border" role="status" aria-label="Loading settings"></span></div>
+    {{else}}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle" id="sessions-table">
+          <thead>
+            <tr>
+              <th>Browser</th>
+              <th>Signed in</th>
+              <th>Last active</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{#each sessions}}
+              <tr data-session-id="{{this.id}}" data-current="{{#if this.current}}true{{else}}false{{/if}}">
+                <td>
+                  <span class="app-session-agent" data-session-user-agent title="{{this.userAgent}}">{{this.userAgent}}</span>
+                  {{#if this.current}}
+                    <span id="current-session-badge" class="badge rounded-pill app-session-badge">This browser</span>
+                  {{/if}}
+                </td>
+                <td class="text-nowrap">{{this.createdAtDisplay}}</td>
+                <td class="text-nowrap">{{this.lastSeenAtDisplay}}</td>
+                <td class="text-end">
+                  <div class="btn-group btn-group-sm">
+                    {{#if this.current}}
+                      <button type="button" class="btn btn-sm btn-outline-secondary" id="forget-device-button" data-action="forget-device"{{#if @root.forgetDisabled}} disabled{{/if}}>Forget this device</button>
+                      <button type="button" class="btn btn-sm btn-outline-danger" data-action="signout">Sign out</button>
+                    {{else}}
+                      <button type="button" class="btn btn-sm btn-outline-secondary" data-action="signout">Sign out</button>
+                      <button type="button" class="btn btn-sm btn-outline-danger" data-action="forget-device-remote">Forget device</button>
+                    {{/if}}
+                  </div>
+                </td>
+              </tr>
+            {{/each}}
+            {{#unless sessions.length}}
+              <tr><td colspan="4" class="text-muted text-center py-4">No active sessions.</td></tr>
+            {{/unless}}
+          </tbody>
+        </table>
+      </div>
+    {{/if}}
+    <p id="device-status" class="text-muted small mb-0 mt-2">{{deviceStatus}}</p>
+  </section>
+
+  <section class="app-card" id="recovery-kit-card">
+    <div class="app-card-head">
+      <h2 class="app-card-title">Recovery kit</h2>
+      <div class="app-toolbar">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="download-recovery-kit-button">Download recovery kit</button>
+      </div>
+    </div>
+    <p class="mb-0">Your recovery kit contains your Secret Key. Keep it somewhere safe and offline. You need it with your password to unlock your data on a new browser.</p>
+  </section>
+
+  <div id="settings-modals"></div>
+</div>

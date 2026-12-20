@@ -1,6 +1,6 @@
 # 010 — Zero-knowledge data encryption
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `004-auth.md` (account login/session gate stays),
 > `009-pii-redaction.md` (redaction model/engine/scrub semantics),
@@ -20,6 +20,19 @@
 > - `004`'s `GET /api/session` response gains two non-secret booleans
 >   (`vaultExists`, `migrationRequired`).
 > Related: `docs/style-guide.md`, `AGENTS.md`.
+>
+> **Superseded in part by `011-account-sessions-and-auth-refinements.md`** —
+> (1) auth zero-knowledge promotion: login keeps it only on the left hero with
+> shield icon + the full text; all in-card/auth banners (`#login-zk-note`,
+> `#setup-zk-note`) are removed and `#/setup` shows no zero-knowledge block;
+> (2) recovery-kit modal: download is mandatory before `Continue` is enabled;
+> wording becomes **Remember this device**; (3) Privacy page loses
+> `#privacy-info-admonition` and `#device-card`; visible title/nav/route become
+> **Redaction** (`#/redaction`, `#/privacy` redirects); (4) device controls
+> move to `#/settings` (account menu) with a server-backed sessions list
+> (browser user agents, current-browser indicator, per-row sign out, Forget
+> this device with warning confirmation) and the recovery-kit download. Read
+> `011` as authoritative where they differ.
 
 ## Summary & motivation
 
@@ -100,7 +113,7 @@ path:
   random IV and AAD binding the record id) and store only opaque envelopes in
   one generic server table (`encrypted_records`).
 - Implement 1Password-shaped key hierarchy: password + Secret Key → KEK
-  (PBKDF2-SHA-256 600 000 iterations + HKDF-SHA-256) → wrapped random 256-bit
+  (PBKDF2-SHA-256 650 000 iterations + HKDF-SHA-256) → wrapped random 256-bit
   DEK in a single server-side `data_vault` envelope; records are encrypted with
   the DEK.
 - Generate a 128-bit Secret Key per vault in the browser; show it once in a
@@ -189,6 +202,10 @@ path:
   browser.
 - As the user, I want to forget this device so the Secret Key and wrapped DEK
   are no longer stored in this browser.
+- As a visitor on the login and setup screens, I want a clear, visible note
+  explaining that Buujai uses zero-knowledge encryption (data encrypted in my
+  browser with password + Secret Key), so I understand the security model
+  before signing in or creating an account.
 
 ### Flow — first-run setup (account + vault + recovery kit)
 
@@ -675,7 +692,7 @@ Exactly one row (`CHECK (id = 1)`):
 | `version` | integer | yes | only `3` accepted by the API |
 | `alg` | text | yes | only `AES-GCM` |
 | `kdf` | text | yes | only `2SKD-PBKDF2-SHA-256+HKDF-SHA-256` |
-| `iterations` | integer | yes | 100 000–2 000 000 (client uses 600 000) |
+| `iterations` | integer | yes | 100 000–2 000 000 (client uses 650 000) |
 | `salt` | text | yes | base64 16-byte PBKDF2 salt (24 chars) |
 | `iv` | text | yes | base64 12-byte wrap IV (16 chars) |
 | `ciphertext` | text | yes | base64 48-byte wrapped DEK (64 chars) |
@@ -1014,6 +1031,32 @@ methods are `api.session.*`, `api.vault.*`, `api.records.*`,
 
 #### Global boot / auth
 
+- **Zero-knowledge promotion on login & setup (mandatory).** Both auth pages
+  visibly advertise the encryption model, on the hero (wide screens) and in the
+  auth card (all widths, including compact where the hero is hidden):
+  - `partials/auth-hero.hbs` gains a compact privacy highlight
+    `#auth-hero-zk` (`.auth-hero-zk`, placed under `.auth-hero-copy`) with
+    short copy: `<strong>Zero-knowledge encryption.</strong> Your data is
+    encrypted on your device — only you can read it.` (bold key phrase only;
+    hidden with the hero at compact widths as today).
+  - `templates/login.hbs` renders a security note **above `#login-form`**
+    (after subtitle/notice/error): `<div id="login-zk-note"
+    class="auth-zk-note">` with an inline shield/lock icon from the existing
+    sprite (`svg use[href="#icon-privacy"]`) and copy:
+    `<strong>Zero-knowledge encryption.</strong> Your data is
+    <strong>encrypted in your browser</strong>. Only <strong>your password and
+    Secret Key</strong> can decrypt it — never the server.`
+  - `templates/setup.hbs` renders the same styled note **above `#setup-form`**
+    as `<div id="setup-zk-note" class="auth-zk-note">` with copy:
+    `<strong>Zero-knowledge encryption.</strong> Your data is
+    <strong>encrypted in your browser</strong> before it is stored. After
+    creating your account you will get a <strong>Secret Key</strong> and
+    recovery kit — only your password and Secret Key can decrypt your data.`
+  - Styling: `.auth-zk-note` is a compact soft info surface using existing
+    tokens (`--buu-info-soft`, `--buu-info`, `--buu-radius-card`, body ink; no
+    new colours/tokens), placed inside `.auth-card` before the form; the hero
+    highlight uses the existing hero palette. It is purely informational (no
+    form fields/links/network calls) and remains visible on both pages.
 - **No locked/unlock screens.** The old `#vault-locked-card`,
   `#vault-corrupt-card` (Privacy-scoped), `#import-vault-locked-card`,
   `#import-vault-corrupt-card`, `#unlock-vault-button`, `#vault-password-modal`,
@@ -1395,6 +1438,17 @@ reports,tagging,transactions,pagination,network,auth}.ui.test.js`.
 
 ### Browser — vault setup, login, trusted device, reload `[browser]` — `tests/browser/vault.ui.test.js`
 
+- [ ] `[browser]` Given `#/login` and `#/setup`, then each renders its visible
+      zero-knowledge promotion: `#login-zk-note` / `#setup-zk-note` exist
+      inside `.auth-card` before `#login-form` / `#setup-form` and contain
+      `<strong>Zero-knowledge encryption.</strong>` plus copy mentioning
+      browser-side encryption and password + Secret Key (setup also mentions
+      recovery kit); `#auth-hero-zk` exists inside `.auth-hero`; the notes make
+      no API request and contain no input fields/links.
+- [ ] `[browser]` Given `#/login` or `#/setup` at a compact width or with the
+      hero hidden, then the in-card `#login-zk-note` / `#setup-zk-note` is still
+      present (the note does not depend on the hero); `[browser-manual]`
+      visual check that the note fits the auth card/hero styling and spacing.
 - [ ] `[browser]` Given a fresh database and `#/setup`, when submitted with
       valid credentials, then `#recovery-kit-modal` opens before navigation,
       `#recovery-kit-secret` matches `^[0-9a-f]{8}(-[0-9a-f]{8}){3}$`,
@@ -1574,7 +1628,10 @@ reports,tagging,transactions,pagination,network,auth}.ui.test.js`.
      reload-without-trusted-device redirect, corrupt screen.
 7. **Client — auth views & recovery kit modal.**
    - Update `views/auth.js` + `templates/login.hbs` (`#login-secret-key-group`,
-     `#login-secret-key`, `#login-remember-device`, `#login-reset-data`),
+     `#login-secret-key`, `#login-remember-device`, `#login-reset-data`,
+     `#login-zk-note`), `templates/setup.hbs` (`#setup-zk-note`),
+     `templates/partials/auth-hero.hbs` (`#auth-hero-zk`), `app.css`
+     (`.auth-zk-note`/`.auth-hero-zk` using existing tokens),
      `templates/recovery-kit-modal.hbs`, setup/login create/migrate/unlock
      orchestration, download kit, failed-decryption reset flow.
 8. **Client — views.**

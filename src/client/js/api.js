@@ -3,7 +3,8 @@
  *
  * Every HTTP call the app makes goes through this module. `request()` unwraps
  * the `{ data }` envelope and rejects with a normalised `{ code, message }`.
- * Resource/action names mirror the REST API 1:1.
+ * Resource/action names mirror the REST API 1:1: session, vault, records,
+ * migration.
  */
 define(function () {
   'use strict';
@@ -13,7 +14,7 @@ define(function () {
 
   /**
    * Register the callback invoked when any API call returns
-   * `401 UNAUTHENTICATED`.
+   * `401 UNAUTHENTICATED` or `401 SESSION_FORGOTTEN`; receives the code.
    * @param {Function} fn
    */
   function onUnauthenticated(fn) {
@@ -46,8 +47,11 @@ define(function () {
         }
         if (!res.ok) {
           var error = (payload && payload.error) || { code: 'HTTP_' + res.status, message: res.statusText };
-          if (error.code === 'UNAUTHENTICATED' && unauthenticatedHandler) {
-            unauthenticatedHandler();
+          if (
+            (error.code === 'UNAUTHENTICATED' || error.code === 'SESSION_FORGOTTEN') &&
+            unauthenticatedHandler
+          ) {
+            unauthenticatedHandler(error.code);
           }
           return Promise.reject({ code: error.code, message: error.message, details: error.details });
         }
@@ -65,197 +69,16 @@ define(function () {
     return parts.length ? '?' + parts.join('&') : '';
   }
 
-  var imports = {
-    /** @param {{filename: string, content: string, encoding?: string}} payload */
-    create: function (payload) {
-      return request('POST', '/api/imports', payload);
-    },
-    /** @param {{id: number}} payload */
-    get: function (payload) {
-      return request('GET', '/api/imports/' + encodeURIComponent(payload.id));
-    },
-    /** @param {{id: number, record: number, content: string}} payload */
-    record: function (payload) {
-      return request(
-        'POST',
-        '/api/imports/' + encodeURIComponent(payload.id) + '/records/' + encodeURIComponent(payload.record),
-        { content: payload.content }
-      );
-    },
-    /** @param {{status?: string, limit?: number, offset?: number}} [payload] */
-    list: function (payload) {
-      return request('GET', '/api/imports' + queryString(payload));
-    },
-    /** @param {{id: number, content: string, options?: object, limit?: number, offset?: number}} payload */
-    preview: function (payload) {
-      return request('POST', '/api/imports/' + encodeURIComponent(payload.id) + '/preview', {
-        content: payload.content,
-        options: payload.options,
-        limit: payload.limit,
-        offset: payload.offset,
-      });
-    },
-    /** @param {{id: number, content: string, options?: object}} payload */
-    commit: function (payload) {
-      return request('POST', '/api/imports/' + encodeURIComponent(payload.id) + '/commit', {
-        content: payload.content,
-        options: payload.options,
-      });
-    },
-    /** @param {{id: number}} payload */
-    discard: function (payload) {
-      return request('DELETE', '/api/imports/' + encodeURIComponent(payload.id));
-    },
-  };
-
-  var tags = {
-    /** @param {{withCounts?: boolean}} [payload] */
-    list: function (payload) {
-      return request('GET', '/api/tags' + queryString(payload));
-    },
-    /** @param {{id: number}} payload */
-    get: function (payload) {
-      return request('GET', '/api/tags/' + encodeURIComponent(payload.id));
-    },
-    /** @param {{name: string, color?: string}} payload */
-    create: function (payload) {
-      return request('POST', '/api/tags', { name: payload.name, color: payload.color });
-    },
-    /** @param {{id: number, name?: string, color?: string}} payload */
-    update: function (payload) {
-      return request('PUT', '/api/tags/' + encodeURIComponent(payload.id), {
-        name: payload.name,
-        color: payload.color,
-      });
-    },
-    /** @param {{id: number, force?: boolean}} payload */
-    delete: function (payload) {
-      return request('DELETE', '/api/tags/' + encodeURIComponent(payload.id) + queryString({ force: payload.force }));
-    },
-    /** @param {{dryRun?: boolean}} [payload] */
-    reapply: function (payload) {
-      return request('POST', '/api/tags/reapply', { dryRun: payload ? payload.dryRun : undefined });
-    },
-    /** @param {{id: number, targetId: number, dryRun?: boolean, limit?: number}} payload */
-    merge: function (payload) {
-      return request('POST', '/api/tags/' + encodeURIComponent(payload.id) + '/merge', {
-        targetId: payload.targetId,
-        dryRun: payload.dryRun,
-        limit: payload.limit,
-      });
-    },
-  };
-
-  var tagRules = {
-    /** @param {{enabled?: boolean, withCounts?: boolean}} [payload] */
-    list: function (payload) {
-      return request('GET', '/api/tag-rules' + queryString(payload));
-    },
-    /** @param {{id: number}} payload */
-    get: function (payload) {
-      return request('GET', '/api/tag-rules/' + encodeURIComponent(payload.id));
-    },
-    /** @param {object} payload */
-    create: function (payload) {
-      return request('POST', '/api/tag-rules', stripId(payload));
-    },
-    /** @param {object} payload */
-    update: function (payload) {
-      return request('PUT', '/api/tag-rules/' + encodeURIComponent(payload.id), stripId(payload));
-    },
-    /** @param {{id: number}} payload */
-    delete: function (payload) {
-      return request('DELETE', '/api/tag-rules/' + encodeURIComponent(payload.id));
-    },
-    /** @param {{ids: number[]}} payload */
-    reorder: function (payload) {
-      return request('POST', '/api/tag-rules/reorder', { ids: payload.ids });
-    },
-    /** @param {{change: object, limit?: number}} payload */
-    simulate: function (payload) {
-      return request('POST', '/api/tag-rules/simulate', { change: payload.change, limit: payload.limit });
-    },
-  };
-
-  var transactions = {
-    /** @param {{year?: number, month?: number, tagIds?: number[]|string, untagged?: boolean, q?: string, limit?: number, offset?: number}} [payload] */
-    list: function (payload) {
-      var params = {};
-      var source = payload || {};
-      ['year', 'month', 'untagged', 'q', 'limit', 'offset'].forEach(function (key) {
-        if (source[key] !== undefined && source[key] !== null) params[key] = source[key];
-      });
-      if (source.tagIds !== undefined && source.tagIds !== null) {
-        params.tagIds = Array.isArray(source.tagIds) ? source.tagIds.join(',') : source.tagIds;
+  function browserUserAgent() {
+    try {
+      if (typeof navigator !== 'undefined' && navigator && typeof navigator.userAgent === 'string') {
+        return navigator.userAgent.slice(0, 512);
       }
-      return request('GET', '/api/transactions' + queryString(params));
-    },
-    /** @param {{id: number}} payload */
-    get: function (payload) {
-      return request('GET', '/api/transactions/' + encodeURIComponent(payload.id));
-    },
-    /** @param {{id: number, tagIds: number[]}} payload */
-    setTags: function (payload) {
-      return request('PUT', '/api/transactions/' + encodeURIComponent(payload.id) + '/tags', {
-        tagIds: payload.tagIds,
-      });
-    },
-    /** @param {{id: number, occurredOn: string, title: string, amountMinor: number}} payload */
-    update: function (payload) {
-      return request('PUT', '/api/transactions/' + encodeURIComponent(payload.id), {
-        occurredOn: payload.occurredOn,
-        title: payload.title,
-        amountMinor: payload.amountMinor,
-      });
-    },
-    /** @param {{id: number}} payload */
-    delete: function (payload) {
-      return request('DELETE', '/api/transactions/' + encodeURIComponent(payload.id));
-    },
-    /** @param {{ids: number[]}} payload */
-    bulkDelete: function (payload) {
-      return request('POST', '/api/transactions/bulk-delete', { ids: payload.ids });
-    },
-    /** @param {{updates: Array<{id: number, title: string}>}} payload */
-    updateTitles: function (payload) {
-      return request('POST', '/api/transactions/update-titles', { updates: payload.updates });
-    },
-  };
-
-  var redactionRules = {
-    get: function () {
-      return request('GET', '/api/redaction-rules');
-    },
-    /** @param {{version: number, alg: string, kdf: string, iterations: number, salt: string, iv: string, ciphertext: string}} payload */
-    save: function (payload) {
-      return request('PUT', '/api/redaction-rules', {
-        version: payload.version,
-        alg: payload.alg,
-        kdf: payload.kdf,
-        iterations: payload.iterations,
-        salt: payload.salt,
-        iv: payload.iv,
-        ciphertext: payload.ciphertext,
-      });
-    },
-    delete: function () {
-      return request('DELETE', '/api/redaction-rules');
-    },
-  };
-
-  var reports = {
-    years: function () {
-      return request('GET', '/api/reports/years');
-    },
-    /** @param {{year: number, tags?: string, untagged?: string|boolean}} payload */
-    yearly: function (payload) {
-      return request('GET', '/api/reports/yearly' + queryString(payload));
-    },
-    /** @param {{year: number, month: number, tags?: string, untagged?: string|boolean, limit?: number, offset?: number}} payload */
-    monthly: function (payload) {
-      return request('GET', '/api/reports/monthly' + queryString(payload));
-    },
-  };
+    } catch (err) {
+      /* ignore */
+    }
+    return '';
+  }
 
   var session = {
     get: function () {
@@ -263,11 +86,21 @@ define(function () {
     },
     /** @param {{email: string, password: string}} payload */
     setup: function (payload) {
-      return request('POST', '/api/session/setup', { email: payload.email, password: payload.password });
+      return request('POST', '/api/session/setup', {
+        email: payload.email,
+        password: payload.password,
+        userAgent:
+          payload && typeof payload.userAgent === 'string' ? payload.userAgent : browserUserAgent(),
+      });
     },
     /** @param {{email: string, password: string}} payload */
     login: function (payload) {
-      return request('POST', '/api/session/login', { email: payload.email, password: payload.password });
+      return request('POST', '/api/session/login', {
+        email: payload.email,
+        password: payload.password,
+        userAgent:
+          payload && typeof payload.userAgent === 'string' ? payload.userAgent : browserUserAgent(),
+      });
     },
     logout: function () {
       return request('POST', '/api/session/logout');
@@ -278,24 +111,87 @@ define(function () {
     },
   };
 
-  /** @param {object} payload @returns {object} */
-  function stripId(payload) {
-    var copy = {};
-    Object.keys(payload).forEach(function (key) {
-      if (key !== 'id') copy[key] = payload[key];
-    });
-    return copy;
-  }
+  var sessions = {
+    list: function () {
+      return request('GET', '/api/sessions');
+    },
+    /** @param {{id: number}} payload */
+    delete: function (payload) {
+      return request('DELETE', '/api/sessions/' + encodeURIComponent(payload.id));
+    },
+    /** @param {{id: number}} payload */
+    forget: function (payload) {
+      return request('POST', '/api/sessions/' + encodeURIComponent(payload.id) + '/forget');
+    },
+  };
+
+  var vault = {
+    get: function () {
+      return request('GET', '/api/vault');
+    },
+    /** @param {{version:number,alg:string,kdf:string,iterations:number,salt:string,iv:string,ciphertext:string}} payload */
+    save: function (payload) {
+      return request('PUT', '/api/vault', {
+        version: payload.version,
+        alg: payload.alg,
+        kdf: payload.kdf,
+        iterations: payload.iterations,
+        salt: payload.salt,
+        iv: payload.iv,
+        ciphertext: payload.ciphertext,
+      });
+    },
+    reset: function () {
+      return request('DELETE', '/api/vault');
+    },
+  };
+
+  var records = {
+    /** @param {{limit?: number, cursor?: string}} [payload] */
+    list: function (payload) {
+      return request('GET', '/api/records' + queryString(payload));
+    },
+    /** @param {{id: string}} payload */
+    get: function (payload) {
+      return request('GET', '/api/records/' + encodeURIComponent(payload.id));
+    },
+    /** @param {{id: string, iv: string, ciphertext: string}} payload */
+    put: function (payload) {
+      return request('PUT', '/api/records/' + encodeURIComponent(payload.id), {
+        iv: payload.iv,
+        ciphertext: payload.ciphertext,
+      });
+    },
+    /** @param {{id: string}} payload */
+    delete: function (payload) {
+      return request('DELETE', '/api/records/' + encodeURIComponent(payload.id));
+    },
+    /** @param {{puts?: Array<object>, deletes?: string[]}} payload */
+    batch: function (payload) {
+      var source = payload || {};
+      var body = {};
+      if (source.puts !== undefined) body.puts = source.puts;
+      if (source.deletes !== undefined) body.deletes = source.deletes;
+      return request('POST', '/api/records/batch', body);
+    },
+  };
+
+  var migration = {
+    export: function () {
+      return request('GET', '/api/migration/export');
+    },
+    finalize: function () {
+      return request('POST', '/api/migration/finalize', {});
+    },
+  };
 
   return {
     request: request,
     onUnauthenticated: onUnauthenticated,
     session: session,
-    imports: imports,
-    tags: tags,
-    tagRules: tagRules,
-    transactions: transactions,
-    reports: reports,
-    redactionRules: redactionRules,
+    sessions: sessions,
+    vault: vault,
+    records: records,
+    migration: migration,
   };
 });

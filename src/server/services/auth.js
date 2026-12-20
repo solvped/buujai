@@ -12,6 +12,9 @@ export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 200;
 export const MAX_EMAIL_LENGTH = 254;
 export const TOKEN_BYTES = 32;
+export const DEFAULT_USER_AGENT = 'Unknown browser';
+export const MAX_USER_AGENT_LENGTH = 512;
+export const SESSION_TOUCH_INTERVAL_MS = 60000;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SESSION_TTL_MS = SESSION_TTL_DAYS * 86_400_000;
@@ -127,50 +130,186 @@ export function hashToken(token) {
 }
 
 /**
+ * Normalise/truncate a browser user agent with the fallback label.
+ * @param {unknown} raw
+ * @returns {string}
+ */
+export function normalizeUserAgent(raw) {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  return (value || DEFAULT_USER_AGENT).slice(0, MAX_USER_AGENT_LENGTH);
+}
+
+/**
+ * Resolve the effective user agent from a body value then request header.
+ * @param {unknown} bodyUserAgent
+ * @param {unknown} headerUserAgent
+ * @returns {string}
+ */
+export function resolveUserAgent(bodyUserAgent, headerUserAgent) {
+  const fromBody = typeof bodyUserAgent === 'string' ? bodyUserAgent.trim() : '';
+  if (fromBody) return fromBody.slice(0, MAX_USER_AGENT_LENGTH);
+  const fromHeader = typeof headerUserAgent === 'string' ? headerUserAgent.trim() : '';
+  if (fromHeader) return fromHeader.slice(0, MAX_USER_AGENT_LENGTH);
+  return DEFAULT_USER_AGENT;
+}
+
+/**
  * Create a session row for a user and return the raw token.
  * @param {import('bun:sqlite').Database} db
  * @param {number} userId
- * @returns {{id: number, token: string, tokenHash: string, createdAt: string, expiresAt: string}}
+ * @param {string} [userAgent]
+ * @returns {{id: number, token: string, tokenHash: string, userAgent: string, createdAt: string, lastSeenAt: string, expiresAt: string}}
  */
-export function createSession(db, userId) {
+export function createSession(db, userId, userAgent) {
   const token = generateToken();
   const tokenHash = hashToken(token);
   const now = Date.now();
   const createdAt = new Date(now).toISOString();
   const expiresAt = new Date(now + SESSION_TTL_MS).toISOString();
+  const normalizedAgent = normalizeUserAgent(userAgent);
   const result = db
-    .query('INSERT INTO sessions (user_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .run(userId, tokenHash, createdAt, expiresAt);
-  return { id: Number(result.lastInsertRowid), token, tokenHash, createdAt, expiresAt };
+    .query(
+      'INSERT INTO sessions (user_id, token_hash, user_agent, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
+    )
+    .run(userId, tokenHash, normalizedAgent, createdAt, createdAt, expiresAt);
+  return {
+    id: Number(result.lastInsertRowid),
+    token,
+    tokenHash,
+    userAgent: normalizedAgent,
+    createdAt,
+    lastSeenAt: createdAt,
+    expiresAt,
+  };
 }
 
 /**
- * Look up a valid session by raw token. Expired rows are deleted lazily.
+ * Look up a session record by raw token. Expired rows are deleted lazily.
+ * Active sessions are lazily touched; revoked tombstones are returned without
+ * user data and without touching `last_seen_at`.
  * @param {import('bun:sqlite').Database} db
  * @param {string|null} token
- * @returns {{id: number, userId: number, expiresAt: string, user: {id: number, email: string, createdAt: string}}|null}
+ * @returns {{id: number, userId: number, userAgent: string, createdAt: string, lastSeenAt: string, expiresAt: string, user: {id: number, email: string, createdAt: string}}|{id: number, userId: number, revoked: true, forgotten: boolean}|null}
  */
-export function findSession(db, token) {
+export function findSessionRecord(db, token) {
   if (!token) return null;
   const tokenHash = hashToken(token);
   const row = db
     .query(
-      `SELECT s.id, s.user_id, s.expires_at, u.email, u.created_at AS user_created_at
+      `SELECT s.id, s.user_id, s.user_agent, s.created_at, s.last_seen_at, s.expires_at,
+              s.revoked_at, s.revoked_forget, u.email, u.created_at AS user_created_at
          FROM sessions s
          JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ?`
     )
     .get(tokenHash);
   if (!row) return null;
-  if (row.expires_at <= new Date().toISOString()) {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  if (row.expires_at <= nowIso) {
     db.query('DELETE FROM sessions WHERE id = ?').run(row.id);
     return null;
+  }
+  if (row.revoked_at !== null && row.revoked_at !== undefined) {
+    return {
+      id: row.id,
+      revoked: true,
+      forgotten: row.revoked_forget === 1,
+    };
+  }
+  let lastSeenAt = row.last_seen_at || row.created_at;
+  const lastSeenMs = Date.parse(lastSeenAt);
+  if (!Number.isFinite(lastSeenMs) || nowMs - lastSeenMs >= SESSION_TOUCH_INTERVAL_MS) {
+    db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(nowIso, row.id);
+    lastSeenAt = nowIso;
   }
   return {
     id: row.id,
     userId: row.user_id,
+    userAgent: normalizeUserAgent(row.user_agent),
+    createdAt: row.created_at,
+    lastSeenAt,
     expiresAt: row.expires_at,
     user: { id: row.user_id, email: row.email, createdAt: row.user_created_at },
+  };
+}
+
+/**
+ * Backwards-compatible alias for `findSessionRecord`.
+ * @param {import('bun:sqlite').Database} db
+ * @param {string|null} token
+ */
+export function findSession(db, token) {
+  return findSessionRecord(db, token);
+}
+
+/**
+ * List active sessions for an account, current first then last_seen/id DESC.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
+ * @param {number|null} currentSessionId
+ * @returns {Array<{id: number, current: boolean, userAgent: string, createdAt: string, lastSeenAt: string, expiresAt: string}>}
+ */
+export function listActiveSessions(db, userId, currentSessionId) {
+  const now = new Date().toISOString();
+  const rows = db
+    .query(
+      `SELECT id, user_agent, created_at, last_seen_at, expires_at
+         FROM sessions
+        WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
+        ORDER BY (id = ?) DESC, COALESCE(last_seen_at, created_at) DESC, id DESC`
+    )
+    .all(userId, now, currentSessionId === null || currentSessionId === undefined ? -1 : currentSessionId);
+  return rows.map((row) => ({
+    id: row.id,
+    current: row.id === currentSessionId,
+    userAgent: normalizeUserAgent(row.user_agent),
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at || row.created_at,
+    expiresAt: row.expires_at,
+  }));
+}
+
+/**
+ * Delete one session row belonging to a user by id.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
+ * @param {number} id
+ * @returns {number} number of rows deleted
+ */
+export function deleteSessionById(db, userId, id) {
+  return db.query('DELETE FROM sessions WHERE id = ? AND user_id = ?').run(id, userId).changes;
+}
+
+/**
+ * Soft-revoke a session and mark its browser as forgotten (tombstone kept
+ * until expiry). Only an active session belonging to the account can be
+ * forgotten, otherwise `404 SESSION_NOT_FOUND`.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
+ * @param {number} id
+ * @param {number|null} [currentSessionId]
+ * @returns {{id: number, current: boolean}}
+ * @throws {ApiError} `SESSION_NOT_FOUND`
+ */
+export function revokeSessionForget(db, userId, id, currentSessionId = null) {
+  const now = new Date().toISOString();
+  const row = db
+    .query(
+      'SELECT id FROM sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?'
+    )
+    .get(id, userId, now);
+  if (!row) {
+    throw new ApiError('SESSION_NOT_FOUND', `Session ${id} not found`, 404);
+  }
+  db.query('UPDATE sessions SET revoked_at = ?, revoked_forget = 1 WHERE id = ? AND user_id = ?').run(
+    now,
+    id,
+    userId
+  );
+  return {
+    id,
+    current: currentSessionId !== null && currentSessionId !== undefined && id === currentSessionId,
   };
 }
 

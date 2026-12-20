@@ -1,0 +1,29 @@
+<div class="modal fade" id="recovery-kit-modal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false" aria-labelledby="recovery-kit-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="recovery-kit-title">Save your Secret Key</h5>
+      </div>
+      <div class="modal-body">
+        <p>Your data is encrypted in your browser. You need <strong>both your password and your Secret Key</strong> to decrypt it. If you lose your Secret Key, you lose access to your data. The server never receives your Secret Key.</p>
+        <p>Download your recovery kit before continuing. If you do not select Remember this device, you will need this file and your password next time.</p>
+        <p class="mb-1 small text-muted">Account</p>
+        <p id="recovery-kit-account" class="mb-3">{{email}}</p>
+        <p class="mb-1 small text-muted">Secret Key</p>
+        <p class="mb-3"><code id="recovery-kit-secret">{{secretKeyFormatted}}</code></p>
+        <div class="mb-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="recovery-kit-download">Download recovery kit</button>
+        </div>
+        <p id="recovery-kit-download-status" class="form-text mb-3">Download your recovery kit to continue.</p>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="recovery-kit-remember" checked />
+          <label class="form-check-label" for="recovery-kit-remember">Remember this device</label>
+        </div>
+        <div id="recovery-kit-error" class="alert alert-danger d-none mt-3 mb-0"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="recovery-kit-confirm" disabled>Continue</button>
+      </div>
+    </div>
+  </div>
+</div>

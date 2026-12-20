@@ -30,7 +30,7 @@ define(function () {
 
     Array.prototype.forEach.call(root.querySelectorAll('input[data-tag-id]'), function (input) {
       input.addEventListener('change', function () {
-        onChange({ type: 'toggleTag', tagId: Number(input.getAttribute('data-tag-id')), checked: input.checked });
+        onChange({ type: 'toggleTag', tagId: input.getAttribute('data-tag-id'), checked: input.checked });
       });
     });
 

@@ -1,18 +1,20 @@
 /**
  * Rules view: ordered list, enable toggle, drag-and-drop reorder, create/edit/
- * delete and the manual re-apply dialog.
+ * delete and the manual re-apply dialog against the local encrypted store.
  */
 define([
-  '../api',
   '../util/toast',
   '../util/pagination',
+  '../util/tag-rules',
+  '../components/encrypted-store',
+  '../components/rule-actions',
   '../components/rule-editor',
   '../components/reapply-dialog',
   'bootstrap',
   'hbs!templates/rules-list',
   'hbs!templates/partials/tag-chip',
   'hbs!templates/partials/pagination',
-], function (api, toast, pagination, ruleEditor, reapplyDialog, bootstrap, listTpl) {
+], function (toast, pagination, tagRules, store, ruleActions, ruleEditor, reapplyDialog, bootstrap, listTpl) {
   'use strict';
 
   /** @type {HTMLElement|null} */
@@ -20,7 +22,6 @@ define([
   var state = { rules: [], tags: [], error: null, page: { limit: pagination.PAGE_SIZE, offset: 0 } };
   var dragId = null;
 
-  /** @param {unknown} value @returns {string} */
   function escapeHtml(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
@@ -39,25 +40,37 @@ define([
   }
 
   function load() {
-    el.innerHTML = '<div class="text-center py-4"><span class="spinner-border" role="status"></span></div>';
-    Promise.all([api.tagRules.list(), api.tags.list({ withCounts: false })])
-      .then(function (results) {
-        state.rules = results[0].items;
-        state.tags = results[1].items;
-        state.page.offset = pagination.clampOffset(
-          state.rules.length,
-          state.page.limit,
-          state.page.offset
-        );
-        render();
-      })
-      .catch(showError);
+    if (!el) return;
+    try {
+      var tags = store.getAll('tag');
+      tags.sort(function (a, b) {
+        var an = String(a.name).toLowerCase();
+        var bn = String(b.name).toLowerCase();
+        return an < bn ? -1 : an > bn ? 1 : 0;
+      });
+      state.tags = tags;
+      var rules = store.getAll('tag_rule');
+      rules.sort(function (a, b) {
+        var pa = a.priority === undefined ? 100 : a.priority;
+        var pb = b.priority === undefined ? 100 : b.priority;
+        if (pa !== pb) return pa - pb;
+        return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0;
+      });
+      state.rules = rules.map(function (rule) {
+        return tagRules.ruleToView(rule, tags);
+      });
+      state.page.offset = pagination.clampOffset(state.rules.length, state.page.limit, state.page.offset);
+      render();
+    } catch (err) {
+      showError(err);
+    }
   }
 
   function showError(err) {
+    if (!el) return;
     el.innerHTML =
       '<div class="alert alert-danger">' +
-      escapeHtml(err.message) +
+      escapeHtml(err && err.message ? err.message : 'Something went wrong') +
       '</div><button type="button" class="btn btn-outline-secondary" id="rules-retry">Retry</button>';
     var retry = el.querySelector('#rules-retry');
     if (retry) retry.addEventListener('click', load);
@@ -84,9 +97,8 @@ define([
         reapplyDialog.open({ container: el.querySelector('#rules-modals'), onApplied: onApplied });
       });
     }
-
     Array.prototype.forEach.call(el.querySelectorAll('tr[data-rule-id]'), function (row) {
-      var rule = findRule(Number(row.getAttribute('data-rule-id')));
+      var rule = findRule(row.getAttribute('data-rule-id'));
       if (!rule) return;
       row.querySelector('[data-action=edit]').addEventListener('click', function () {
         ruleEditor.open({ container: el.querySelector('#rules-modals'), tags: state.tags, rule: rule, onSaved: onSaved });
@@ -97,7 +109,6 @@ define([
       });
       wireDrag(row);
     });
-
     var prev = el.querySelector('#page-prev');
     if (prev) {
       prev.addEventListener('click', function () {
@@ -130,13 +141,18 @@ define([
   function onApplied(summary) {
     if (!summary) return;
     toast.show(
-      summary.transactionsChanged + ' transaction(s) retagged (' + summary.assignmentsAdded + ' added, ' + summary.assignmentsRemoved + ' removed).'
+      summary.transactionsChanged +
+        ' transaction(s) retagged (' +
+        summary.assignmentsAdded +
+        ' added, ' +
+        summary.assignmentsRemoved +
+        ' removed).'
     );
   }
 
   function toggle(rule, enabled) {
-    api.tagRules
-      .update({ id: rule.id, enabled: enabled })
+    ruleActions
+      .setRuleEnabled(rule.id, enabled)
       .then(function (result) {
         onApplied(result.reapply);
         load();
@@ -145,8 +161,8 @@ define([
   }
 
   function doDelete(rule) {
-    api.tagRules
-      .delete({ id: rule.id })
+    ruleActions
+      .deleteRule(rule.id)
       .then(function (result) {
         onApplied(result.reapply);
         load();
@@ -156,7 +172,7 @@ define([
 
   function wireDrag(row) {
     row.addEventListener('dragstart', function (event) {
-      dragId = Number(row.getAttribute('data-rule-id'));
+      dragId = row.getAttribute('data-rule-id');
       if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
     });
     row.addEventListener('dragover', function (event) {
@@ -165,7 +181,7 @@ define([
     });
     row.addEventListener('drop', function (event) {
       event.preventDefault();
-      var targetId = Number(row.getAttribute('data-rule-id'));
+      var targetId = row.getAttribute('data-rule-id');
       if (dragId === null || dragId === targetId) return;
       var from = dragId;
       dragId = null;
@@ -180,8 +196,8 @@ define([
     if (fromIndex === -1 || toIndex === -1) return;
     ids.splice(fromIndex, 1);
     ids.splice(toIndex, 0, fromId);
-    api.tagRules
-      .reorder({ ids: ids })
+    ruleActions
+      .reorderRules(ids)
       .then(function (result) {
         onApplied(result.reapply);
         load();

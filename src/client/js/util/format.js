@@ -31,5 +31,30 @@ define(function () {
     return String(code || '').replace(/_/g, ' ');
   }
 
-  return { formatMinor: formatMinor, codeLabel: codeLabel };
+  /**
+   * Format an ISO-8601 timestamp for compact display (UTC `YYYY-MM-DD HH:mm`).
+   * @param {unknown} value
+   * @returns {string}
+   */
+  function formatDateTime(value) {
+    if (!value) return '';
+    var date = new Date(String(value));
+    if (Number.isNaN(date.getTime())) return String(value);
+    function pad(n) {
+      return String(n).padStart(2, '0');
+    }
+    return (
+      date.getUTCFullYear() +
+      '-' +
+      pad(date.getUTCMonth() + 1) +
+      '-' +
+      pad(date.getUTCDate()) +
+      ' ' +
+      pad(date.getUTCHours()) +
+      ':' +
+      pad(date.getUTCMinutes())
+    );
+  }
+
+  return { formatMinor: formatMinor, codeLabel: codeLabel, formatDateTime: formatDateTime };
 });

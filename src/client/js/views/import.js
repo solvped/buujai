@@ -1,49 +1,46 @@
 /**
- * Import wizard controller.
- *
- * A small explicit state machine (see the spec's §UI spec). All network calls
- * go through the `api` module; all rendering uses Handlebars templates.
+ * Local-only CSV import wizard (010): the file never leaves browser memory.
+ * Parsing, structure detection, preview, redaction, duplicate/tag checks and
+ * encrypted record writes all happen locally via util/import + encrypted-store.
  */
 define([
-  '../api',
   '../components/file-drop',
   '../components/stepper',
-  '../components/redaction-vault',
   '../util/debounce',
   '../util/format',
   '../util/redaction',
+  '../util/csv',
   '../util/csv-scrub',
+  '../util/import',
+  '../util/crypto',
+  '../components/encrypted-store',
   'bootstrap',
   'hbs!templates/import-wizard',
   'hbs!templates/import-step-file',
   'hbs!templates/import-step-map',
   'hbs!templates/import-step-preview',
   'hbs!templates/import-step-result',
-  'hbs!templates/import-vault-locked',
-  'hbs!templates/import-vault-corrupt',
-  'hbs!templates/vault-password-modal',
   // loaded for their side effect of registering Handlebars partials:
   'hbs!templates/import-header-candidate',
   'hbs!templates/import-preview-row',
   'hbs!templates/partials/row-errors',
 ], function (
-  api,
   fileDrop,
   stepper,
-  vault,
   debounce,
   format,
   redaction,
+  csv,
   csvScrub,
+  importUtil,
+  crypto,
+  store,
   bootstrap,
   importWizardTpl,
   importStepFileTpl,
   importStepMapTpl,
   importStepPreviewTpl,
-  importStepResultTpl,
-  importVaultLockedTpl,
-  importVaultCorruptTpl,
-  vaultPasswordTpl
+  importStepResultTpl
 ) {
   'use strict';
 
@@ -71,20 +68,14 @@ define([
   var state = null;
   /** @type {HTMLElement|null} */
   var mountEl = null;
-  /** @type {'loading'|'empty'|'ready'|'locked'|'corrupt'} */
-  var vaultGate = 'loading';
 
   var schedulePreview = debounce(runPreview, 300);
-
-  // -------------------------------------------------------------------------
-  // helpers
-  // -------------------------------------------------------------------------
 
   function resetState() {
     state = {
       step: 'file',
-      importId: null,
       filename: null,
+      encoding: 'utf-8',
       structure: null,
       options: null,
       preview: null,
@@ -93,17 +84,39 @@ define([
       busy: false,
       error: null,
       recordCells: {},
-      recordPending: {},
       content: null,
       scrubbedContent: null,
       redactionRules: [],
     };
   }
 
-  /**
-   * Recompute the scrubbed CSV in browser memory from the original content and
-   * the current decrypted rules. The server never stores either string.
-   */
+  function normalizeError(err) {
+    if (err && err.code) return { code: err.code, message: err.message };
+    return { code: 'ERROR', message: (err && err.message) || 'Something went wrong' };
+  }
+
+  function apiError(code, message, status) {
+    var err = new Error(message);
+    err.code = code;
+    if (status !== undefined) err.status = status;
+    return err;
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  function loadRedactionRules() {
+    return store
+      .getAll('redaction_rule')
+      .sort(function (a, b) {
+        if (a.position !== b.position) return a.position - b.position;
+        return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0;
+      });
+  }
+
   function ensureScrubbedContent() {
     if (!state || typeof state.content !== 'string') {
       if (state) state.scrubbedContent = null;
@@ -125,31 +138,10 @@ define([
     }
   }
 
-  function escapeHtml(value) {
-    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
-    });
-  }
-
-  function normalizeError(err) {
-    if (err && err.code) return { code: err.code, message: err.message };
-    return { code: 'ERROR', message: (err && err.message) || 'Something went wrong' };
-  }
-
-  /**
-   * Handle a failed API call. A discarded batch sends the user back to step
-   * *File* rather than leaving them on a broken preview (see §Batch lifecycle).
-   * @param {unknown} err
-   */
   function applyApiError(err) {
     state.busy = false;
-    var normalized = normalizeError(err);
-    if (normalized.code === 'IMPORT_DISCARDED') {
-      resetState();
-      state.error = { code: normalized.code, message: 'This import was discarded. Please choose the file again.' };
-    } else {
-      state.error = normalized;
-    }
+    state.previewStale = false;
+    state.error = normalizeError(err);
     renderStep();
   }
 
@@ -172,7 +164,7 @@ define([
   }
 
   function findCandidate(structure, record) {
-    var list = structure.headerCandidates || [];
+    var list = (structure && structure.headerCandidates) || [];
     for (var i = 0; i < list.length; i++) {
       if (list[i].record === record) return list[i];
     }
@@ -194,49 +186,46 @@ define([
     return out;
   }
 
-  /**
-   * Cells of the chosen header row, if already known (cached or in
-   * `headerCandidates`); otherwise `null`.
-   * @param {number|null} record
-   * @returns {string[]|null}
-   */
+  function localRecordCells(record) {
+    if (!record || !state || !state.structure) return null;
+    var content = state.scrubbedContent !== null && state.scrubbedContent !== undefined
+      ? state.scrubbedContent
+      : state.content;
+    if (typeof content !== 'string') return null;
+    var delimiter = (state.options && state.options.delimiter) || state.structure.delimiter || ',';
+    var parsed = csv.parse(content, { delimiter: delimiter });
+    var records = parsed.records;
+    if (record < 1 || record > records.length) return [];
+    var maxCols = 0;
+    records.forEach(function (cells) {
+      if (cells.length > maxCols) maxCols = cells.length;
+    });
+    return (records[record - 1] || []).slice(0, maxCols).map(function (cell) {
+      return String(cell).slice(0, 200);
+    });
+  }
+
   function headerCellsFor(record) {
     if (!record) return null;
     if (state.recordCells[record]) return state.recordCells[record];
     var candidate = findCandidate(state.structure, record);
-    return candidate ? candidate.cells : null;
-  }
-
-  /**
-   * Fetch a record's cells for column labels when the chosen header row is not
-   * among `headerCandidates` (once per record, cached).
-   * @param {number|null} record
-   */
-  function ensureHeaderCells(record) {
-    if (!record || !state.importId || !state.structure) return;
-    if (state.recordCells[record]) return;
-    var candidate = findCandidate(state.structure, record);
     if (candidate) {
       state.recordCells[record] = candidate.cells;
-      return;
+      return candidate.cells;
     }
-    if (state.recordPending[record]) return;
-    state.recordPending[record] = true;
-    api.imports
-      .record({ id: state.importId, record: record, content: state.scrubbedContent || state.content })
-      .then(function (data) {
-        state.recordCells[record] = data.cells || [];
-        state.recordPending[record] = false;
-        if (state.options && state.options.headerRow === record) renderStep();
-      })
-      .catch(function () {
-        state.recordCells[record] = [];
-        state.recordPending[record] = false;
-        if (state.options && state.options.headerRow === record) renderStep();
-      });
+    var cells = localRecordCells(record);
+    if (cells) {
+      state.recordCells[record] = cells;
+      return cells;
+    }
+    return null;
   }
 
-  /** @param {Array<{value: unknown, label: string, selected: boolean}>} options @returns {string} */
+  function ensureHeaderCells(record) {
+    if (!record || !state.structure) return;
+    headerCellsFor(record);
+  }
+
   function mappingOptionsHtml(options) {
     return options
       .map(function (option) {
@@ -253,10 +242,6 @@ define([
       .join('');
   }
 
-  /**
-   * Update header-row labels and radio states in place (without replacing the
-   * `#opt-header-row` input, so typing a multi-digit number keeps focus).
-   */
   function refreshHeaderRowUi() {
     var step = mountEl && mountEl.querySelector('#import-step');
     if (!step) return;
@@ -264,7 +249,6 @@ define([
     var options = state.options;
     var columnCount = structure.columnCount || 0;
     var headerCells = headerCellsFor(options.headerRow);
-
     [
       { field: 'date', optional: false },
       { field: 'title', optional: false },
@@ -277,19 +261,15 @@ define([
         columnOptions(columnCount, headerCells, options.mapping[def.field], def.optional)
       );
     });
-
     Array.prototype.forEach.call(step.querySelectorAll('input[name=headerRow]'), function (radio) {
       var value = radio.value === '' ? null : parseInt(radio.value, 10);
       radio.checked = value === (options.headerRow === undefined ? null : options.headerRow);
     });
-
     var rowInput = step.querySelector('#opt-header-row');
     if (rowInput && document.activeElement !== rowInput) {
       rowInput.value =
         options.headerRow === null || options.headerRow === undefined ? '' : String(options.headerRow);
     }
-
-    ensureHeaderCells(options.headerRow);
   }
 
   function defaultOptions(structure) {
@@ -311,16 +291,6 @@ define([
     };
   }
 
-  // -------------------------------------------------------------------------
-  // rendering
-  // -------------------------------------------------------------------------
-
-  /**
-   * Render the single Import page-stack root shared by every state:
-   * `#import-view.app-import.app-content` with `#import-alert` first,
-   * the supplied state content, and `#import-modals` last.
-   * @param {string} contentHtml
-   */
   function renderImportRoot(contentHtml) {
     if (!mountEl) return;
     mountEl.innerHTML =
@@ -333,17 +303,11 @@ define([
 
   function renderStep() {
     if (!mountEl) return;
-    if (vault.getState() === 'locked' || vault.getState() === 'corrupt') {
-      ensureVaultUsable();
-      return;
-    }
     renderImportRoot(importWizardTpl({ steps: stepper.steps(state.step) }));
     renderAlert();
-
     if (state.step === 'file') renderFile();
     else if (state.step === 'map' || state.step === 'preview') renderMap();
     else if (state.step === 'result') renderResult();
-
     stepper.render(mountEl, state.step);
   }
 
@@ -382,7 +346,6 @@ define([
     var columnCount = structure.columnCount || 0;
     var recordTotal = structure.recordTotal || 0;
     var headerCells = headerCellsFor(options.headerRow);
-
     var mappingFields = [
       { field: 'date', label: 'Date column', optional: false, value: options.mapping.date },
       { field: 'title', label: 'Title column', optional: false, value: options.mapping.title },
@@ -397,7 +360,6 @@ define([
         options: columnOptions(columnCount, headerCells, field.value, field.optional),
       };
     });
-
     var view = {
       delimiters: selectList(DELIMITERS, options.delimiter),
       dateFormats: DATE_FORMATS.map(function (f) {
@@ -415,7 +377,6 @@ define([
       mappingComplete: isMappingComplete(options.mapping),
       warnings: structure.warnings || [],
     };
-
     step.innerHTML = importStepMapTpl(view);
     bindMapEvents(step);
     renderPreviewInto(step.querySelector('#import-preview'));
@@ -442,7 +403,6 @@ define([
     };
     var importDuplicates = state.options.duplicates === 'import';
     var summary = preview.summary || { totalRecords: 0, valid: 0, duplicates: 0, errors: 0 };
-
     var rows = (preview.rows || []).map(function (row) {
       return {
         record: row.record,
@@ -459,9 +419,7 @@ define([
         errors: row.errors || [],
       };
     });
-
     var importCount = summary.valid + (importDuplicates ? summary.duplicates : 0);
-
     return {
       summary: summary,
       warnings: preview.warnings || [],
@@ -496,46 +454,39 @@ define([
     if (startOver) startOver.addEventListener('click', startOverHandler);
   }
 
-  // -------------------------------------------------------------------------
-  // events
-  // -------------------------------------------------------------------------
-
   function bindMapEvents(step) {
     var delimiter = step.querySelector('#opt-delimiter');
     if (delimiter) delimiter.addEventListener('change', function () { optionsChange('delimiter', delimiter.value); });
-
     var dateFormat = step.querySelector('#opt-date-format');
     if (dateFormat) dateFormat.addEventListener('change', function () { optionsChange('dateFormat', dateFormat.value); });
-
     var decimalFormat = step.querySelector('#opt-decimal-format');
     if (decimalFormat) decimalFormat.addEventListener('change', function () { optionsChange('decimalFormat', decimalFormat.value); });
-
     var amountSign = step.querySelector('#opt-amount-sign');
     if (amountSign) amountSign.addEventListener('change', function () { optionsChange('amountSign', amountSign.value); });
-
     Array.prototype.forEach.call(step.querySelectorAll('input[name=headerRow]'), function (radio) {
       radio.addEventListener('change', function () {
         state.options.headerRow = radio.value === '' ? null : parseInt(radio.value, 10);
+        state.recordCells = {};
         markStaleAndPreview();
       });
     });
-
     var headerRowInput = step.querySelector('#opt-header-row');
     if (headerRowInput) {
       var onHeaderRowNumber = function () {
         var raw = String(headerRowInput.value).trim();
         var parsed = raw === '' ? null : parseInt(raw, 10);
         state.options.headerRow = parsed !== null && Number.isInteger(parsed) ? parsed : null;
+        state.recordCells = {};
         state.previewStale = true;
         state.scrubbedContent = null;
         state.error = null;
         refreshHeaderRowUi();
+        renderPreviewInto(step.querySelector('#import-preview'));
         schedulePreview();
       };
       headerRowInput.addEventListener('input', onHeaderRowNumber);
       headerRowInput.addEventListener('change', onHeaderRowNumber);
     }
-
     Array.prototype.forEach.call(step.querySelectorAll('select[data-field]'), function (select) {
       select.addEventListener('change', function () {
         var field = select.getAttribute('data-field');
@@ -573,51 +524,55 @@ define([
   }
 
   function startOverHandler() {
-    var id = state.importId;
-    var committed = state.step === 'result';
     resetState();
-    if (id && !committed) api.imports.discard({ id: id }).catch(function () {});
     renderStep();
   }
 
-  // -------------------------------------------------------------------------
-  // network flows
-  // -------------------------------------------------------------------------
+  function buildContext() {
+    var tagRules = store.getAll('tag_rule');
+    var tagNames = new Map();
+    store.getAll('tag').forEach(function (tag) {
+      tagNames.set(tag.id, tag.name);
+    });
+    var existingFingerprints = new Set();
+    store.getAll('transaction').forEach(function (tx) {
+      if (tx.fingerprint) existingFingerprints.add(tx.fingerprint);
+    });
+    return { existingFingerprints: existingFingerprints, rules: tagRules, tagNames: tagNames };
+  }
 
   function handleFile(file, refs) {
-    if (!ensureVaultUsable()) return;
     if (refs && refs.status) refs.status.textContent = file.name;
     state.busy = true;
     state.error = null;
     renderStep();
-
     fileDrop
       .readFile(file)
       .then(function (read) {
-        if (vault.getState() === 'locked' || vault.getState() === 'corrupt') {
-          state.busy = false;
-          ensureVaultUsable();
-          return null;
+        var byteSize = new TextEncoder().encode(read.content).length;
+        if (byteSize > importUtil.MAX_UPLOAD_BYTES) {
+          throw apiError('UPLOAD_TOO_LARGE', 'Upload exceeds the ' + importUtil.MAX_UPLOAD_BYTES + ' byte limit', 413);
         }
+        var structure = importUtil.detectStructure(read.content);
+        var warnings = (structure.warnings || []).slice();
+        if (read.content.indexOf('\uFFFD') !== -1) {
+          warnings.push({
+            code: 'REPLACEMENT_CHARS',
+            message: 'The file contained replacement characters; it may not be valid UTF-8',
+            count: null,
+          });
+        }
+        structure = Object.assign({}, structure, { warnings: warnings });
         state.filename = read.filename;
+        state.encoding = read.encoding || 'utf-8';
         state.content = read.content;
         state.scrubbedContent = null;
-        state.redactionRules = vault.getRules();
-        return api.imports.create({
-          filename: read.filename,
-          content: read.content,
-          encoding: read.encoding,
-        });
-      })
-      .then(function (structure) {
-        if (!structure) return;
-        state.importId = structure.importId;
+        state.redactionRules = loadRedactionRules();
         state.structure = structure;
         state.options = defaultOptions(structure);
         state.preview = null;
         state.previewStale = false;
         state.recordCells = {};
-        state.recordPending = {};
         state.busy = false;
         state.step = 'map';
         renderStep();
@@ -627,252 +582,179 @@ define([
   }
 
   function runPreview() {
-    if (!state || !state.importId || !state.options || !isMappingComplete(state.options.mapping)) return;
-    if (!ensureVaultUsable()) return;
+    if (!state || !state.options || !isMappingComplete(state.options.mapping)) return;
     ensureScrubbedContent();
     state.busy = true;
     state.error = null;
     renderStep();
-
-    api.imports
-      .preview({ id: state.importId, content: state.scrubbedContent, options: state.options, limit: 50, offset: 0 })
-      .then(function (preview) {
-        if (!ensureVaultUsable()) return;
-        state.preview = preview;
+    Promise.resolve()
+      .then(function () {
+        return importUtil.buildRows(state.scrubbedContent, state.options, buildContext());
+      })
+      .then(function (built) {
+        if (!mountEl) return;
+        state.preview = {
+          summary: built.summary,
+          rows: built.rows.slice(0, importUtil.PREVIEW_PAGE_SIZE),
+          rowsTotal: built.rows.length,
+          rowsOffset: 0,
+          rowsTruncated: built.rows.length > importUtil.PREVIEW_PAGE_SIZE,
+          warnings: built.warnings,
+        };
         state.previewStale = false;
         state.busy = false;
         if (state.step === 'map') state.step = 'preview';
         renderStep();
       })
       .catch(function (err) {
+        if (!mountEl) return;
         state.previewStale = false;
-        if (!ensureVaultUsable()) return;
         applyApiError(err);
       });
   }
 
+  function computeReportYear(insertable) {
+    var reportYear = new Date().getFullYear();
+    insertable.forEach(function (row) {
+      var year = Number(String(row.occurredOn).slice(0, 4));
+      if (Number.isInteger(year) && year > reportYear) reportYear = year;
+    });
+    return reportYear;
+  }
+
   function doCommit() {
-    if (!state || !state.importId || state.busy) return;
+    if (!state || state.busy) return;
     if (!isMappingComplete(state.options.mapping)) return;
-    if (!ensureVaultUsable()) return;
     ensureScrubbedContent();
     state.busy = true;
     state.error = null;
     renderStep();
+    var started = Date.now();
+    Promise.resolve()
+      .then(function () {
+        return importUtil.buildRows(state.scrubbedContent, state.options, buildContext());
+      })
+      .then(function (built) {
+        var rows = built.rows;
+        var summary = built.summary;
+        var warnings = built.warnings;
+        if (summary.valid === 0 && summary.duplicates === 0) {
+          throw apiError('NO_VALID_ROWS', 'Every record is invalid; nothing to import', 422);
+        }
+        var importDuplicates = state.options.duplicates === 'import';
+        var insertable = rows.filter(function (r) {
+          return r.status === 'ok' || (importDuplicates && r.status === 'duplicate');
+        });
+        var duplicatesSkipped = importDuplicates ? 0 : summary.duplicates;
+        var duplicatesImported = importDuplicates ? summary.duplicates : 0;
+        var now = new Date().toISOString();
+        var batchId = crypto.generateRecordId();
+        var tagMap = {};
+        store.getAll('tag').forEach(function (tag) {
+          tagMap[tag.id] = tag;
+        });
+        var tagCounts = {};
+        var untagged = 0;
+        var puts = [];
 
-    api.imports
-      .commit({ id: state.importId, content: state.scrubbedContent, options: state.options })
-      .then(function (result) {
-        if (!ensureVaultUsable()) return;
-        // Raw and scrubbed CSV only ever lived in memory; drop them now.
-        state.content = null;
-        state.scrubbedContent = null;
-        state.redactionRules = [];
-        state.commitResult = result;
-        state.busy = false;
-        state.step = 'result';
-        renderStep();
+        insertable.forEach(function (row) {
+          var assignments = (row.tagIds || []).map(function (tagId) {
+            return { tagId: tagId, source: 'rule', createdAt: now };
+          });
+          if (assignments.length === 0) untagged++;
+          (row.tagIds || []).forEach(function (tagId) {
+            var name = tagMap[tagId] ? tagMap[tagId].name : String(tagId);
+            tagCounts[name] = (tagCounts[name] || 0) + 1;
+          });
+          puts.push({
+            id: crypto.generateRecordId(),
+            kind: 'transaction',
+            payload: {
+              v: 1,
+              kind: 'transaction',
+              occurredOn: row.occurredOn,
+              title: row.title,
+              amountMinor: row.amountMinor,
+              currency: row.currency || importUtil.CURRENCY,
+              fingerprint: row.fingerprint,
+              source: 'csv',
+              importBatchId: batchId,
+              sourceRow: row.record,
+              tags: assignments,
+              createdAt: now,
+            },
+          });
+        });
+
+        puts.push({
+          id: batchId,
+          kind: 'import_batch',
+          payload: {
+            v: 1,
+            kind: 'import_batch',
+            filename: sanitizeFilename(state.filename || 'upload.csv'),
+            byteSize: new TextEncoder().encode(state.content || '').length,
+            encoding: state.encoding || 'utf-8',
+            status: 'committed',
+            rowCount: summary.totalRecords,
+            importedCount: insertable.length,
+            duplicateCount: summary.duplicates,
+            errorCount: summary.errors,
+            options: state.options,
+            warnings: warnings,
+            createdAt: now,
+            committedAt: now,
+          },
+        });
+
+        return store.applyBatch({ puts: puts, deletes: [] }).then(function () {
+          var result = {
+            importId: batchId,
+            imported: insertable.length,
+            duplicatesSkipped: duplicatesSkipped,
+            duplicatesImported: duplicatesImported,
+            errors: summary.errors,
+            errorRows: rows
+              .filter(function (r) { return r.status === 'error'; })
+              .slice(0, 100)
+              .map(function (r) { return { record: r.record, errors: r.errors }; }),
+            tagsApplied: tagCounts,
+            untagged: untagged,
+            durationMs: Date.now() - started,
+            reportYear: computeReportYear(insertable),
+          };
+          state.content = null;
+          state.scrubbedContent = null;
+          state.redactionRules = [];
+          state.commitResult = result;
+          state.busy = false;
+          state.step = 'result';
+          renderStep();
+        });
       })
       .catch(function (err) {
-        if (!ensureVaultUsable()) return;
         applyApiError(err);
       });
+  }
+
+  function sanitizeFilename(name) {
+    var base = String(name == null ? '' : name)
+      .replace(/^.*[\\/]/, '')
+      .trim();
+    return (base || 'upload.csv').slice(0, 255);
   }
 
   // -------------------------------------------------------------------------
   // public API
   // -------------------------------------------------------------------------
 
-  function renderLoading() {
-    renderImportRoot(
-      '<div class="text-center py-4"><span class="spinner-border" role="status" aria-label="Loading"></span></div>'
-    );
-  }
-
-  function renderVaultGate() {
-    if (!mountEl) return;
-    if (vaultGate === 'locked') {
-      renderImportRoot(importVaultLockedTpl({}));
-      var button = mountEl.querySelector('#import-unlock-button');
-      if (button) button.addEventListener('click', openImportUnlockModal);
-      return;
-    }
-    if (vaultGate === 'corrupt') {
-      renderImportRoot(importVaultCorruptTpl({}));
-    }
-  }
-
-  function openImportUnlockModal() {
-    var container = mountEl && mountEl.querySelector('#import-modals');
-    if (!container) return;
-    var holder = document.createElement('div');
-    holder.innerHTML = vaultPasswordTpl({
-      mode: 'unlock',
-      title: 'Unlock redaction rules',
-      copy: 'Enter your account password to decrypt your redaction rules for this page.',
-    });
-    var modalEl = holder.firstElementChild;
-    container.appendChild(modalEl);
-    var modal = new bootstrap.Modal(modalEl);
-    modalEl.addEventListener('hidden.bs.modal', function () {
-      if (modalEl.parentNode) modalEl.parentNode.removeChild(modalEl);
-    });
-
-    var input = modalEl.querySelector('#vault-password-input');
-    var errorBox = modalEl.querySelector('#vault-password-error');
-    var submit = modalEl.querySelector('#vault-password-submit');
-    var cancel = modalEl.querySelector('#vault-password-cancel');
-    var busy = false;
-    var succeeded = false;
-
-    function clearError() {
-      errorBox.classList.add('d-none');
-      errorBox.textContent = '';
-    }
-    function showError(message) {
-      errorBox.textContent = message;
-      errorBox.classList.remove('d-none');
-    }
-    function setBusy(value) {
-      busy = value;
-      submit.disabled = value;
-      submit.innerHTML = value
-        ? '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Unlock'
-        : 'Unlock';
-    }
-    function closeThen(after) {
-      var fired = false;
-      var handler = function () {
-        if (fired) return;
-        fired = true;
-        modalEl.removeEventListener('hidden.bs.modal', handler);
-        if (after) after();
-      };
-      modalEl.addEventListener('hidden.bs.modal', handler);
-      modal.hide();
-    }
-    function dismiss() {
-      if (busy) return;
-      input.value = '';
-      clearError();
-      modal.hide();
-    }
-    cancel.addEventListener('click', dismiss);
-    var closeBtn = modalEl.querySelector('.btn-close');
-    if (closeBtn) closeBtn.addEventListener('click', dismiss);
-    modalEl.addEventListener('hidden.bs.modal', function () {
-      input.value = '';
-      clearError();
-    });
-
-    function finishUnlock(rules) {
-      succeeded = true;
-      input.value = '';
-      clearError();
-      closeThen(function () {
-        vaultGate = 'ready';
-        if (!state) resetState();
-        state.redactionRules = rules || vault.getRules();
-        state.scrubbedContent = null;
-        renderStep();
-        if (
-          state.importId &&
-          state.options &&
-          isMappingComplete(state.options.mapping) &&
-          state.step !== 'result'
-        ) {
-          schedulePreview();
-        }
-      });
-    }
-
-    submit.addEventListener('click', function () {
-      if (busy) return;
-      var password = input.value;
-      clearError();
-      setBusy(true);
-      var prepare = vault.getMeta()
-        ? Promise.resolve(null)
-        : vault.load().then(function (loaded) {
-            if (loaded && loaded.state === 'corrupt') {
-              throw { code: 'VAULT_CORRUPT', message: 'Redaction rules are damaged and cannot be unlocked.' };
-            }
-            return null;
-          });
-      prepare
-        .then(function () {
-          return vault.unlock(password);
-        })
-        .then(function (rules) {
-          setBusy(false);
-          finishUnlock(rules);
-        })
-        .catch(function (err) {
-          var normalized = normalizeError(err);
-          if (normalized.code === 'VAULT_CORRUPT') {
-            setBusy(false);
-            succeeded = true;
-            input.value = '';
-            clearError();
-            closeThen(function () {
-              vaultGate = 'corrupt';
-              renderVaultGate();
-            });
-            return;
-          }
-          setBusy(false);
-          var message = normalized.code === 'UNLOCK_FAILED' ? 'Incorrect password.' : normalized.message;
-          showError(message);
-          input.value = '';
-        });
-    });
-    input.addEventListener('keydown', function (event) {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        submit.click();
-      }
-    });
-    modal.show();
-  }
-
-  function ensureVaultUsable() {
-    var current = vault.getState();
-    if (current === 'locked' || current === 'corrupt') {
-      vaultGate = current;
-      if (state) {
-        state.busy = false;
-        state.previewStale = false;
-      }
-      renderVaultGate();
-      return false;
-    }
-    return true;
-  }
-
   function mount(container) {
     mountEl = container;
-    vaultGate = 'loading';
-    renderLoading();
-    vault
-      .load()
-      .then(function (result) {
-        if (!mountEl) return;
-        vaultGate = result && result.state ? result.state : 'empty';
-        if (vaultGate === 'locked' || vaultGate === 'corrupt') {
-          renderVaultGate();
-          return;
-        }
-        if (!state) resetState();
-        state.redactionRules = vault.getRules();
-        renderStep();
-      })
-      .catch(function () {
-        if (!mountEl) return;
-        vaultGate = 'empty';
-        if (!state) resetState();
-        state.redactionRules = vault.getRules();
-        renderStep();
-      });
+    if (!state) resetState();
+    state.error = null;
+    state.busy = false;
+    state.redactionRules = loadRedactionRules();
+    renderStep();
   }
 
   function unmount() {
@@ -880,7 +762,7 @@ define([
   }
 
   function hasStagedBatch() {
-    return !!(state && state.importId && state.step !== 'result');
+    return !!(state && state.step !== 'file' && state.step !== 'result');
   }
 
   function confirmDiscard(onDiscard, onKeep) {
@@ -894,26 +776,21 @@ define([
       '<button type="button" class="btn btn-secondary" data-role="keep">Keep</button>' +
       '<button type="button" class="btn btn-danger" data-role="discard">Discard</button>' +
       '</div></div></div></div>';
-
     var modalEl = wrapper.firstChild;
     document.body.appendChild(modalEl);
     var modal = new bootstrap.Modal(modalEl);
-
     modalEl.querySelector('[data-role=keep]').addEventListener('click', function () {
       modal.hide();
       if (onKeep) onKeep();
     });
     modalEl.querySelector('[data-role=discard]').addEventListener('click', function () {
       modal.hide();
-      var id = state.importId;
       resetState();
-      if (id) api.imports.discard({ id: id }).catch(function () {});
       if (onDiscard) onDiscard();
     });
     modalEl.addEventListener('hidden.bs.modal', function () {
       modalEl.remove();
     });
-
     modal.show();
   }
 

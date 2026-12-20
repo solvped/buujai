@@ -961,6 +961,48 @@ code {
   margin-bottom: 1.5rem;
 }
 
+.auth-hero-zk {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  margin-top: 1.5rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--buu-radius-card);
+  background-color: rgba(255, 255, 255, 0.14);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.auth-hero-zk .app-icon {
+  flex: 0 0 auto;
+  width: 2rem;
+  height: 2rem;
+  margin-top: 0.1rem;
+  color: currentColor;
+}
+
+@media (max-width: 767.98px) {
+  .auth-hero-zk .app-icon {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+}
+
+.auth-hero-zk strong {
+  color: #ffffff;
+}
+
+.app-session-badge {
+  background-color: var(--buu-success-soft);
+  color: var(--buu-success);
+  font-weight: 600;
+}
+
+.app-session-agent {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 /* ------------------------------------------------------------------------- */
 /* Reports, toolbars, stat cards, segmented toggle                           */
 /* ------------------------------------------------------------------------- */

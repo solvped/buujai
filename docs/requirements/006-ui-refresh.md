@@ -23,6 +23,12 @@
 > `#privacy-info-admonition` copy changes; new recovery-kit modal, corrupt
 > `#vault-corrupt-card` and unsupported `#vault-unsupported-card` patterns.
 > All other view ids/hooks stay stable.
+> Also revised by `011-account-sessions-and-auth-refinements.md` — sidebar
+> item `Privacy` becomes `Redaction` (`#/redaction`, 6 items), account dropdown
+> gains `Settings` (`#/settings`) above Log out; auth zero-knowledge block is
+> hero-only on login and absent on setup; Privacy page drops info admonition
+> and device card; `#device-card` is replaced by Settings' sessions list and
+> recovery-kit card.
 
 ## Summary & motivation
 

@@ -17,6 +17,15 @@ import { createFetchHandler } from '../../src/server/index.js';
 import { COOKIE_NAME, hashPassword } from '../../src/server/services/auth.js';
 import { seedAuth } from '../helpers/auth.js';
 import { createAmdLoader } from './amd.js';
+import {
+  defaultEmailForDb,
+  ensureFixtureVault,
+  fixtureForDb,
+  migrationPending,
+  readVaultRow,
+  writeFixtureTrustedDevice,
+  clientCrypto,
+} from './crypto-fixtures.js';
 
 const require = createRequire(import.meta.url);
 
@@ -200,7 +209,33 @@ export async function createEnv(opts) {
   const seedAuthenticated = !(opts && opts.auth === false);
   let auth = null;
   if (seedAuthenticated) {
-    auth = seedAuth(db, { passwordHash: await fixturePasswordHash() });
+    auth = seedAuth(db, {
+      passwordHash: await fixturePasswordHash(),
+      userAgent: win.navigator.userAgent,
+    });
+  }
+
+  // Seed a fixture v3 vault + trusted-device record for standard authenticated
+  // browser tests (opt out with `vault: false` / `trustedDevice: false`).
+  let fixture = null;
+  if (seedAuthenticated && !(opts && opts.vault === false) && !migrationPending(db)) {
+    if (readVaultRow(db)) {
+      fixture = await fixtureForDb(db);
+    } else {
+      fixture = await ensureFixtureVault(db, { email: auth ? auth.email : defaultEmailForDb(db) });
+    }
+    if (
+      fixture &&
+      !(opts && (opts.trustedDevice === false || opts.seedTrustedDevice === false)) &&
+      !(opts && opts.storage)
+    ) {
+      try {
+        const existingTrusted = win.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
+        if (!existingTrusted) writeFixtureTrustedDevice(win.localStorage, fixture);
+      } catch {
+        /* storage unavailable */
+      }
+    }
   }
 
   const handler = createFetchHandler(db);
@@ -208,6 +243,22 @@ export async function createEnv(opts) {
   /** @type {Record<string,string>} */
   const jar = {};
   if (auth) jar[COOKIE_NAME] = auth.token;
+  const overrideToken =
+    opts && (opts.sessionToken || opts.token || (typeof opts.cookie === 'string' ? opts.cookie : null));
+  if (overrideToken) {
+    let value = String(overrideToken);
+    if (value.indexOf('=') !== -1) {
+      const parts = value.split(';');
+      for (const part of parts) {
+        const idx = part.indexOf('=');
+        if (idx !== -1 && part.slice(0, idx).trim() === COOKIE_NAME) {
+          value = part.slice(idx + 1).trim();
+          break;
+        }
+      }
+    }
+    if (value) jar[COOKIE_NAME] = value;
+  }
 
   function cookieHeaderFromJar() {
     const parts = Object.keys(jar).map(function (name) {
@@ -399,6 +450,8 @@ export async function createEnv(opts) {
     loader: loader,
     localStorage: win.localStorage,
     password: FIXTURE_PASSWORD,
+    fixture: fixture,
+    email: auth ? auth.email : defaultEmailForDb(db),
     fetchLog: fetchLog,
     Chart: Chart,
     bootstrap: bootstrap,

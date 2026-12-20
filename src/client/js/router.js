@@ -1,11 +1,11 @@
 /**
- * Hash router with the session guard. Mounts a view per route and renders the
- * authenticated app shell (sidebar + topbar) or the split auth layout.
+ * Hash router with the session + vault guard. Mounts a view per route and
+ * renders the authenticated app shell (sidebar + topbar) or the split auth
+ * layout.
  *
- * Boot waits for `GET /api/session` (via the session util) before rendering the
- * first view. Every route runs the guard: `#/setup` when no account exists,
- * `#/login?next=…` when unauthenticated, `#/` when already authenticated and
- * visiting an auth route.
+ * Before mounting a data view the router calls `vault.ensureReady()` (which
+ * decrypts from the trusted-device record on reload) and shows the global
+ * corrupt / unsupported error cards when needed.
  */
 define(
   [
@@ -14,13 +14,19 @@ define(
     './views/tags',
     './views/rules',
     './views/privacy',
+    './views/settings',
     './views/reports',
     './views/auth',
     './util/session',
-    './components/redaction-vault',
+    './components/vault',
+    './components/encrypted-store',
     './api',
+    'bootstrap',
     'hbs!templates/partials/app-nav',
     'hbs!templates/partials/app-topbar',
+    'hbs!templates/vault-corrupt',
+    'hbs!templates/vault-unsupported',
+    'hbs!templates/vault-reset-modal',
   ],
   function (
     importView,
@@ -28,17 +34,27 @@ define(
     tagsView,
     rulesView,
     privacyView,
+    settingsView,
     reportsView,
     authView,
     session,
     vault,
+    store,
     api,
+    bootstrap,
     appNavTpl,
-    appTopbarTpl
+    appTopbarTpl,
+    corruptTpl,
+    unsupportedTpl,
+    resetModalTpl
   ) {
     'use strict';
 
     var IMPORT_HASH = '#/import';
+    var SESSION_CHECK_INTERVAL_MS = 60000;
+    var FORGOTTEN_NOTICE =
+      'This device was forgotten by another session. Sign in with your recovery kit.';
+    var SESSION_ENDED_NOTICE = 'Your session ended. Please sign in again.';
 
     var NAV_ITEMS = [
       { key: 'overview', label: 'Overview', href: '#/reports', icon: 'overview' },
@@ -46,7 +62,7 @@ define(
       { key: 'import', label: 'Import', href: '#/import', icon: 'import' },
       { key: 'tags', label: 'Tags', href: '#/tags', icon: 'tags' },
       { key: 'rules', label: 'Rules', href: '#/rules', icon: 'rules' },
-      { key: 'privacy', label: 'Privacy', href: '#/privacy', icon: 'privacy' },
+      { key: 'redaction', label: 'Redaction', href: '#/redaction', icon: 'privacy' },
     ];
 
     // Order matters: auth routes before `#/`; the catch-all `#/` must come last.
@@ -57,7 +73,8 @@ define(
       { hash: '#/transactions', view: transactionsView },
       { hash: '#/tags', view: tagsView },
       { hash: '#/rules', view: rulesView },
-      { hash: '#/privacy', view: privacyView },
+      { hash: '#/redaction', view: privacyView },
+      { hash: '#/settings', view: settingsView },
       { hash: '#/reports', view: reportsView },
       { hash: '#/', view: reportsView },
     ];
@@ -65,9 +82,19 @@ define(
     /** @type {{mount: Function, unmount?: Function}|null} */
     var current = null;
     var lastRendered = null;
-    var rendering = false;
+    var renderSeq = 0;
     var handlingUnauthenticated = false;
     var mountElRef = null;
+    var watcher = {
+      active: false,
+      intervalId: null,
+      focusHandler: null,
+      visibilityHandler: null,
+      checking: null,
+      generation: 0,
+      win: null,
+      doc: null,
+    };
 
     function normalizeHash() {
       var hash = window.location.hash;
@@ -101,8 +128,7 @@ define(
     }
 
     /**
-     * Derive the active nav key and topbar title from the hash path. Query
-     * strings are ignored; longest-specific prefix wins.
+     * Derive the active nav key and topbar title from the hash path.
      * @param {string} hash
      * @returns {{key: string|null, title: string}}
      */
@@ -114,7 +140,9 @@ define(
         { prefix: '#/import', key: 'import', title: 'Import' },
         { prefix: '#/tags', key: 'tags', title: 'Tags' },
         { prefix: '#/rules', key: 'rules', title: 'Rules' },
-        { prefix: '#/privacy', key: 'privacy', title: 'Privacy' },
+        { prefix: '#/redaction', key: 'redaction', title: 'Redaction' },
+        { prefix: '#/privacy', key: 'redaction', title: 'Redaction' },
+        { prefix: '#/settings', key: null, title: 'Settings' },
         { prefix: '#/reports', key: 'overview', title: 'Overview' },
       ];
       candidates.sort(function (a, b) {
@@ -131,7 +159,7 @@ define(
     /**
      * Decide where an authenticated/unauthenticated user may be.
      * @param {string} hash
-     * @returns {string|null} a redirect target, or `null` when the hash is allowed
+     * @returns {string|null}
      */
     function guardTarget(hash) {
       var path = pathOf(hash);
@@ -191,84 +219,314 @@ define(
         });
         var logout = topbarEl.querySelector('#logout-button');
         if (logout) logout.addEventListener('click', handleLogout);
+        var settingsLink = topbarEl.querySelector('#nav-settings-link');
+        if (settingsLink) {
+          settingsLink.addEventListener('click', function (event) {
+            if (event) event.preventDefault();
+            var menuButton = topbarEl.querySelector('#nav-user-menu');
+            if (menuButton) menuButton.setAttribute('aria-expanded', 'false');
+            var menu = topbarEl.querySelector('.dropdown-menu');
+            if (menu) menu.classList.remove('show');
+            window.location.hash = '#/settings';
+          });
+        }
       }
     }
 
     function handleLogout() {
+      stopWatcher();
       api.session
         .logout()
         .catch(function () {})
         .then(function () {
-          vault.clearMemory();
+          vault.lock();
+          store.clear();
           session.clear();
           session.clearNotice();
           window.location.hash = '#/login';
         });
     }
 
-    function handleUnauthenticated() {
+    function forgetLocalDeviceBestEffort() {
+      try {
+        vault.forgetDevice();
+      } catch (err) {
+        /* best effort */
+      }
+    }
+
+    function redirectToLoginWithNotice(notice) {
+      session.setNotice(notice);
+      var hash = normalizeHash();
+      if (pathOf(hash) === '#/login') {
+        lastRendered = null;
+        if (mountElRef) resolveAndRender(mountElRef);
+        return;
+      }
+      lastRendered = null;
+      window.location.hash = '#/login?next=' + encodeURIComponent(hash.replace(/^#/, ''));
+    }
+
+    function handleForgotten() {
+      stopWatcher();
+      forgetLocalDeviceBestEffort();
+      vault.lock();
+      store.clear();
+      session.clear();
+      redirectToLoginWithNotice(FORGOTTEN_NOTICE);
+    }
+
+    function handleSessionEnded() {
+      stopWatcher();
+      vault.lock();
+      store.clear();
+      session.clear();
+      redirectToLoginWithNotice(SESSION_ENDED_NOTICE);
+    }
+
+    function handleUnauthenticated(code) {
       if (handlingUnauthenticated) return;
       handlingUnauthenticated = true;
-      // Defer so an in-flight view's catch runs first; the auth view then wins.
       setTimeout(function () {
         handlingUnauthenticated = false;
-        if (!session.getState().authenticated) return;
-        vault.clearMemory();
-        session.clear();
-        session.setNotice('Your session expired. Please sign in again.');
-        var hash = normalizeHash();
-        if (pathOf(hash) === '#/login') {
-          if (mountElRef) resolveAndRender(mountElRef);
+        if (code === 'SESSION_FORGOTTEN') {
+          handleForgotten();
           return;
         }
-        window.location.hash = '#/login?next=' + encodeURIComponent(hash.replace(/^#/, ''));
+        if (!session.getState().authenticated) return;
+        stopWatcher();
+        vault.lock();
+        store.clear();
+        session.clear();
+        redirectToLoginWithNotice('Your session expired. Please sign in again.');
       }, 0);
     }
 
+    function startWatcher() {
+      if (watcher.active) return;
+      var win = typeof window !== 'undefined' ? window : null;
+      var doc = typeof document !== 'undefined' ? document : win && win.document ? win.document : null;
+      watcher.active = true;
+      watcher.win = win;
+      watcher.doc = doc;
+      watcher.generation++;
+      watcher.focusHandler = function () {
+        checkSession();
+      };
+      watcher.visibilityHandler = function () {
+        if (watcher.doc && watcher.doc.visibilityState === 'visible') {
+          checkSession();
+        }
+      };
+      if (win && win.addEventListener) win.addEventListener('focus', watcher.focusHandler);
+      if (doc && doc.addEventListener) doc.addEventListener('visibilitychange', watcher.visibilityHandler);
+      var id = setInterval(function () {
+        checkSession();
+      }, SESSION_CHECK_INTERVAL_MS);
+      if (id && typeof id.unref === 'function') id.unref();
+      watcher.intervalId = id;
+    }
+
+    function stopWatcher() {
+      watcher.generation++;
+      if (watcher.intervalId !== null && watcher.intervalId !== undefined) {
+        clearInterval(watcher.intervalId);
+        watcher.intervalId = null;
+      }
+      if (watcher.win && watcher.focusHandler && watcher.win.removeEventListener) {
+        watcher.win.removeEventListener('focus', watcher.focusHandler);
+      }
+      if (watcher.doc && watcher.visibilityHandler && watcher.doc.removeEventListener) {
+        watcher.doc.removeEventListener('visibilitychange', watcher.visibilityHandler);
+      }
+      watcher.win = null;
+      watcher.doc = null;
+      watcher.focusHandler = null;
+      watcher.visibilityHandler = null;
+      watcher.checking = null;
+      watcher.active = false;
+    }
+
+    function syncWatcher(hash) {
+      var state = session.getState();
+      if (state.authenticated && !isAuthPath(hash)) startWatcher();
+      else stopWatcher();
+    }
+
+    function checkSession() {
+      if (watcher.checking) return watcher.checking;
+      if (!watcher.active) return Promise.resolve(null);
+      var state = session.getState();
+      if (!state.authenticated || isAuthPath(normalizeHash())) return Promise.resolve(state);
+      var generation = watcher.generation;
+      var wasAuthenticated = state.authenticated;
+      var promise = session.refresh().then(
+        function (next) {
+          if (watcher.checking === promise) watcher.checking = null;
+          if (generation !== watcher.generation || !watcher.active) return next;
+          if (!wasAuthenticated) return next;
+          if (next && next.forgotten) {
+            handleForgotten();
+            return next;
+          }
+          if (next && !next.authenticated) {
+            handleSessionEnded();
+            return next;
+          }
+          return next;
+        },
+        function () {
+          if (watcher.checking === promise) watcher.checking = null;
+          return null;
+        }
+      );
+      watcher.checking = promise;
+      return promise;
+    }
+
     function renderView(mountEl, hash) {
-      var route = matchRoute(hash);
       if (current && current.unmount) current.unmount();
+      var route = matchRoute(hash);
       current = route ? route.view : null;
       renderChrome(hash);
       if (current) {
         current.mount(mountEl);
         return;
       }
-      mountEl.innerHTML = '<div class="alert alert-secondary">Nothing here yet. Go to <a href="#/import">Import</a>.</div>';
+      mountEl.innerHTML =
+        '<div class="alert alert-secondary">Nothing here yet. Go to <a href="#/import">Import</a>.</div>';
+    }
+
+    function renderGlobalCard(mountEl, hash, kind) {
+      if (current && current.unmount) current.unmount();
+      current = null;
+      renderChrome(hash);
+      mountEl.innerHTML = kind === 'corrupt' ? corruptTpl({}) : unsupportedTpl({});
+      if (kind !== 'corrupt') return;
+
+      var resetButton = mountEl.querySelector('#reset-vault-button');
+      if (!resetButton) return;
+      resetButton.addEventListener('click', function () {
+        var holder = document.createElement('div');
+        holder.innerHTML = resetModalTpl({});
+        var modalEl = holder.firstElementChild;
+        document.body.appendChild(modalEl);
+        var modal = new bootstrap.Modal(modalEl);
+        modalEl.addEventListener('hidden.bs.modal', function () {
+          if (modalEl.parentNode) modalEl.parentNode.removeChild(modalEl);
+        });
+        var cancel = modalEl.querySelector('#vault-reset-cancel');
+        if (cancel) cancel.addEventListener('click', function () { modal.hide(); });
+        var confirm = modalEl.querySelector('#vault-reset-confirm');
+        if (confirm) {
+          confirm.addEventListener('click', function () {
+            if (confirm.disabled) return;
+            confirm.disabled = true;
+            vault
+              .reset()
+              .then(function () {
+                modal.hide();
+                session.setNotice('Encrypted data was deleted. Sign in to create a new vault.');
+                return session.refresh().catch(function () {});
+              })
+              .then(function () {
+                lastRendered = null;
+                window.location.hash = '#/login';
+              })
+              .catch(function () {
+                confirm.disabled = false;
+                modal.hide();
+              });
+          });
+        }
+        modal.show();
+      });
     }
 
     function resolveAndRender(mountEl) {
-      if (rendering) return;
-      rendering = true;
-      try {
-        if (!session.getState().loaded) return;
+      if (!session.getState().loaded) return;
 
-        var hash = normalizeHash();
-        var target = guardTarget(hash);
-        if (target && target !== hash) {
-          window.location.hash = target;
-          hash = target;
+      var hash = normalizeHash();
+      if (hash === '#/privacy' || hash.indexOf('#/privacy?') === 0 || hash.indexOf('#/privacy/') === 0) {
+        var redirected = '#/redaction' + hash.slice('#/privacy'.length);
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState(null, '', redirected);
+        } else {
+          window.location.hash = redirected;
         }
-        if (hash === lastRendered) return;
+        hash = redirected;
+      }
+      var target = guardTarget(hash);
+      if (target && target !== hash) {
+        window.location.hash = target;
+        hash = target;
+      }
+      syncWatcher(hash);
+      if (hash === lastRendered) return;
 
-        if (!isImportHash(hash) && importView.hasStagedBatch()) {
-          importView.confirmDiscard(
-            function () {
-              lastRendered = null;
-              resolveAndRender(mountEl);
-            },
-            function () {
-              window.location.hash = IMPORT_HASH;
-            }
-          );
-          return;
-        }
+      if (!isImportHash(hash) && importView.hasStagedBatch()) {
+        importView.confirmDiscard(
+          function () {
+            lastRendered = null;
+            resolveAndRender(mountEl);
+          },
+          function () {
+            window.location.hash = IMPORT_HASH;
+          }
+        );
+        return;
+      }
 
+      var seq = ++renderSeq;
+
+      if (isAuthPath(hash) || !session.getState().authenticated) {
         lastRendered = hash;
         renderView(mountEl, hash);
-      } finally {
-        rendering = false;
+        return;
       }
+
+      if (vault.isReady()) {
+        lastRendered = hash;
+        renderView(mountEl, hash);
+        return;
+      }
+
+      renderChrome(hash);
+      mountEl.innerHTML =
+        '<div class="text-center py-5"><span class="spinner-border" role="status" aria-label="Loading"></span></div>';
+
+      vault
+        .ensureReady()
+        .then(function (result) {
+          if (seq !== renderSeq) return;
+          if (result.status === 'ready') {
+            lastRendered = hash;
+            renderView(mountEl, hash);
+            return;
+          }
+          if (result.status === 'login') {
+            lastRendered = null;
+            var nextHash = '#/login?next=' + encodeURIComponent(hash.replace(/^#/, ''));
+            if (window.location.hash === nextHash) {
+              resolveAndRender(mountEl);
+            } else {
+              window.location.hash = nextHash;
+            }
+            return;
+          }
+          if (result.status === 'corrupt' || result.status === 'unsupported') {
+            lastRendered = hash;
+            renderGlobalCard(mountEl, hash, result.status);
+            return;
+          }
+          lastRendered = hash;
+          renderView(mountEl, hash);
+        })
+        .catch(function () {
+          if (seq !== renderSeq) return;
+          lastRendered = hash;
+          renderGlobalCard(mountEl, hash, 'corrupt');
+        });
     }
 
     function start(mountEl) {
@@ -278,7 +536,11 @@ define(
         resolveAndRender(mountEl);
       });
       return session.refresh().then(
-        function () {
+        function (state) {
+          if (state && state.forgotten) {
+            handleForgotten();
+            return;
+          }
           resolveAndRender(mountEl);
         },
         function () {
@@ -289,6 +551,11 @@ define(
       );
     }
 
-    return { start: start };
+    return {
+      start: start,
+      checkSession: checkSession,
+      stopWatcher: stopWatcher,
+      SESSION_CHECK_INTERVAL_MS: SESSION_CHECK_INTERVAL_MS,
+    };
   }
 );

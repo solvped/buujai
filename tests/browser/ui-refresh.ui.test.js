@@ -26,18 +26,18 @@ function activeDoughnut(env) {
   return doughnuts[doughnuts.length - 1];
 }
 
-function reportDb() {
+async function reportDb() {
   const db = openDatabase(':memory:');
-  const tag = seedTag(db, 'groceries', '#198754');
-  const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-  assignTag(db, tx, tag, 'manual');
-  seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Salary', amountMinor: 500000 });
+  const tag = await seedTag(db, 'groceries', '#198754');
+  const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+  await assignTag(db, tx, tag, 'manual');
+  await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Salary', amountMinor: 500000 });
   return { db, tag, tx };
 }
 
 describe('006 UI refresh — shell, navigation & icons', () => {
   test('authenticated boot renders the shell, 6 nav links, Overview title and one h1', async () => {
-    const { db } = reportDb();
+    const { db } = await reportDb();
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#monthly-bar'), { label: 'yearly report rendered' });
 
@@ -52,11 +52,11 @@ describe('006 UI refresh — shell, navigation & icons', () => {
       '#/import',
       '#/tags',
       '#/rules',
-      '#/privacy',
+      '#/redaction',
     ]);
-    const privacyLink = env.$('#app-nav a.app-nav-link[data-nav="privacy"]');
+    const privacyLink = env.$('#app-nav a.app-nav-link[data-nav="redaction"]');
     expect(privacyLink).toBeTruthy();
-    expect(privacyLink.getAttribute('href')).toBe('#/privacy');
+    expect(privacyLink.getAttribute('href')).toBe('#/redaction');
     expect(privacyLink.querySelector('svg.app-icon use[href="#icon-privacy"]')).toBeTruthy();
     expect(env.$('#app-topbar-title').textContent.trim()).toBe('Overview');
 
@@ -93,7 +93,7 @@ describe('006 UI refresh — shell, navigation & icons', () => {
       ['#/import', 'Import', 'import'],
       ['#/tags', 'Tags', 'tags'],
       ['#/rules', 'Rules', 'rules'],
-      ['#/privacy', 'Privacy', 'privacy'],
+      ['#/redaction', 'Redaction', 'redaction'],
     ];
     for (const [hash, title, key] of expected) {
       await env.goto(hash);
@@ -210,7 +210,11 @@ describe('006 UI refresh — auth layout', () => {
     env.type(env.$('#login-email'), EMAIL);
     env.type(env.$('#login-password'), PASSWORD);
     env.click(env.$('#login-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'shell after login' });
+    await env.waitFor(() => env.$('#recovery-kit-modal'), { label: 'recovery kit after first login', timeout: 12000 });
+    env.click(env.$('#recovery-kit-download'));
+    await env.waitFor(() => env.$('#recovery-kit-confirm').disabled === false, { label: 'Continue enabled' });
+    env.click(env.$('#recovery-kit-confirm'));
+    await env.waitFor(() => env.$('#nav-user-email'), { label: 'shell after login', timeout: 12000 });
     expect(env.$('#app-nav')).toBeTruthy();
     expect(env.$('#nav-user-email').textContent.trim()).toBe(EMAIL);
     expect(env.$('#app-shell').classList.contains('app-shell--auth')).toBe(false);
@@ -219,7 +223,7 @@ describe('006 UI refresh — auth layout', () => {
 
 describe('006 UI refresh — reports styling & charts', () => {
   test('stat cards, cards, toolbar and chart/doughnut structure follow the refresh', async () => {
-    const { db, tag } = reportDb();
+    const { db, tag } = await reportDb();
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#monthly-bar') && env.$$('th[data-month]').length === 12, {
       label: 'yearly report',
@@ -262,7 +266,7 @@ describe('006 UI refresh — reports styling & charts', () => {
   });
 
   test('bar chart uses the palette and toggling series rebuilds it without a network request', async () => {
-    const { db } = reportDb();
+    const { db } = await reportDb();
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#monthly-bar') && activeBar(env), { label: 'bar chart' });
 
@@ -287,7 +291,7 @@ describe('006 UI refresh — reports styling & charts', () => {
   });
 
   test('doughnut options use the 70% cutout, white borders and no built-in legend', async () => {
-    const { db } = reportDb();
+    const { db } = await reportDb();
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#monthly-bar') && activeDoughnut(env), { label: 'doughnut' });
 
@@ -301,9 +305,9 @@ describe('006 UI refresh — reports styling & charts', () => {
 
   test('monthly detail has the context label, cards and pagination footer, and no breadcrumb or Days card', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries', '#198754');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, tx, tag, 'manual');
+    const tag = await seedTag(db, 'groceries', '#198754');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, tx, tag, 'manual');
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await env.waitFor(() => env.$('#page-next') && env.$('#report-context'), { label: 'monthly view' });
 
@@ -350,8 +354,8 @@ describe('006 UI refresh — reports styling & charts', () => {
 describe('006 UI refresh — transactions, tags, rules', () => {
   test('transactions list uses cards, has no in-content h1, and keeps bulk delete text/state', async () => {
     const db = openDatabase(':memory:');
-    const a = seedTransaction(db, { title: 'One', occurredOn: YEAR + '-03-01' });
-    const b = seedTransaction(db, { title: 'Two', occurredOn: YEAR + '-03-02' });
+    const a = await seedTransaction(db, { title: 'One', occurredOn: YEAR + '-03-01' });
+    const b = await seedTransaction(db, { title: 'Two', occurredOn: YEAR + '-03-02' });
     const env = await createEnv({ hash: '#/transactions', db });
     await env.waitFor(() => env.$('tr[data-transaction-id="' + a + '"]'), { label: 'transactions list' });
 
@@ -383,10 +387,10 @@ describe('006 UI refresh — transactions, tags, rules', () => {
 
   test('transaction tag chips use the new markup and editing still works', async () => {
     const db = openDatabase(':memory:');
-    const tagA = seedTag(db, 'groceries', '#ffffff');
-    const tagB = seedTag(db, 'travel', '#2b7fff');
-    const tx = seedTransaction(db, { title: 'REWE', occurredOn: YEAR + '-03-01' });
-    assignTag(db, tx, tagA, 'manual');
+    const tagA = await seedTag(db, 'groceries', '#ffffff');
+    const tagB = await seedTag(db, 'travel', '#2b7fff');
+    const tx = await seedTransaction(db, { title: 'REWE', occurredOn: YEAR + '-03-01' });
+    await assignTag(db, tx, tagA, 'manual');
     const env = await createEnv({ hash: '#/transactions', db });
     await env.waitFor(() => env.$('tr[data-transaction-id="' + tx + '"]'), { label: 'transactions list' });
 
@@ -432,8 +436,8 @@ describe('006 UI refresh — transactions, tags, rules', () => {
 
   test('tags and rules lists have toolbars, card-wrapped tables, no in-content h1, and working modals', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries', '#198754');
-    seedRule(db, { tagId: tag, pattern: 'REWE' });
+    const tag = await seedTag(db, 'groceries', '#198754');
+    await seedRule(db, { tagId: tag, pattern: 'REWE' });
 
     const tagsEnv = await createEnv({ hash: '#/tags', db });
     await tagsEnv.waitFor(() => tagsEnv.$('tr[data-tag-id="' + tag + '"]'), { label: 'tags list' });
@@ -491,9 +495,9 @@ describe('006 UI refresh — transactions, tags, rules', () => {
   });
   test('row action groups and buttons use identical classes across all three tables', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries', '#198754');
-    seedRule(db, { tagId: tag, pattern: 'REWE' });
-    seedTransaction(db, { title: 'REWE', occurredOn: YEAR + '-03-01' });
+    const tag = await seedTag(db, 'groceries', '#198754');
+    await seedRule(db, { tagId: tag, pattern: 'REWE' });
+    await seedTransaction(db, { title: 'REWE', occurredOn: YEAR + '-03-01' });
 
     function assertRowActions(row, label) {
       const groups = Array.from(row.querySelectorAll('.btn-group'));
@@ -571,7 +575,7 @@ describe('006 UI refresh — import wizard', () => {
 
 describe('006 UI refresh — network surface regression', () => {
   test('UI interactions only issue /api/... requests', async () => {
-    const { db } = reportDb();
+    const { db } = await reportDb();
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#monthly-bar') && env.$$('th[data-month]').length === 12, {
       label: 'yearly report',

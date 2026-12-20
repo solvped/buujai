@@ -15,7 +15,30 @@ import {
   parseSessionCookie,
   userCount,
   isHttpsRequest,
+  MAX_USER_AGENT_LENGTH,
+  resolveUserAgent,
 } from '../services/auth.js';
+
+/**
+ * Validate the optional body `userAgent` and resolve the effective agent.
+ * @param {Request} req
+ * @param {any} body
+ * @returns {string}
+ */
+function resolveRequestUserAgent(req, body) {
+  let bodyAgent = '';
+  if (body && typeof body === 'object' && !Array.isArray(body) && Object.prototype.hasOwnProperty.call(body, 'userAgent')) {
+    if (typeof body.userAgent !== 'string' || body.userAgent.length > MAX_USER_AGENT_LENGTH) {
+      throw new ApiError(
+        'INVALID_USER_AGENT',
+        `userAgent must be a string of at most ${MAX_USER_AGENT_LENGTH} characters`,
+        422
+      );
+    }
+    bodyAgent = body.userAgent;
+  }
+  return resolveUserAgent(bodyAgent, req.headers.get('user-agent'));
+}
 
 /**
  * JSON response with a `Set-Cookie` header (Response.json headers are not
@@ -28,8 +51,33 @@ import {
 function jsonWithCookie(data, cookie, status) {
   return new Response(JSON.stringify({ data }), {
     status,
-    headers: { 'content-type': 'application/json', 'set-cookie': cookie },
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': cookie },
   });
+}
+
+/**
+ * @param {import('bun:sqlite').Database} db
+ * @returns {boolean}
+ */
+function vaultExists(db) {
+  const table = db
+    .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'data_vault'")
+    .get();
+  if (!table) return false;
+  return !!db.query('SELECT id FROM data_vault WHERE id = 1').get();
+}
+
+/**
+ * @param {import('bun:sqlite').Database} db
+ * @returns {boolean}
+ */
+function migrationRequired(db) {
+  const table = db
+    .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'app_meta'")
+    .get();
+  if (!table) return false;
+  const row = db.query("SELECT value FROM app_meta WHERE key = 'data_migration'").get();
+  return !!row && row.value === 'pending';
 }
 
 /**
@@ -42,20 +90,27 @@ export async function getSession(req, { db }) {
   const token = parseSessionCookie(req.headers.get('cookie'));
   const session = findSession(db, token);
   const setupRequired = userCount(db) === 0;
+  const flags = setupRequired
+    ? { vaultExists: false, migrationRequired: false }
+    : { vaultExists: vaultExists(db), migrationRequired: migrationRequired(db) };
 
-  if (session) {
+  if (session && !session.revoked) {
     return ok({
       authenticated: true,
+      forgotten: false,
       setupRequired: false,
       user: session.user,
       expiresAt: session.expiresAt,
+      ...flags,
     });
   }
   return ok({
     authenticated: false,
+    forgotten: !!(session && session.revoked && session.forgotten),
     setupRequired,
     user: null,
     expiresAt: null,
+    ...flags,
   });
 }
 
@@ -68,6 +123,7 @@ export async function getSession(req, { db }) {
  */
 export async function setup(req, { db }) {
   const body = await readJson(req);
+  const userAgent = resolveRequestUserAgent(req, body);
   const email = validateEmail(body.email);
   const password = validatePassword(body.password);
 
@@ -88,8 +144,13 @@ export async function setup(req, { db }) {
       .query('INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)')
       .run(email, passwordHash, now);
     const userId = Number(inserted.lastInsertRowid);
-    db.query('UPDATE transactions SET user_id = ? WHERE user_id IS NULL').run(userId);
-    const session = createSession(db, userId);
+    const legacyTransactions = db
+      .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'transactions'")
+      .get();
+    if (legacyTransactions) {
+      db.query('UPDATE transactions SET user_id = ? WHERE user_id IS NULL').run(userId);
+    }
+    const session = createSession(db, userId, userAgent);
     return { userId, createdAt: now, session };
   })();
 
@@ -109,6 +170,7 @@ export async function setup(req, { db }) {
  */
 export async function login(req, { db }) {
   const body = await readJson(req);
+  const userAgent = resolveRequestUserAgent(req, body);
   const emailRaw = body.email;
   const passwordRaw = body.password;
 
@@ -142,7 +204,7 @@ export async function login(req, { db }) {
   if (!okPassword) throw invalid();
 
   const secure = isHttpsRequest(req);
-  const session = createSession(db, user.id);
+  const session = createSession(db, user.id, userAgent);
   return jsonWithCookie(
     {
       user: { id: user.id, email: user.email, createdAt: user.created_at },
@@ -199,5 +261,8 @@ export async function logout(req, { db }) {
   const token = parseSessionCookie(req.headers.get('cookie'));
   if (token) deleteSession(db, token);
   const secure = isHttpsRequest(req);
-  return new Response(null, { status: 204, headers: { 'set-cookie': clearCookieHeader(secure) } });
+  return new Response(null, {
+    status: 204,
+    headers: { 'cache-control': 'no-store', 'set-cookie': clearCookieHeader(secure) },
+  });
 }

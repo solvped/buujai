@@ -1,19 +1,17 @@
 /**
- * Shared transaction row actions (Edit / Edit tags / Delete).
- *
- * Used by the Transactions list and the monthly report so both lists open the
- * same modals, validate identically, show the same toasts, and call the same
- * `api.transactions.*` endpoints.
+ * Shared transaction row actions (Edit / Edit tags / Delete) backed by the
+ * local encrypted store + pure transaction utilities.
  */
 define([
-  '../api',
+  '../components/encrypted-store',
+  '../util/transactions',
   '../util/money',
   '../util/toast',
   './tag-chips',
   'bootstrap',
   'hbs!templates/transaction-edit-modal',
   'hbs!templates/transaction-delete-modal',
-], function (api, money, toast, tagChips, bootstrap, editTpl, deleteTpl) {
+], function (store, transactionsUtil, money, toast, tagChips, bootstrap, editTpl, deleteTpl) {
   'use strict';
 
   /** @param {unknown} value @returns {string} */
@@ -28,16 +26,15 @@ define([
    * @param {{
    *   root: HTMLElement,
    *   modalContainer: HTMLElement,
-   *   findTransaction: (id: number) => object|null,
-   *   tags: Array<{id:number,name:string,color?:string}>,
-   *   onChanged?: (change: {kind: 'updated'|'deleted'|'tags', id: number}) => void,
+   *   findTransaction: (id: string) => object|null,
+   *   tags: Array<{id:string,name:string,color?:string}>,
+   *   onChanged?: (change: {kind: 'updated'|'deleted'|'tags', id: string}) => void,
    *   onError?: (err: {code?: string, message?: string}) => void
    * }} opts
    */
   function bindRowActions(opts) {
     var container = opts.modalContainer;
     if (!opts.root || !container) return;
-
     var editBusy = false;
     var deleteBusy = false;
 
@@ -60,19 +57,13 @@ define([
       }
     }
 
-    // -----------------------------------------------------------------------
-    // Edit modal
-    // -----------------------------------------------------------------------
-
     function submitEdit(modalEl, modal, transaction) {
       if (editBusy) return;
       var errorEl = modalEl.querySelector('#edit-error');
       var dateValue = String(modalEl.querySelector('#edit-occurred-on').value || '');
       var titleValue = String(modalEl.querySelector('#edit-title').value || '');
       var amountValue = String(modalEl.querySelector('#edit-amount').value || '');
-
       if (errorEl) errorEl.innerHTML = '';
-
       if (titleValue.trim() === '') {
         showEditError(errorEl, 'Title is required');
         return;
@@ -86,17 +77,31 @@ define([
         showEditError(errorEl, 'Date is required');
         return;
       }
-
       editBusy = true;
       var submit = modalEl.querySelector('#edit-submit');
       addSpinner(submit);
 
-      api.transactions
-        .update({
-          id: transaction.id,
-          occurredOn: dateValue.trim(),
-          title: titleValue.trim(),
-          amountMinor: parsed.minor,
+      var current = store.get(transaction.id);
+      var rules = store.getAll('tag_rule');
+      if (!current) {
+        editBusy = false;
+        if (submit) submit.disabled = false;
+        showEditError(errorEl, 'Transaction not found');
+        return;
+      }
+      transactionsUtil
+        .updateTransaction(
+          current,
+          {
+            occurredOn: dateValue.trim(),
+            title: titleValue.trim(),
+            amountMinor: parsed.minor,
+          },
+          rules,
+          new Date().toISOString()
+        )
+        .then(function (updated) {
+          return store.save('transaction', updated);
         })
         .then(function () {
           editBusy = false;
@@ -107,6 +112,8 @@ define([
         .catch(function (err) {
           editBusy = false;
           if (submit) submit.disabled = false;
+          var spinner = submit ? submit.querySelector('.spinner-border') : null;
+          if (spinner) spinner.remove();
           showEditError(errorEl, err && err.message ? err.message : 'Could not update transaction');
         });
     }
@@ -126,19 +133,12 @@ define([
       if (dateInput) dateInput.value = transaction.occurredOn;
       if (titleInput) titleInput.value = transaction.title;
       if (amountInput) amountInput.value = amountText;
-
       var modal = new bootstrap.Modal(modalEl);
       modalEl.addEventListener('hidden.bs.modal', function () {
         if (container.firstElementChild === modalEl) container.innerHTML = '';
       });
-
       var cancel = modalEl.querySelector('#edit-cancel');
-      if (cancel) {
-        cancel.addEventListener('click', function () {
-          modal.hide();
-        });
-      }
-
+      if (cancel) cancel.addEventListener('click', function () { modal.hide(); });
       var form = modalEl.querySelector('#transaction-edit-form');
       if (form) {
         form.addEventListener('submit', function (event) {
@@ -146,7 +146,6 @@ define([
           submitEdit(modalEl, modal, transaction);
         });
       }
-
       var submit = modalEl.querySelector('#edit-submit');
       if (submit) {
         submit.addEventListener('click', function (event) {
@@ -154,13 +153,8 @@ define([
           submitEdit(modalEl, modal, transaction);
         });
       }
-
       modal.show();
     }
-
-    // -----------------------------------------------------------------------
-    // Tag editor
-    // -----------------------------------------------------------------------
 
     function openTagEditor(transaction) {
       tagChips.openEditor({
@@ -173,18 +167,13 @@ define([
       });
     }
 
-    // -----------------------------------------------------------------------
-    // Delete confirmation modal
-    // -----------------------------------------------------------------------
-
     function confirmDelete(modalEl, modal, id) {
       if (deleteBusy) return;
       deleteBusy = true;
       var confirmButton = modalEl.querySelector('#delete-confirm-button');
       addSpinner(confirmButton);
-
-      api.transactions
-        .delete({ id: id })
+      store
+        .remove(id)
         .then(function () {
           deleteBusy = false;
           modal.hide();
@@ -206,46 +195,33 @@ define([
       modalEl.addEventListener('hidden.bs.modal', function () {
         if (container.firstElementChild === modalEl) container.innerHTML = '';
       });
-
       var cancel = modalEl.querySelector('#delete-cancel-button');
-      if (cancel) {
-        cancel.addEventListener('click', function () {
-          modal.hide();
-        });
-      }
-
+      if (cancel) cancel.addEventListener('click', function () { modal.hide(); });
       var confirm = modalEl.querySelector('#delete-confirm-button');
       if (confirm) {
         confirm.addEventListener('click', function () {
           confirmDelete(modalEl, modal, transaction.id);
         });
       }
-
       modal.show();
     }
 
-    // -----------------------------------------------------------------------
-    // Row action delegation
-    // -----------------------------------------------------------------------
-
     Array.prototype.forEach.call(opts.root.querySelectorAll('[data-action="edit-tags"]'), function (button) {
-      var id = Number(button.getAttribute('data-transaction-id'));
+      var id = button.getAttribute('data-transaction-id');
       button.addEventListener('click', function () {
         var transaction = opts.findTransaction(id);
         if (transaction) openTagEditor(transaction);
       });
     });
-
     Array.prototype.forEach.call(opts.root.querySelectorAll('[data-action="edit-transaction"]'), function (button) {
-      var id = Number(button.getAttribute('data-transaction-id'));
+      var id = button.getAttribute('data-transaction-id');
       button.addEventListener('click', function () {
         var transaction = opts.findTransaction(id);
         if (transaction) openEditModal(transaction);
       });
     });
-
     Array.prototype.forEach.call(opts.root.querySelectorAll('[data-action="delete-transaction"]'), function (button) {
-      var id = Number(button.getAttribute('data-transaction-id'));
+      var id = button.getAttribute('data-transaction-id');
       button.addEventListener('click', function () {
         var transaction = opts.findTransaction(id);
         if (transaction) openDeleteModal(transaction);

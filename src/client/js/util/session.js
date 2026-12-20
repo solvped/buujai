@@ -14,7 +14,12 @@ define(['../api'], function (api) {
     loaded: false,
     expiresAt: null,
     notice: null,
+    vaultExists: false,
+    migrationRequired: false,
+    forgotten: false,
   };
+
+  var SESSION_CHECK_INTERVAL_MS = 60000;
 
   /** @type {Array<function(object): void>} */
   var listeners = [];
@@ -46,6 +51,9 @@ define(['../api'], function (api) {
       state.authenticated = !!(data && data.authenticated);
       state.setupRequired = !!(data && data.setupRequired);
       state.expiresAt = data && data.expiresAt ? data.expiresAt : null;
+      state.vaultExists = !!(data && data.vaultExists);
+      state.migrationRequired = !!(data && data.migrationRequired);
+      state.forgotten = !!(data && data.forgotten);
       state.loaded = true;
       emit();
       return state;
@@ -62,15 +70,28 @@ define(['../api'], function (api) {
     state.authenticated = !!user;
     state.setupRequired = false;
     state.expiresAt = expiresAt || null;
+    state.forgotten = false;
     state.loaded = true;
     emit();
   }
 
-  /** Clear the in-memory user (logout or session expiry). */
+  /**
+   * Update the non-secret vault status flags returned by GET /api/session.
+   * @param {{vaultExists?: boolean, migrationRequired?: boolean}} flags
+   */
+  function setVaultFlags(flags) {
+    var source = flags || {};
+    if (source.vaultExists !== undefined) state.vaultExists = !!source.vaultExists;
+    if (source.migrationRequired !== undefined) state.migrationRequired = !!source.migrationRequired;
+    emit();
+  }
+
+  /** Clear the in-memory user (logout or session expiry). Vault flags remain. */
   function clear() {
     state.user = null;
     state.authenticated = false;
     state.expiresAt = null;
+    state.forgotten = false;
     emit();
   }
 
@@ -97,9 +118,11 @@ define(['../api'], function (api) {
   }
 
   return {
+    SESSION_CHECK_INTERVAL_MS: SESSION_CHECK_INTERVAL_MS,
     getState: getState,
     refresh: refresh,
     setUser: setUser,
+    setVaultFlags: setVaultFlags,
     clear: clear,
     setNotice: setNotice,
     clearNotice: clearNotice,

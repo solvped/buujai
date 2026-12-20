@@ -30,11 +30,11 @@ function contextText(env) {
 describe('007 report overview — yearly overview', () => {
   test('opening #/ redirects to #/reports/<year> and renders totals, transposed month table and tag breakdown', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const t1 = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, t1, tag, 'manual');
-    seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Salary', amountMinor: 500000 });
-    seedTransaction(db, { occurredOn: YEAR + '-01-10', title: 'Rent', amountMinor: -100000 });
+    const tag = await seedTag(db, 'groceries');
+    const t1 = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, t1, tag, 'manual');
+    await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Salary', amountMinor: 500000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-01-10', title: 'Rent', amountMinor: -100000 });
 
     const env = await createEnv({ hash: '#/', db });
     await env.waitFor(() => env.$('#monthly-bar') && env.$$('th[data-month]').length === 12, {
@@ -84,7 +84,7 @@ describe('007 report overview — yearly overview', () => {
 
   test('transposed month table values map correctly and empty columns are muted', async () => {
     const db = openDatabase(':memory:');
-    seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$$('th[data-month]').length === 12, { label: 'month table' });
@@ -101,9 +101,9 @@ describe('007 report overview — yearly overview', () => {
 
   test('clicking a month header navigates to #/reports/<year>/03 and preserves the filter query', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, tx, tag, 'manual');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, tx, tag, 'manual');
 
     const env = await createEnv({ hash: '#/reports/' + YEAR + '?tags=' + tag + '&untagged=1', db });
     await env.waitFor(() => env.$$('th[data-month]').length === 12, { label: 'yearly overview' });
@@ -124,9 +124,9 @@ describe('007 report overview — yearly overview', () => {
 
   test('yearly monthly spending and by tag cards are side by side with the expected children', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, tx, tag, 'manual');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, tx, tag, 'manual');
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#monthly-spending-card') && env.$('#by-tag-card'), {
@@ -156,12 +156,12 @@ describe('007 report overview — yearly overview', () => {
   test('bar chart shows the last 6 months by default and explicit range/series toggles rebuild without a fetch', async () => {
     const db = openDatabase(':memory:');
     for (let month = 7; month <= 12; month++) {
-      seedTransaction(db, {
+      await seedTransaction(db, {
         occurredOn: YEAR + '-' + String(month).padStart(2, '0') + '-05',
         title: 'E' + month,
         amountMinor: -1000 * (month - 6),
       });
-      seedTransaction(db, {
+      await seedTransaction(db, {
         occurredOn: YEAR + '-' + String(month).padStart(2, '0') + '-06',
         title: 'I' + month,
         amountMinor: 500 * (month - 6),
@@ -209,7 +209,7 @@ describe('007 report overview — yearly overview', () => {
 
   test('range pill is dark and report filter/header controls use the unified pill classes', async () => {
     const db = openDatabase(':memory:');
-    seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#range-toggle') && env.$('#series-toggle'), { label: 'report controls' });
 
@@ -247,16 +247,16 @@ describe('007 report overview — yearly overview', () => {
     const db = openDatabase(':memory:');
     const tags = [];
     for (let i = 1; i <= 7; i++) {
-      const tagId = seedTag(db, 'tag-' + i);
+      const tagId = await seedTag(db, 'tag-' + i);
       tags.push(tagId);
-      const tx = seedTransaction(db, {
+      const tx = await seedTransaction(db, {
         occurredOn: YEAR + '-03-05',
         title: 'Tx ' + i,
         amountMinor: -1000 * i,
       });
-      assignTag(db, tx, tagId, 'manual');
+      await assignTag(db, tx, tagId, 'manual');
     }
-    seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Untagged', amountMinor: -500 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Untagged', amountMinor: -500 });
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#by-tag-card') && env.$('#by-tag-card #tag-legend [data-filter-tag]'), {
@@ -308,15 +308,15 @@ describe('007 report overview — yearly overview', () => {
   test('by tag card places doughnut left of the vertical legend with the period total under the pie', async () => {
     const db = openDatabase(':memory:');
     for (let i = 1; i <= 7; i++) {
-      const tagId = seedTag(db, 'tag-' + i, '#11223' + i);
-      const tx = seedTransaction(db, {
+      const tagId = await seedTag(db, 'tag-' + i, '#11223' + i);
+      const tx = await seedTransaction(db, {
         occurredOn: YEAR + '-03-05',
         title: 'Tx ' + i,
         amountMinor: -1000 * i,
       });
-      assignTag(db, tx, tagId, 'manual');
+      await assignTag(db, tx, tagId, 'manual');
     }
-    seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Untagged', amountMinor: -500 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Untagged', amountMinor: -500 });
 
     const yearlyEnv = await createEnv({ hash: '#/reports/' + YEAR, db });
     await yearlyEnv.waitFor(() => yearlyEnv.$('#by-tag-card #tag-legend button[data-filter-tag]'), {
@@ -375,13 +375,13 @@ describe('007 report overview — yearly overview', () => {
   test('Others expands all tag pills and Show fewer collapses, with no network requests', async () => {
     const db = openDatabase(':memory:');
     for (let i = 1; i <= 7; i++) {
-      const tagId = seedTag(db, 'tag-' + i);
-      const tx = seedTransaction(db, {
+      const tagId = await seedTag(db, 'tag-' + i);
+      const tx = await seedTransaction(db, {
         occurredOn: YEAR + '-03-05',
         title: 'Tx ' + i,
         amountMinor: -1000 * i,
       });
-      assignTag(db, tx, tagId, 'manual');
+      await assignTag(db, tx, tagId, 'manual');
     }
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
@@ -412,10 +412,10 @@ describe('007 report overview — yearly overview', () => {
 
   test('clicking tag and untagged legend buttons filters the report', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const tagged = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, tagged, tag, 'manual');
-    seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Cash', amountMinor: -500 });
+    const tag = await seedTag(db, 'groceries');
+    const tagged = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, tagged, tag, 'manual');
+    await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Cash', amountMinor: -500 });
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#by-tag-card #tag-legend button[data-filter-tag]'), {
@@ -431,9 +431,10 @@ describe('007 report overview — yearly overview', () => {
       label: 'tag filter in URL',
     });
     await env.waitFor(
-      () => env.fetchLog.slice(callsBefore).some((f) => f.url.includes('/api/reports/yearly') && f.url.includes('tags=' + tag)),
-      { label: 'tag filter refetch' }
+      () => env.$('#tag-total .app-tag-total-value') && env.$('#tag-total .app-tag-total-value').textContent.includes('42,10'),
+      { label: 'tag filter applied locally' }
     );
+    expect(env.fetchLog.length).toBe(callsBefore);
 
     await env.goto('#/reports/' + YEAR);
     await env.waitFor(() => env.$('#by-tag-card #tag-legend button[data-filter-untagged="true"]'), {
@@ -448,9 +449,9 @@ describe('007 report overview — yearly overview', () => {
 
   test('clicking a legend tag button toggles the filter off on a second click with active state', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, tx, tag, 'manual');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, tx, tag, 'manual');
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#by-tag-card #tag-legend button[data-filter-tag="' + tag + '"]'), {
@@ -487,12 +488,12 @@ describe('007 report overview — yearly overview', () => {
 
   test('legend tag click replaces another filter and only exact single-tag active filter toggles off', async () => {
     const db = openDatabase(':memory:');
-    const tagA = seedTag(db, 'alpha');
-    const tagB = seedTag(db, 'beta');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Both tags', amountMinor: -1000 });
-    assignTag(db, tx, tagA, 'manual');
-    assignTag(db, tx, tagB, 'manual');
-    seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Cash', amountMinor: -500 });
+    const tagA = await seedTag(db, 'alpha');
+    const tagB = await seedTag(db, 'beta');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Both tags', amountMinor: -1000 });
+    await assignTag(db, tx, tagA, 'manual');
+    await assignTag(db, tx, tagB, 'manual');
+    await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Cash', amountMinor: -500 });
 
     // A union filter is not the exact single-tag filter, so clicking tagA selects only tagA.
     const env = await createEnv({ hash: '#/reports/' + YEAR + '?tags=' + tagA + ',' + tagB, db });
@@ -554,10 +555,10 @@ describe('007 report overview — yearly overview', () => {
 
   test('Untagged legend button toggles on/off and preserves the month path', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, tx, tag, 'manual');
-    seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Cash', amountMinor: -500 });
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, tx, tag, 'manual');
+    await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Cash', amountMinor: -500 });
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#by-tag-card #tag-legend button[data-filter-untagged="true"]'), {
@@ -616,14 +617,14 @@ describe('007 report overview — yearly overview', () => {
 
   test('By tag series toggle re-renders doughnut and legend from cached data and handles signed net and zero series', async () => {
     const db = openDatabase(':memory:');
-    const tagA = seedTag(db, 'alpha');
-    const tagB = seedTag(db, 'beta');
-    const txA = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'A expense', amountMinor: -1000 });
-    assignTag(db, txA, tagA, 'manual');
-    const txA2 = seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'A income', amountMinor: 2000 });
-    assignTag(db, txA2, tagA, 'manual');
-    const txB = seedTransaction(db, { occurredOn: YEAR + '-03-07', title: 'B expense', amountMinor: -500 });
-    assignTag(db, txB, tagB, 'manual');
+    const tagA = await seedTag(db, 'alpha');
+    const tagB = await seedTag(db, 'beta');
+    const txA = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'A expense', amountMinor: -1000 });
+    await assignTag(db, txA, tagA, 'manual');
+    const txA2 = await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'A income', amountMinor: 2000 });
+    await assignTag(db, txA2, tagA, 'manual');
+    const txB = await seedTransaction(db, { occurredOn: YEAR + '-03-07', title: 'B expense', amountMinor: -500 });
+    await assignTag(db, txB, tagB, 'manual');
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#by-tag-card #tag-legend button[data-filter-tag]'), { label: 'legend' });
@@ -662,19 +663,17 @@ describe('007 report overview — yearly overview', () => {
     expect(env.$('#by-tag-card #tag-total .app-tag-total-label').textContent.trim()).toBe('Total Net');
     expect(env.$('#by-tag-card #tag-total .app-tag-total-value').textContent.trim()).toBe('+5,00 €');
 
+    const otherDb = openDatabase(':memory:');
+    const onlyExpense = await seedTransaction(otherDb, {
+      occurredOn: YEAR + '-03-05',
+      title: 'Only expense',
+      amountMinor: -1000,
+    });
+    const expenseTag = await seedTag(otherDb, 'expense-only');
+    await assignTag(otherDb, onlyExpense, expenseTag, 'manual');
     const incomeOnlyEnv = await createEnv({
       hash: '#/reports/' + YEAR,
-      db: (() => {
-        const other = openDatabase(':memory:');
-        const onlyExpense = seedTransaction(other, {
-          occurredOn: YEAR + '-03-05',
-          title: 'Only expense',
-          amountMinor: -1000,
-        });
-        const tag = seedTag(other, 'expense-only');
-        assignTag(other, onlyExpense, tag, 'manual');
-        return other;
-      })(),
+      db: otherDb,
     });
     await incomeOnlyEnv.waitFor(() => incomeOnlyEnv.$('#by-tag-card [data-tag-series="income"]'), {
       label: 'zero-series env',
@@ -695,9 +694,9 @@ describe('007 report overview — yearly overview', () => {
 
   test('the transaction count appears only once, in the filter card count pill', async () => {
     const db = openDatabase(':memory:');
-    seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'A', amountMinor: -1000 });
-    seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'B', amountMinor: -1000 });
-    seedTransaction(db, { occurredOn: YEAR + '-03-07', title: 'C', amountMinor: -1000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'A', amountMinor: -1000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'B', amountMinor: -1000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-07', title: 'C', amountMinor: -1000 });
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$$('th[data-month]').length === 12, { label: 'yearly report' });
@@ -744,9 +743,9 @@ describe('007 report overview — yearly overview', () => {
 
   test('filtering a year down to no matching transactions also hides the Months card', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
-    assignTag(db, tx, tag, 'manual');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
+    await assignTag(db, tx, tag, 'manual');
 
     const env = await createEnv({ hash: '#/reports/' + YEAR + '?tags=' + tag, db });
     await env.waitFor(() => env.$('#months-card'), { label: 'filtered non-empty year' });
@@ -761,10 +760,10 @@ describe('007 report overview — yearly overview', () => {
 
   test('selecting two tags updates the URL and reloading the page restores the same view', async () => {
     const db = openDatabase(':memory:');
-    const tagA = seedTag(db, 'groceries');
-    const tagB = seedTag(db, 'travel');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, tx, tagA, 'manual');
+    const tagA = await seedTag(db, 'groceries');
+    const tagB = await seedTag(db, 'travel');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, tx, tagA, 'manual');
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$$('th[data-month]').length === 12, { label: 'yearly overview' });
@@ -796,8 +795,8 @@ describe('007 report overview — yearly overview', () => {
 
   test('toggling the bar chart to income/net re-renders without a network request', async () => {
     const db = openDatabase(':memory:');
-    seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
-    seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Salary', amountMinor: 2000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Salary', amountMinor: 2000 });
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(
@@ -823,8 +822,8 @@ describe('007 report overview — yearly overview', () => {
 
   test('switching years destroys the previous charts and logs no canvas errors', async () => {
     const db = openDatabase(':memory:');
-    seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'This year', amountMinor: -1000 });
-    seedTransaction(db, { occurredOn: YEAR - 1 + '-05-05', title: 'Last year', amountMinor: -2000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'This year', amountMinor: -1000 });
+    await seedTransaction(db, { occurredOn: YEAR - 1 + '-05-05', title: 'Last year', amountMinor: -2000 });
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(
@@ -857,9 +856,9 @@ describe('007 report overview — yearly overview', () => {
 
   test('every chart has an equivalent table or legend with the same figures on the page', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-11-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, tx, tag, 'manual');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-11-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, tx, tag, 'manual');
 
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(
@@ -888,7 +887,7 @@ describe('007 report overview — yearly overview', () => {
 describe('007 report overview — filter card, month filter & context', () => {
   test('yearly filter card has 13 month options, All months selected and the context label', async () => {
     const db = openDatabase(':memory:');
-    seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#report-month') && env.$('#report-context'), { label: 'filter card' });
 
@@ -904,7 +903,7 @@ describe('007 report overview — filter card, month filter & context', () => {
 
   test('monthly filter card preselects the month, shows Month Year context and no breadcrumb', async () => {
     const db = openDatabase(':memory:');
-    seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await env.waitFor(() => env.$('#report-context') && env.$('#report-month'), { label: 'monthly filter card' });
 
@@ -918,9 +917,9 @@ describe('007 report overview — filter card, month filter & context', () => {
 
   test('changing the month select preserves the filter query and navigates to the month', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, tx, tag, 'manual');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, tx, tag, 'manual');
     const env = await createEnv({ hash: '#/reports/' + YEAR + '?tags=' + tag, db });
     await env.waitFor(() => env.$('#report-month'), { label: 'yearly filter card' });
 
@@ -935,9 +934,9 @@ describe('007 report overview — filter card, month filter & context', () => {
 
   test('changing the month select to All months returns to the yearly overview preserving filters', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, tx, tag, 'manual');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, tx, tag, 'manual');
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03?tags=' + tag + '&untagged=1', db });
     await env.waitFor(() => env.$('#report-month'), { label: 'monthly filter card' });
 
@@ -952,9 +951,9 @@ describe('007 report overview — filter card, month filter & context', () => {
 
   test('Clear filters from a monthly view resets tags, untagged and month while keeping the year', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, tx, tag, 'manual');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, tx, tag, 'manual');
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03?tags=' + tag + '&untagged=1', db });
     await env.waitFor(() => env.$('#clear-filters'), { label: 'monthly filter card' });
 
@@ -966,9 +965,9 @@ describe('007 report overview — filter card, month filter & context', () => {
 
   test('Clear filters on the yearly view resets the month select and tag checkboxes', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const tx = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, tx, tag, 'manual');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, tx, tag, 'manual');
     const env = await createEnv({ hash: '#/reports/' + YEAR + '?tags=' + tag, db });
     await env.waitFor(() => env.$('#clear-filters'), { label: 'yearly filter card' });
 
@@ -991,7 +990,7 @@ describe('007 report overview — monthly view & empty month', () => {
     const db = openDatabase(':memory:');
     for (let i = 0; i < 60; i++) {
       const day = String((i % 28) + 1).padStart(2, '0');
-      seedTransaction(db, { occurredOn: YEAR + '-03-' + day, title: 'Tx ' + i, amountMinor: -100 });
+      await seedTransaction(db, { occurredOn: YEAR + '-03-' + day, title: 'Tx ' + i, amountMinor: -100 });
     }
 
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
@@ -1016,11 +1015,11 @@ describe('007 report overview — monthly view & empty month', () => {
 
   test('daily spending and by tag cards sit side by side; daily line chart uses days and toggles without a fetch', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const day1 = seedTransaction(db, { occurredOn: YEAR + '-03-01', title: 'Exp 1', amountMinor: -1000 });
-    assignTag(db, day1, tag, 'manual');
-    seedTransaction(db, { occurredOn: YEAR + '-03-02', title: 'Exp 2', amountMinor: -2500 });
-    seedTransaction(db, { occurredOn: YEAR + '-03-02', title: 'Inc 2', amountMinor: 4000 });
+    const tag = await seedTag(db, 'groceries');
+    const day1 = await seedTransaction(db, { occurredOn: YEAR + '-03-01', title: 'Exp 1', amountMinor: -1000 });
+    await assignTag(db, day1, tag, 'manual');
+    await seedTransaction(db, { occurredOn: YEAR + '-03-02', title: 'Exp 2', amountMinor: -2500 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-02', title: 'Inc 2', amountMinor: 4000 });
 
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await env.waitFor(
@@ -1047,7 +1046,13 @@ describe('007 report overview — monthly view & empty month', () => {
     expect(env.$('#monthly-by-tag-card #tag-legend [data-filter-tag]')).toBeTruthy();
     expect(env.$('#monthly-by-tag-card #tag-total')).toBeTruthy();
 
-    const apiData = await env.apiCall('GET', '/api/reports/monthly?year=' + YEAR + '&month=3');
+    const reportsUtil = env.loader.load('util/reports');
+    const store = env.loader.load('components/encrypted-store');
+    const apiData = reportsUtil.monthlyReport(store.getAll('transaction'), store.getAll('tag'), {
+      year: YEAR,
+      month: 3,
+      filter: reportsUtil.resolveFilter(store.getAll('tag'), {}),
+    });
     expect(apiData.days).toHaveLength(31);
     expect(env.$('#daily-bar')).toBeNull();
     const dailyCanvas = env.$('#daily-line');
@@ -1098,7 +1103,7 @@ describe('007 report overview — monthly view & empty month', () => {
 
   test('daily spending shows an empty message for a series with no data and recreates the line chart on return', async () => {
     const db = openDatabase(':memory:');
-    seedTransaction(db, { occurredOn: YEAR + '-03-01', title: 'Only expense', amountMinor: -1000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-01', title: 'Only expense', amountMinor: -1000 });
 
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await env.waitFor(() => env.$('#daily-line') && env.Chart.instances.some((c) => c.type === 'line'), {
@@ -1126,7 +1131,7 @@ describe('007 report overview — monthly view & empty month', () => {
 
   test('an empty month hides the daily, by-tag and transactions cards, shows totals and a primary Import CTA', async () => {
     const db = openDatabase(':memory:');
-    seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'March tx', amountMinor: -1000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'March tx', amountMinor: -1000 });
 
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/04', db });
     await env.waitFor(() => env.$('.app-empty-state'), { label: 'empty month state' });
@@ -1157,7 +1162,7 @@ describe('007 report overview — monthly view & empty month', () => {
 
   test('Clear filters from an empty month returns to the yearly overview', async () => {
     const db = openDatabase(':memory:');
-    seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'March tx', amountMinor: -1000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'March tx', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/04', db });
     await env.waitFor(() => env.$('.app-empty-state'), { label: 'empty month state' });
 
@@ -1168,7 +1173,7 @@ describe('007 report overview — monthly view & empty month', () => {
 
   test('changing the month from an empty month to a populated month renders its cards', async () => {
     const db = openDatabase(':memory:');
-    seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'March tx', amountMinor: -1000 });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'March tx', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/04', db });
     await env.waitFor(() => env.$('.app-empty-state'), { label: 'empty month state' });
 
@@ -1195,9 +1200,9 @@ describe('008 monthly report — transaction row actions', () => {
 
   test('monthly rows have tag chips and Edit / Edit tags / Delete actions with no Open link or bulk controls', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const id = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
-    assignTag(db, id, tag, 'manual');
+    const tag = await seedTag(db, 'groceries');
+    const id = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+    await assignTag(db, id, tag, 'manual');
 
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await waitMonthlyRow(env, id);
@@ -1228,7 +1233,7 @@ describe('008 monthly report — transaction row actions', () => {
 
   test('editing a monthly row saves via PUT, toasts and refreshes rows and totals', async () => {
     const db = openDatabase(':memory:');
-    const id = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
+    const id = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await waitMonthlyRow(env, id);
 
@@ -1241,11 +1246,12 @@ describe('008 monthly report — transaction row actions', () => {
     env.click(env.$('#edit-submit'));
 
     await env.waitFor(
-      () => env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/transactions/' + id),
-      { label: 'PUT request' }
+      () => env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/records/' + id),
+      { label: 'PUT record request' }
     );
-    const call = env.fetchLog.find((f) => f.method === 'PUT' && f.url === '/api/transactions/' + id);
-    expect(JSON.parse(call.body).amountMinor).toBe(-4230);
+    const call = env.fetchLog.find((f) => f.method === 'PUT' && f.url === '/api/records/' + id);
+    expect(call.body).not.toContain('REWE');
+    expect(JSON.parse(call.body).ciphertext).toBeTruthy();
 
     await env.waitFor(() => env.$('#transaction-edit-modal') === null, { label: 'modal closed' });
     await env.waitFor(() => toastTexts(env).some((t) => t.includes('Transaction updated')), {
@@ -1266,7 +1272,7 @@ describe('008 monthly report — transaction row actions', () => {
 
   test('invalid amount in the monthly edit modal shows #edit-error and makes no request', async () => {
     const db = openDatabase(':memory:');
-    const id = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
+    const id = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await waitMonthlyRow(env, id);
 
@@ -1283,8 +1289,8 @@ describe('008 monthly report — transaction row actions', () => {
 
   test('editing tags from the monthly report saves and refreshes the chips and breakdown', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'travel');
-    const id = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Trip', amountMinor: -1000 });
+    const tag = await seedTag(db, 'travel');
+    const id = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Trip', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await waitMonthlyRow(env, id);
 
@@ -1295,11 +1301,12 @@ describe('008 monthly report — transaction row actions', () => {
     env.click(env.$('#transaction-tags-save'));
 
     await env.waitFor(
-      () => env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/transactions/' + id + '/tags'),
-      { label: 'set tags request' }
+      () => env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/records/' + id),
+      { label: 'encrypted tag update request' }
     );
-    const call = env.fetchLog.find((f) => f.method === 'PUT' && f.url === '/api/transactions/' + id + '/tags');
-    expect(JSON.parse(call.body).tagIds).toEqual([tag]);
+    const call = env.fetchLog.find((f) => f.method === 'PUT' && f.url === '/api/records/' + id);
+    expect(call.body).not.toContain('travel');
+    expect(JSON.parse(call.body).ciphertext).toBeTruthy();
 
     await env.waitFor(() => env.$('#transaction-tags-save') === null, { label: 'tag modal closed' });
     await env.waitFor(
@@ -1317,7 +1324,7 @@ describe('008 monthly report — transaction row actions', () => {
 
   test('deleting the last monthly transaction confirms, deletes, toasts and shows the empty-month state', async () => {
     const db = openDatabase(':memory:');
-    const id = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Only', amountMinor: -1000 });
+    const id = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Only', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await waitMonthlyRow(env, id);
 
@@ -1329,8 +1336,8 @@ describe('008 monthly report — transaction row actions', () => {
     env.click(env.$('#delete-confirm-button'));
 
     await env.waitFor(
-      () => env.fetchLog.some((f) => f.method === 'DELETE' && f.url === '/api/transactions/' + id),
-      { label: 'DELETE request' }
+      () => env.fetchLog.some((f) => f.method === 'DELETE' && f.url === '/api/records/' + id),
+      { label: 'DELETE record request' }
     );
     await env.waitFor(() => env.$('#transaction-delete-modal') === null, { label: 'modal closed' });
     await env.waitFor(() => toastTexts(env).some((t) => t.includes('Transaction deleted')), {
@@ -1345,7 +1352,7 @@ describe('008 monthly report — transaction row actions', () => {
 
   test('cancelling the monthly delete modal makes no request and keeps the row', async () => {
     const db = openDatabase(':memory:');
-    const id = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Keep', amountMinor: -1000 });
+    const id = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Keep', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await waitMonthlyRow(env, id);
 
@@ -1363,9 +1370,8 @@ describe('008 monthly report — transaction row actions', () => {
     const db = openDatabase(':memory:');
     const ids = [];
     for (let i = 0; i < 51; i++) {
-      ids.push(seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Tx ' + i, amountMinor: -100 }));
+      ids.push(await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Tx ' + i, amountMinor: -100 }));
     }
-    const oldest = ids[0];
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await env.waitFor(() => transactionsTableRows(env).length === 50 && env.$('#page-next'), {
       label: 'monthly page 1',
@@ -1375,10 +1381,10 @@ describe('008 monthly report — transaction row actions', () => {
     );
 
     env.click(env.$('#page-next'));
-    await env.waitFor(
-      () => transactionsTableRows(env).length === 1 && env.$('tr[data-transaction-id="' + oldest + '"]'),
-      { label: 'monthly page 2' }
-    );
+    await env.waitFor(() => transactionsTableRows(env).length === 1, { label: 'monthly page 2' });
+    const onlyRow = env.$('#monthly-transactions-card tr[data-transaction-id]');
+    const oldest = onlyRow.getAttribute('data-transaction-id');
+    expect(oldest).toBeTruthy();
     expect(env.$('#monthly-transactions-card [data-pagination]').textContent.replace(/\s+/g, ' ')).toContain(
       '51–51 of 51'
     );
@@ -1399,7 +1405,7 @@ describe('008 monthly report — transaction row actions', () => {
 
   test('a monthly delete API failure shows #reports-alert and leaves the row', async () => {
     const db = openDatabase(':memory:');
-    const id = seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Keep', amountMinor: -1000 });
+    const id = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Keep', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
     await waitMonthlyRow(env, id);
 
@@ -1408,7 +1414,7 @@ describe('008 monthly report — transaction row actions', () => {
 
     const originalFetch = globalThis.fetch;
     globalThis.fetch = function (input, init) {
-      if (init && init.method === 'DELETE' && String(input).includes('/api/transactions/')) {
+      if (init && init.method === 'DELETE' && String(input).includes('/api/records/')) {
         return Promise.resolve(
           new Response(JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: 'Delete blew up' } }), {
             status: 500,

@@ -3,7 +3,8 @@
  * detail (`#/reports/:year/:month`). Filter state lives in the URL query string.
  */
 define([
-  '../api',
+  '../components/encrypted-store',
+  '../util/reports',
   '../util/money',
   '../util/query',
   '../util/report-window',
@@ -23,7 +24,8 @@ define([
   'hbs!templates/partials/tag-chip',
   'hbs!templates/partials/pagination',
 ], function (
-  api,
+  store,
+  reportsUtil,
   money,
   query,
   reportWindow,
@@ -39,7 +41,7 @@ define([
 
   /** @type {HTMLElement|null} */
   var el = null;
-  var cache = { years: null, tags: null };
+  var cache = { years: null, tags: null, transactions: null };
   var state = {
     year: null,
     month: null,
@@ -127,52 +129,51 @@ define([
 
   function load() {
     renderLoading();
-    Promise.all([api.reports.years(), api.tags.list({ withCounts: false })])
-      .then(function (results) {
-        cache.years = results[0];
-        cache.tags = results[1].items;
-        if (state.year === null) {
-          state.year = cache.years.default;
-          replaceHash(targetHash());
-        }
-        return fetchReport();
-      })
-      .then(function () {
-        render();
-      })
-      .catch(showError);
+    try {
+      var transactions = store.getAll('transaction');
+      var tags = store.getAll('tag');
+      cache.years = reportsUtil.availableYears(transactions);
+      cache.tags = tags;
+      cache.transactions = transactions;
+      if (state.year === null) {
+        state.year = cache.years.default;
+        replaceHash(targetHash());
+      }
+      fetchReport();
+      render();
+    } catch (err) {
+      showError(err);
+    }
   }
 
   function fetchReport() {
-    var params = { year: state.year };
-    if (state.filter.tags.length) params.tags = state.filter.tags.join(',');
-    if (state.filter.untagged) params.untagged = 'true';
+    cache.transactions = store.getAll('transaction');
+    cache.tags = store.getAll('tag');
+    cache.years = reportsUtil.availableYears(cache.transactions);
+    var filter = reportsUtil.resolveFilter(cache.tags || [], state.filter);
+    var options = { year: state.year, filter: filter };
     if (state.month) {
-      params.month = state.month;
-      params.limit = state.page.limit;
-      params.offset = state.page.offset;
-      return api.reports.monthly(params).then(function (data) {
-        if (
-          data.transactions.length === 0 &&
-          data.transactionsTotal > 0 &&
-          state.page.offset >= data.transactionsTotal
-        ) {
-          state.page.offset = pagination.clampOffset(
-            data.transactionsTotal,
-            state.page.limit,
-            state.page.offset
-          );
-          params.offset = state.page.offset;
-          return api.reports.monthly(params).then(function (retry) {
-            state.monthly = retry;
-          });
-        }
-        state.monthly = data;
-      });
+      options.month = state.month;
+      options.limit = state.page.limit;
+      options.offset = state.page.offset;
+      var data = reportsUtil.monthlyReport(cache.transactions || [], cache.tags || [], options);
+      if (
+        data.transactions.length === 0 &&
+        data.transactionsTotal > 0 &&
+        state.page.offset >= data.transactionsTotal
+      ) {
+        state.page.offset = pagination.clampOffset(
+          data.transactionsTotal,
+          state.page.limit,
+          state.page.offset
+        );
+        options.offset = state.page.offset;
+        data = reportsUtil.monthlyReport(cache.transactions || [], cache.tags || [], options);
+      }
+      state.monthly = data;
+      return;
     }
-    return api.reports.yearly(params).then(function (data) {
-      state.yearly = data;
-    });
+    state.yearly = reportsUtil.yearlyReport(cache.transactions || [], cache.tags || [], options);
   }
 
   function navigate() {
@@ -186,22 +187,24 @@ define([
 
   function refetch() {
     renderLoading();
-    fetchReport()
-      .then(function () {
-        render();
-      })
-      .catch(renderError);
+    try {
+      fetchReport();
+      render();
+    } catch (err) {
+      renderError(err);
+    }
   }
 
   function gotoPage(offset) {
     state.page.offset = Math.max(0, offset);
     state.monthly = null;
     renderLoading();
-    fetchReport()
-      .then(function () {
-        render();
-      })
-      .catch(renderError);
+    try {
+      fetchReport();
+      render();
+    } catch (err) {
+      renderError(err);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -659,7 +662,7 @@ define([
     tagFilter.bind(el, onFilterChange);
 
     Array.prototype.forEach.call(el.querySelectorAll('[data-filter-tag]'), function (row) {
-      var tagId = Number(row.getAttribute('data-filter-tag'));
+      var tagId = row.getAttribute('data-filter-tag');
       function apply() {
         var current = state.filter;
         var isActive = current.tags.length === 1 && current.tags[0] === tagId && !current.untagged;

@@ -1,13 +1,13 @@
 /**
- * "Re-apply to all transactions" dialog: dry-run diff, then apply.
+ * "Re-apply to all transactions" dialog: local dry-run diff, then apply.
  */
 define([
-  '../api',
+  './rule-actions',
   'bootstrap',
   'hbs!templates/reapply-dialog',
   'hbs!templates/rule-simulate-panel',
   'hbs!templates/partials/diff-summary',
-], function (api, bootstrap, dialogTpl, panelTpl) {
+], function (ruleActions, bootstrap, dialogTpl, panelTpl) {
   'use strict';
 
   /**
@@ -21,7 +21,6 @@ define([
     modalEl.addEventListener('hidden.bs.modal', function () {
       container.innerHTML = '';
     });
-
     var bodyEl = modalEl.querySelector('#reapply-body');
     var confirm = modalEl.querySelector('#reapply-confirm');
 
@@ -31,8 +30,8 @@ define([
     }
 
     render({ busy: true });
-    api.tags
-      .reapply({ dryRun: true })
+    ruleActions
+      .reapplyAll(true)
       .then(function (summary) {
         render({ summary: summary });
       })
@@ -42,8 +41,8 @@ define([
 
     confirm.addEventListener('click', function () {
       render({ busy: true });
-      api.tags
-        .reapply({ dryRun: false })
+      ruleActions
+        .reapplyAll(false)
         .then(function (summary) {
           modal.hide();
           if (opts.onApplied) opts.onApplied(summary);
@@ -52,7 +51,6 @@ define([
           render({ error: { message: err.message } });
         });
     });
-
     modal.show();
   }
 

@@ -1,54 +1,170 @@
 import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createEnv, sleep } from './env.js';
-import { seedRule, seedTag, seedTransaction } from './fixtures.js';
+import {
+  clientCrypto,
+  seedRedactionRule,
+  seedRule,
+  seedTag,
+  seedTransaction,
+  storeFor,
+  uploadCsv,
+} from './fixtures.js';
 
-describe('frontend network surface — UI acceptance', () => {
-  test('rules and tags views only call /api/... endpoints', async () => {
+function toastTexts(env) {
+  return env.$$('.toast-body').map((el) => el.textContent.trim());
+}
+
+const ALLOWED = /^\/api\/(session|sessions|vault|records|migration)(\/|\?|$)/;
+
+describe('010 frontend zero-knowledge network surface — UI acceptance', () => {
+  test('all CRUD/import/scrub/edit requests stay on allowed endpoints and leak no plaintext', async () => {
     const db = openDatabase(':memory:');
-    const tag = seedTag(db, 'groceries');
-    const tx = seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
-    seedRule(db, { tagId: tag, pattern: 'REWE' });
+    const tagId = await seedTag(db, 'secret-tag', '#198754');
+    await seedRule(db, { tagId, match: 'contains', pattern: 'SECRET_PATTERN_MARKER' });
+    const txId = await seedTransaction(db, { occurredOn: '2026-03-01', title: 'Secret Title', amountMinor: -1200 });
+    await seedRedactionRule(db, {
+      position: 0,
+      match: 'word',
+      pattern: 'Secret',
+      replacement: '***',
+    });
 
-    const env = await createEnv({ hash: '#/rules', db });
-    await env.waitFor(() => env.$('#rules-table tr[data-rule-id]'), { label: 'rules list' });
+    const env = await createEnv({ hash: '#/tags', db });
+    await env.waitFor(() => env.$('tr[data-tag-id="' + tagId + '"]'), { label: 'tags view' });
 
-    // Toggle the rule via the UI.
-    env.check(env.$('input[data-action=toggle]'), false);
-    await env.settle(40);
+    // Create a tag.
+    env.click(env.$('#new-tag'));
+    await env.waitFor(() => env.$('#tag-name'), { label: 'tag form' });
+    env.type(env.$('#tag-name'), 'Brand New Tag');
+    env.click(env.$('#tag-save'));
+    await env.waitFor(() => env.$('#app').textContent.includes('Brand New Tag'), { label: 'tag saved' });
 
-    env.window.location.hash = '#/tags';
-    await env.waitFor(() => env.$('tr[data-tag-id="' + tag + '"]'), { label: 'tags list' });
+    // Create a rule.
+    await env.goto('#/rules');
+    await env.waitFor(() => env.$('#new-rule'), { label: 'rules view' });
+    env.click(env.$('#new-rule'));
+    await env.waitFor(() => env.$('#rule-save'), { label: 'rule form' });
+    env.change(env.$('#rule-tag'), tagId);
+    env.type(env.$('#rule-pattern'), 'NewPattern');
+    env.click(env.$('#rule-save'));
+    await env.waitFor(() => env.$('#rules-table').textContent.includes('NewPattern'), { label: 'rule saved' });
 
-    env.window.location.hash = '#/transactions';
-    await env.waitFor(() => env.$('tr[data-transaction-id="' + tx + '"]'), { label: 'transactions list' });
+    // Edit a transaction.
+    await env.goto('#/transactions');
+    await env.waitFor(() => env.$('tr[data-transaction-id="' + txId + '"]'), { label: 'transactions list' });
+    env.click(env.$('tr[data-transaction-id="' + txId + '"] [data-action="edit-transaction"]'));
+    await env.waitFor(() => env.$('#transaction-edit-modal'), { label: 'edit modal' });
+    env.change(env.$('#edit-title'), 'Edited Secret');
+    env.click(env.$('#edit-submit'));
+    await env.waitFor(() => env.$('#transaction-edit-modal') === null, { label: 'edit closed' });
+    await env.waitFor(() => env.$('#app').textContent.includes('Edited Secret'), { label: 'edit shown' });
+
+    // Create a redaction rule and run scrub.
+    await env.goto('#/redaction');
+    await env.waitFor(() => env.$('#new-redaction-rule'), { label: 'redaction view' });
+    env.click(env.$('#new-redaction-rule'));
+    await env.waitFor(() => env.$('#redaction-rule-modal'), { label: 'rule modal' });
+    env.type(env.$('#redaction-pattern'), 'New Redact');
+    env.click(env.$('#redaction-rule-save'));
+    await env.waitFor(() => env.$('#redaction-rules-table').textContent.includes('New Redact'), {
+      label: 'redaction rule saved',
+    });
+    env.click(env.$('#scrub-existing-button'));
+    await env.waitFor(() => env.$('#scrub-preview-modal'), { label: 'scrub preview' });
+    env.click(env.$('#scrub-confirm-button'));
+    await env.waitFor(() => toastTexts(env).some((t) => t.includes('transaction title(s) redacted')), {
+      label: 'scrub toast',
+      timeout: 4000,
+    });
+
+    await env.goto('#/settings');
+    await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'settings sessions' });
+    await env.goto('#/import');
+    await uploadCsv(env, 'Date;Description;Amount\n2026-04-01;Hidden CSV Title;-9.99\n');
+    await env.waitFor(() => env.$('#commit-button') && !env.$('#commit-button').disabled, {
+      label: 'import preview',
+    });
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'import result', timeout: 4000 });
+    await sleep(30);
+
+    const markers = [
+      'secret-tag',
+      'SECRET_PATTERN_MARKER',
+      'Secret Title',
+      'Brand New Tag',
+      'NewPattern',
+      'Edited Secret',
+      'New Redact',
+      'Hidden CSV Title',
+      'statement.csv',
+      '2026-03-01',
+      '2026-04-01',
+      '-1200',
+      '-9.99',
+      env.password,
+      env.fixture.secretKey,
+    ];
 
     expect(env.fetchLog.length).toBeGreaterThan(0);
     for (const call of env.fetchLog) {
-      expect(call.url.startsWith('/api/')).toBe(true);
+      expect(call.url, call.method + ' ' + call.url).toMatch(ALLOWED);
+      expect(call.url).not.toContain('.hbs');
+      if (call.body) {
+        for (const marker of markers) {
+          expect(call.body).not.toContain(marker);
+        }
+      }
+    }
+    expect(env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/session/verify')).toBe(false);
+
+    const recordRows = env.db.query('SELECT * FROM encrypted_records').all();
+    expect(recordRows.length).toBeGreaterThan(0);
+    const vaultRows = env.db.query('SELECT * FROM data_vault').all();
+    const dbDump = JSON.stringify(recordRows) + JSON.stringify(vaultRows);
+    for (const marker of markers) {
+      if (marker === env.fixture.secretKey || marker === env.password) continue;
+      expect(dbDump).not.toContain(marker);
+    }
+    const storageDump = JSON.stringify(env.window.localStorage);
+    for (const marker of markers.slice(0, 8)) {
+      expect(storageDump).not.toContain(marker);
+    }
+    expect(storageDump).not.toContain(env.password);
+    const keys = Object.keys(env.window.localStorage).filter((k) => typeof env.window.localStorage.getItem(k) === 'string');
+    for (const key of keys) {
+      expect(key).toBe(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
+    }
+    expect(env.window.localStorage.getItem('buujai.redaction.key.v1')).toBeNull();
+    expect(storeFor(env).getAll('transaction').length).toBe(2);
+  }, 35000);
+
+  test('transactions, tags, rules and reports views make no legacy endpoint requests', async () => {
+    const db = openDatabase(':memory:');
+    const tagId = await seedTag(db, 'groceries');
+    await seedRule(db, { tagId, pattern: 'REWE' });
+    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-05', amountMinor: -1000 });
+    const year = 2026;
+    const env = await createEnv({ hash: '#/reports/' + year, db });
+    await env.waitFor(() => env.$('#monthly-bar'), { label: 'yearly report' });
+    env.click(env.$('#series-toggle [data-series="income"]'));
+    env.click(env.$('th[data-month="3"] button.app-month-link'));
+    await env.waitFor(() => env.$('#monthly-transactions-card'), { label: 'monthly report' });
+    await env.goto('#/transactions');
+    await env.waitFor(() => env.$('tr[data-transaction-id="' + txId + '"]'), { label: 'transactions view' });
+    await env.goto('#/tags');
+    await env.waitFor(() => env.$('tr[data-tag-id="' + tagId + '"]'), { label: 'tags view' });
+    await env.goto('#/rules');
+    await env.waitFor(() => env.$('#rules-table tr[data-rule-id]'), { label: 'rules view' });
+    await sleep(30);
+
+    expect(env.fetchLog.length).toBeGreaterThan(0);
+    for (const call of env.fetchLog) {
+      expect(call.url).toMatch(ALLOWED);
       expect(call.url).not.toContain('.hbs');
       expect(call.url).not.toContain('/templates/');
     }
-  });
-
-  test('report actions only call /api/... endpoints', async () => {
-    const db = openDatabase(':memory:');
-    const year = new Date().getFullYear();
-    seedTransaction(db, { occurredOn: year + '-03-05', title: 'REWE', amountMinor: -1000 });
-
-    const env = await createEnv({ hash: '#/reports/' + year, db });
-    await env.waitFor(() => env.$('#monthly-bar') && env.$('th[data-month="3"] button.app-month-link'), {
-      label: 'yearly report',
-    });
-
-    env.click(env.$('#series-toggle [data-series="income"]'));
-    env.click(env.$('th[data-month="3"] button.app-month-link'));
-    await sleep(50);
-
-    expect(env.fetchLog.length).toBeGreaterThan(0);
-    for (const call of env.fetchLog) {
-      expect(call.url.startsWith('/api/')).toBe(true);
-      expect(call.url).not.toContain('.hbs');
-    }
+    expect(env.fetchLog.some((f) => /\/(transactions|tags|tag-rules|reports|imports|redaction-rules)/.test(f.url))).toBe(false);
   });
 });

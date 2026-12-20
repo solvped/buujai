@@ -1,28 +1,42 @@
 /**
- * Tags view: list, create/edit/delete (with in-use confirmation) and merge.
+ * Tags view: list, create/edit/delete (with in-use confirmation) and merge
+ * against the local encrypted store.
  */
 define([
-  '../api',
   '../util/toast',
   '../util/pagination',
+  '../util/crypto',
+  '../util/tag-rules',
+  '../components/encrypted-store',
   'bootstrap',
   'hbs!templates/tags-list',
   'hbs!templates/tag-form',
   'hbs!templates/tag-delete-modal',
   'hbs!templates/tag-merge-modal',
   'hbs!templates/partials/pagination',
-], function (api, toast, pagination, bootstrap, listTpl, formTpl, deleteTpl, mergeTpl) {
+], function (toast, pagination, crypto, tagRules, store, bootstrap, listTpl, formTpl, deleteTpl, mergeTpl) {
   'use strict';
+
+  var MAX_NAME_LENGTH = 64;
+  var DEFAULT_COLOR = '#6c757d';
+  var COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
   /** @type {HTMLElement|null} */
   var el = null;
   var state = { tags: [], error: null, page: { limit: pagination.PAGE_SIZE, offset: 0 } };
 
-  /** @param {unknown} value @returns {string} */
   function escapeHtml(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
     });
+  }
+
+  function tagError(code, message, status, details) {
+    var err = new Error(message);
+    err.code = code;
+    if (status !== undefined) err.status = status;
+    if (details) err.details = details;
+    return err;
   }
 
   function mount(container) {
@@ -36,26 +50,52 @@ define([
     el = null;
   }
 
+  function loadTagsWithCounts() {
+    var tags = store.getAll('tag');
+    var transactions = store.getAll('transaction');
+    var rules = store.getAll('tag_rule');
+    var counts = {};
+    transactions.forEach(function (tx) {
+      var seen = {};
+      (tx.tags || []).forEach(function (assignment) {
+        var tagId = assignment.tagId !== undefined ? assignment.tagId : assignment.id;
+        if (seen[tagId]) return;
+        seen[tagId] = true;
+        counts[tagId] = (counts[tagId] || 0) + 1;
+      });
+    });
+    var ruleCounts = {};
+    rules.forEach(function (rule) {
+      ruleCounts[rule.tagId] = (ruleCounts[rule.tagId] || 0) + 1;
+    });
+    tags.forEach(function (tag) {
+      tag.transactionCount = counts[tag.id] || 0;
+      tag.ruleCount = ruleCounts[tag.id] || 0;
+    });
+    tags.sort(function (a, b) {
+      var an = String(a.name).toLowerCase();
+      var bn = String(b.name).toLowerCase();
+      return an < bn ? -1 : an > bn ? 1 : 0;
+    });
+    return tags;
+  }
+
   function refresh() {
-    el.innerHTML = '<div class="text-center py-4"><span class="spinner-border" role="status"></span></div>';
-    api.tags
-      .list({ withCounts: true })
-      .then(function (data) {
-        state.tags = data.items;
-        state.page.offset = pagination.clampOffset(
-          state.tags.length,
-          state.page.limit,
-          state.page.offset
-        );
-        render();
-      })
-      .catch(showError);
+    if (!el) return;
+    try {
+      state.tags = loadTagsWithCounts();
+      state.page.offset = pagination.clampOffset(state.tags.length, state.page.limit, state.page.offset);
+      render();
+    } catch (err) {
+      showError(err);
+    }
   }
 
   function showError(err) {
+    if (!el) return;
     el.innerHTML =
       '<div class="alert alert-danger">' +
-      escapeHtml(err.message) +
+      escapeHtml(err && err.message ? err.message : 'Something went wrong') +
       '</div><button type="button" class="btn btn-outline-secondary" id="tags-retry">Retry</button>';
     var retry = el.querySelector('#tags-retry');
     if (retry) retry.addEventListener('click', refresh);
@@ -72,15 +112,13 @@ define([
     el.innerHTML = listTpl(Object.assign({ tags: slice }, model));
     var newButton = el.querySelector('#new-tag');
     if (newButton) newButton.addEventListener('click', function () { openForm(null); });
-
     Array.prototype.forEach.call(el.querySelectorAll('tr[data-tag-id]'), function (row) {
-      var tag = findTag(Number(row.getAttribute('data-tag-id')));
+      var tag = findTag(row.getAttribute('data-tag-id'));
       if (!tag) return;
       row.querySelector('[data-action=edit]').addEventListener('click', function () { openForm(tag); });
       row.querySelector('[data-action=delete]').addEventListener('click', function () { doDelete(tag); });
       row.querySelector('[data-action=merge]').addEventListener('click', function () { openMerge(tag); });
     });
-
     var prev = el.querySelector('#page-prev');
     if (prev) {
       prev.addEventListener('click', function () {
@@ -115,61 +153,121 @@ define([
     modal.show();
   }
 
+  function normalizeName(raw) {
+    if (typeof raw !== 'string') throw tagError('NAME_REQUIRED', 'name is required', 422);
+    var name = raw.trim();
+    if (name.length === 0) throw tagError('NAME_REQUIRED', 'name is required', 422);
+    if (name.length > MAX_NAME_LENGTH) {
+      throw tagError('NAME_TOO_LONG', 'name must be at most ' + MAX_NAME_LENGTH + ' characters', 422);
+    }
+    return name;
+  }
+
+  function normalizeColor(raw) {
+    if (raw === undefined || raw === null || raw === '') return DEFAULT_COLOR;
+    if (typeof raw !== 'string' || !COLOR_RE.test(raw)) {
+      throw tagError('INVALID_COLOR', 'color must be a #RRGGBB hex value', 422);
+    }
+    return raw;
+  }
+
+  function ensureNameFree(name, excludeId) {
+    var lower = name.toLowerCase();
+    var clash = store.getAll('tag').some(function (tag) {
+      return tag.id !== excludeId && String(tag.name).toLowerCase() === lower;
+    });
+    if (clash) {
+      throw tagError('DUPLICATE_TAG_NAME', 'A tag named "' + name + '" already exists', 409);
+    }
+  }
+
   function openForm(tag) {
     showModal(
       formTpl,
       {
         title: tag ? 'Edit tag' : 'New tag',
         name: tag ? tag.name : '',
-        color: tag ? tag.color : '#6c757d',
+        color: tag ? tag.color : DEFAULT_COLOR,
       },
       function (modalEl, modal) {
         modalEl.querySelector('#tag-save').addEventListener('click', function () {
-          var name = modalEl.querySelector('#tag-name').value;
-          var color = modalEl.querySelector('#tag-color').value;
-          var promise = tag
-            ? api.tags.update({ id: tag.id, name: name, color: color })
-            : api.tags.create({ name: name, color: color });
-          promise
-            .then(function () {
-              modal.hide();
-              refresh();
-            })
-            .catch(function (err) {
-              modalEl.querySelector('#tag-form-alert').innerHTML =
-                '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
-            });
+          var alertBox = modalEl.querySelector('#tag-form-alert');
+          alertBox.innerHTML = '';
+          try {
+            var name = normalizeName(modalEl.querySelector('#tag-name').value);
+            var color = normalizeColor(modalEl.querySelector('#tag-color').value);
+            ensureNameFree(name, tag ? tag.id : null);
+            var now = new Date().toISOString();
+            var payload = tag
+              ? { id: tag.id, name: name, color: color, createdAt: tag.createdAt }
+              : { id: crypto.generateRecordId(), name: name, color: color, createdAt: now };
+            store
+              .save('tag', payload)
+              .then(function () {
+                modal.hide();
+                refresh();
+              })
+              .catch(function (err) {
+                alertBox.innerHTML =
+                  '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
+              });
+          } catch (err) {
+            alertBox.innerHTML =
+              '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
+          }
         });
       }
     );
   }
 
+  function deleteTag(tag, force) {
+    var rules = store.getAll('tag_rule').filter(function (rule) { return rule.tagId === tag.id; });
+    if (rules.length > 0 && !force) {
+      return Promise.reject(
+        tagError('TAG_IN_USE', 'Tag ' + tag.id + ' is referenced by ' + rules.length + ' rule(s)', 409, {
+          ruleIds: rules.map(function (rule) { return rule.id; }),
+        })
+      );
+    }
+    var puts = [];
+    store.getAll('transaction').forEach(function (tx) {
+      var had = (tx.tags || []).some(function (assignment) {
+        return (assignment.tagId !== undefined ? assignment.tagId : assignment.id) === tag.id;
+      });
+      if (!had) return;
+      var next = Object.assign({}, tx, {
+        tags: (tx.tags || []).filter(function (assignment) {
+          return (assignment.tagId !== undefined ? assignment.tagId : assignment.id) !== tag.id;
+        }),
+      });
+      puts.push({ kind: 'transaction', id: tx.id, payload: next });
+    });
+    var deletes = rules.map(function (rule) { return rule.id; });
+    deletes.push(tag.id);
+    return store.applyBatch({ puts: puts, deletes: deletes }).then(function () {
+      refresh();
+    });
+  }
+
   function doDelete(tag) {
-    api.tags
-      .delete({ id: tag.id })
-      .then(function () {
-        refresh();
-      })
-      .catch(function (err) {
-        if (err.code !== 'TAG_IN_USE') {
-          showError(err);
-          return;
-        }
-        showModal(deleteTpl, { name: tag.name, ruleIds: (err.details && err.details.ruleIds) || [] }, function (modalEl, modal) {
-          modalEl.querySelector('#tag-delete-confirm').addEventListener('click', function () {
-            api.tags
-              .delete({ id: tag.id, force: true })
-              .then(function () {
-                modal.hide();
-                refresh();
-              })
-              .catch(function (e) {
-                modalEl.querySelector('#tag-delete-alert').innerHTML =
-                  '<div class="alert alert-danger py-2">' + escapeHtml(e.message) + '</div>';
-              });
-          });
+    deleteTag(tag, false).catch(function (err) {
+      if (err.code !== 'TAG_IN_USE') {
+        showError(err);
+        return;
+      }
+      showModal(deleteTpl, { name: tag.name, ruleIds: (err.details && err.details.ruleIds) || [] }, function (modalEl, modal) {
+        modalEl.querySelector('#tag-delete-confirm').addEventListener('click', function () {
+          deleteTag(tag, true)
+            .then(function () {
+              modal.hide();
+            })
+            .catch(function (e) {
+              modalEl.querySelector('#tag-delete-alert').innerHTML =
+                '<div class="alert alert-danger py-2">' + escapeHtml(e.message) + '</div>';
+            });
         });
       });
+    });
   }
 
   function openMerge(source) {
@@ -179,38 +277,73 @@ define([
       var preview = modalEl.querySelector('#merge-preview');
       var confirm = modalEl.querySelector('#merge-confirm');
       var currentTarget = null;
-
       select.addEventListener('change', function () {
-        currentTarget = select.value ? Number(select.value) : null;
+        currentTarget = select.value ? select.value : null;
         confirm.disabled = true;
         preview.innerHTML = '';
         if (!currentTarget) return;
         preview.innerHTML = '<div class="text-muted"><span class="spinner-border spinner-border-sm"></span></div>';
-        api.tags
-          .merge({ id: source.id, targetId: currentTarget, dryRun: true })
-          .then(function (data) {
-            preview.innerHTML = mergePreview(data);
-            confirm.disabled = false;
-          })
-          .catch(function (err) {
-            preview.innerHTML = '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
+        try {
+          var result = tagRules.mergeTagState({
+            transactions: store.getAll('transaction'),
+            tags: store.getAll('tag'),
+            rules: store.getAll('tag_rule'),
+            sourceId: source.id,
+            targetId: currentTarget,
+            dryRun: true,
+            limit: 50,
+            now: new Date().toISOString(),
           });
+          preview.innerHTML = mergePreview(result);
+          confirm.disabled = false;
+        } catch (err) {
+          preview.innerHTML =
+            '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
+        }
       });
-
       confirm.addEventListener('click', function () {
         if (!currentTarget) return;
-        api.tags
-          .merge({ id: source.id, targetId: currentTarget, dryRun: false })
-          .then(function (data) {
-            modal.hide();
-            toast.show(
-              'Merged — ' + data.assignmentsMoved + ' assignment(s) moved, ' + data.rulesMoved + ' rule(s) moved.'
-            );
-            refresh();
-          })
-          .catch(function (err) {
-            preview.innerHTML = '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
+        try {
+          var now = new Date().toISOString();
+          var result = tagRules.mergeTagState({
+            transactions: store.getAll('transaction'),
+            tags: store.getAll('tag'),
+            rules: store.getAll('tag_rule'),
+            sourceId: source.id,
+            targetId: currentTarget,
+            dryRun: false,
+            limit: 50,
+            now: now,
           });
+          var changedTx = new Set(result.changedTransactionIds);
+          var changedRules = new Set(result.changedRuleIds);
+          var puts = result.transactions
+            .filter(function (tx) { return changedTx.has(tx.id); })
+            .map(function (tx) { return { kind: 'transaction', id: tx.id, payload: tx }; });
+          result.rules
+            .filter(function (rule) { return changedRules.has(rule.id); })
+            .forEach(function (rule) {
+              puts.push({ kind: 'tag_rule', id: rule.id, payload: rule });
+            });
+          var deletes = result.deletedRuleIds.slice();
+          deletes.push(result.deletedTagId);
+          store
+            .applyBatch({ puts: puts, deletes: deletes })
+            .then(function () {
+              modal.hide();
+              toast.show(
+                'Merged — ' + result.assignmentsMoved + ' assignment(s) moved, ' + result.rulesMoved + ' rule(s) moved.'
+              );
+              refresh();
+            })
+            .catch(function (err) {
+              preview.innerHTML =
+                '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
+            });
+        } catch (err) {
+          preview.innerHTML =
+            '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
+        }
       });
     });
   }

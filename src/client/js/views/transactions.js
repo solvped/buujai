@@ -1,20 +1,20 @@
 /**
- * Transactions list: paginated list with manual tag editing (002), edit /
- * single delete / bulk delete (005) via the shared transaction-actions
- * component.
+ * Transactions list backed by the decrypted local store: paginated list with
+ * manual tag editing, edit, single delete and bulk delete.
  */
 define([
-  '../api',
   '../util/format',
   '../util/toast',
   '../util/pagination',
+  '../util/transactions',
+  '../components/encrypted-store',
   '../components/transaction-actions',
   'bootstrap',
   'hbs!templates/transactions-list',
   'hbs!templates/transaction-delete-modal',
   'hbs!templates/partials/tag-chip',
   'hbs!templates/partials/pagination',
-], function (api, format, toast, pagination, transactionActions, bootstrap, listTpl, deleteTpl) {
+], function (format, toast, pagination, transactionsUtil, store, transactionActions, bootstrap, listTpl, deleteTpl) {
   'use strict';
 
   /** @type {HTMLElement|null} */
@@ -30,7 +30,6 @@ define([
     busy: false,
   };
 
-  /** @param {unknown} value @returns {string} */
   function escapeHtml(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
@@ -69,26 +68,32 @@ define([
 
   function load() {
     if (!el) return Promise.resolve();
-    el.innerHTML = '<div class="text-center py-4"><span class="spinner-border" role="status"></span></div>';
-    return Promise.all([api.transactions.list(listParams()), api.tags.list({ withCounts: false })])
-      .then(function (results) {
-        var data = results[0];
-        state.tags = results[1].items;
-        state.total = data.total;
-        if (data.items.length === 0 && state.total > 0 && state.page.offset >= state.total) {
-          state.page.offset = pagination.clampOffset(state.total, state.page.limit, state.page.offset);
-          return load();
-        }
-        state.transactions = data.items.map(function (tx) {
-          return Object.assign({}, tx, {
-            amountDisplay: format.formatMinor(tx.amountMinor, tx.currency),
-            income: tx.amountMinor > 0,
-          });
+    try {
+      var tags = store.getAll('tag');
+      tags.sort(function (a, b) {
+        var an = String(a.name).toLowerCase();
+        var bn = String(b.name).toLowerCase();
+        return an < bn ? -1 : an > bn ? 1 : 0;
+      });
+      state.tags = tags;
+      var result = transactionsUtil.list(store.getAll('transaction'), tags, listParams());
+      state.total = result.total;
+      if (result.items.length === 0 && state.total > 0 && state.page.offset >= state.total) {
+        state.page.offset = pagination.clampOffset(state.total, state.page.limit, state.page.offset);
+        return load();
+      }
+      state.transactions = result.items.map(function (tx) {
+        return Object.assign({}, tx, {
+          amountDisplay: format.formatMinor(tx.amountMinor, tx.currency),
+          income: tx.amountMinor > 0,
         });
-        pruneSelection();
-        render();
-      })
-      .catch(showError);
+      });
+      pruneSelection();
+      render();
+    } catch (err) {
+      showError(err);
+    }
+    return Promise.resolve();
   }
 
   function gotoPage(offset) {
@@ -114,7 +119,7 @@ define([
     if (!el) return;
     el.innerHTML =
       '<div class="alert alert-danger">' +
-      escapeHtml(err.message) +
+      escapeHtml(err && err.message ? err.message : 'Something went wrong') +
       '</div><button type="button" class="btn btn-outline-secondary" id="transactions-retry">Retry</button>';
     var retry = el.querySelector('#transactions-retry');
     if (retry) retry.addEventListener('click', load);
@@ -126,7 +131,6 @@ define([
     if (!alertEl) return;
     alertEl.innerHTML = '<div class="alert alert-danger">' + escapeHtml(message) + '</div>';
   }
-
 
   function bindListEvents() {
     transactionActions.bindRowActions({
@@ -143,7 +147,7 @@ define([
     });
 
     Array.prototype.forEach.call(el.querySelectorAll('input[data-action=select-transaction]'), function (checkbox) {
-      var id = Number(checkbox.getAttribute('data-transaction-id'));
+      var id = checkbox.getAttribute('data-transaction-id');
       checkbox.addEventListener('change', function () {
         if (checkbox.checked) state.selected.add(id);
         else state.selected.delete(id);
@@ -210,7 +214,7 @@ define([
     }).length;
 
     Array.prototype.forEach.call(el.querySelectorAll('input[data-action=select-transaction]'), function (checkbox) {
-      var id = Number(checkbox.getAttribute('data-transaction-id'));
+      var id = checkbox.getAttribute('data-transaction-id');
       checkbox.checked = state.selected.has(id);
     });
 
@@ -219,7 +223,6 @@ define([
       selectAll.checked = visibleIds.length > 0 && selectedVisible === visibleIds.length;
       selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visibleIds.length;
     }
-
     var bulkButton = el.querySelector('#bulk-delete-button');
     if (bulkButton) {
       bulkButton.disabled = state.selected.size === 0;
@@ -235,16 +238,10 @@ define([
     return null;
   }
 
-  // -------------------------------------------------------------------------
-  // bulk delete confirm modal (005) — single-row actions live in the shared
-  // transaction-actions component.
-  // -------------------------------------------------------------------------
-
   function openDeleteModal(pending) {
     state.pendingDelete = pending;
     state.busy = false;
     var text = 'Delete ' + pending.ids.length + ' transactions? This cannot be undone.';
-
     var container = el.querySelector('#transactions-modals');
     container.innerHTML = deleteTpl({ text: text });
     var modalEl = container.firstElementChild;
@@ -252,7 +249,6 @@ define([
     modalEl.addEventListener('hidden.bs.modal', function () {
       if (container.firstElementChild === modalEl) container.innerHTML = '';
     });
-
     var cancel = modalEl.querySelector('#delete-cancel-button');
     if (cancel) {
       cancel.addEventListener('click', function () {
@@ -260,14 +256,12 @@ define([
         modal.hide();
       });
     }
-
     var confirm = modalEl.querySelector('#delete-confirm-button');
     if (confirm) {
       confirm.addEventListener('click', function () {
         confirmDelete(modalEl, modal);
       });
     }
-
     modal.show();
   }
 
@@ -275,7 +269,6 @@ define([
     if (state.busy || !state.pendingDelete) return;
     var pending = state.pendingDelete;
     state.busy = true;
-
     var confirmButton = modalEl.querySelector('#delete-confirm-button');
     if (confirmButton) {
       confirmButton.disabled = true;
@@ -285,16 +278,24 @@ define([
         confirmButton.insertBefore(spinner, confirmButton.firstChild);
       }
     }
-
-    api.transactions
-      .bulkDelete({ ids: pending.ids })
-      .then(function (result) {
+    var result;
+    try {
+      result = transactionsUtil.deleteTransactions(store.getAll('transaction'), pending.ids);
+    } catch (err) {
+      state.busy = false;
+      state.pendingDelete = null;
+      modal.hide();
+      showListAlert(err && err.message ? err.message : 'Could not delete transaction');
+      return;
+    }
+    store
+      .removeMany(result.deletedIds)
+      .then(function () {
         state.busy = false;
         state.pendingDelete = null;
         state.selected = new Set();
         modal.hide();
-        var count = result && typeof result.deleted === 'number' ? result.deleted : pending.ids.length;
-        toast.show(count + ' transactions deleted');
+        toast.show((result.deleted || 0) + ' transactions deleted');
         return load();
       })
       .catch(function (err) {

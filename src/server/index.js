@@ -1,14 +1,12 @@
-import { getDb, runGc } from './db/index.js';
+import { getDb } from './db/index.js';
 import { ApiError } from './lib/errors.js';
 import { fail } from './lib/http.js';
 import { parseSessionCookie, findSession, deleteExpiredSessions } from './services/auth.js';
 import * as session from './routes/session.js';
-import * as imports from './routes/imports.js';
-import * as tags from './routes/tags.js';
-import * as tagRules from './routes/tagRules.js';
-import * as transactions from './routes/transactions.js';
-import * as reports from './routes/reports.js';
-import * as redactionRules from './routes/redactionRules.js';
+import * as vault from './routes/vault.js';
+import * as records from './routes/records.js';
+import * as migration from './routes/migration.js';
+import * as sessions from './routes/sessions.js';
 
 /** Root of the statically served frontend. */
 const CLIENT_DIR = new URL('../client/', import.meta.url);
@@ -21,45 +19,22 @@ const ROUTES = [
   { method: 'POST', path: '/api/session/logout', handler: session.logout },
   { method: 'POST', path: '/api/session/verify', handler: session.verify },
 
-  { method: 'POST', path: '/api/imports', handler: imports.create },
-  { method: 'GET', path: '/api/imports', handler: imports.list },
-  { method: 'POST', path: '/api/imports/:id/preview', handler: imports.preview },
-  { method: 'POST', path: '/api/imports/:id/commit', handler: imports.commit },
-  { method: 'POST', path: '/api/imports/:id/records/:record', handler: imports.record },
-  { method: 'GET', path: '/api/imports/:id', handler: imports.get },
-  { method: 'DELETE', path: '/api/imports/:id', handler: imports.discard },
+  { method: 'GET', path: '/api/sessions', handler: sessions.list },
+  { method: 'POST', path: '/api/sessions/:id/forget', handler: sessions.forget },
+  { method: 'DELETE', path: '/api/sessions/:id', handler: sessions.remove },
 
-  { method: 'GET', path: '/api/redaction-rules', handler: redactionRules.get },
-  { method: 'PUT', path: '/api/redaction-rules', handler: redactionRules.save },
-  { method: 'DELETE', path: '/api/redaction-rules', handler: redactionRules.remove },
+  { method: 'GET', path: '/api/vault', handler: vault.get },
+  { method: 'PUT', path: '/api/vault', handler: vault.save },
+  { method: 'DELETE', path: '/api/vault', handler: vault.remove },
 
-  { method: 'GET', path: '/api/tags', handler: tags.list },
-  { method: 'POST', path: '/api/tags', handler: tags.create },
-  { method: 'POST', path: '/api/tags/reapply', handler: tags.reapplyAll },
-  { method: 'POST', path: '/api/tags/:id/merge', handler: tags.merge },
-  { method: 'GET', path: '/api/tags/:id', handler: tags.get },
-  { method: 'PUT', path: '/api/tags/:id', handler: tags.update },
-  { method: 'DELETE', path: '/api/tags/:id', handler: tags.remove },
+  { method: 'GET', path: '/api/records', handler: records.list },
+  { method: 'POST', path: '/api/records/batch', handler: records.batch },
+  { method: 'GET', path: '/api/records/:id', handler: records.get },
+  { method: 'PUT', path: '/api/records/:id', handler: records.put },
+  { method: 'DELETE', path: '/api/records/:id', handler: records.remove },
 
-  { method: 'GET', path: '/api/tag-rules', handler: tagRules.list },
-  { method: 'POST', path: '/api/tag-rules', handler: tagRules.create },
-  { method: 'POST', path: '/api/tag-rules/reorder', handler: tagRules.reorder },
-  { method: 'POST', path: '/api/tag-rules/simulate', handler: tagRules.simulate },
-  { method: 'GET', path: '/api/tag-rules/:id', handler: tagRules.get },
-  { method: 'PUT', path: '/api/tag-rules/:id', handler: tagRules.update },
-  { method: 'DELETE', path: '/api/tag-rules/:id', handler: tagRules.remove },
-
-  { method: 'GET', path: '/api/transactions', handler: transactions.list },
-  { method: 'POST', path: '/api/transactions/bulk-delete', handler: transactions.bulkDelete },
-  { method: 'POST', path: '/api/transactions/update-titles', handler: transactions.updateTitles },
-  { method: 'GET', path: '/api/transactions/:id', handler: transactions.get },
-  { method: 'PUT', path: '/api/transactions/:id', handler: transactions.update },
-  { method: 'DELETE', path: '/api/transactions/:id', handler: transactions.remove },
-  { method: 'PUT', path: '/api/transactions/:id/tags', handler: transactions.setTags },
-
-  { method: 'GET', path: '/api/reports/years', handler: reports.years },
-  { method: 'GET', path: '/api/reports/yearly', handler: reports.yearly },
-  { method: 'GET', path: '/api/reports/monthly', handler: reports.monthly },
+  { method: 'GET', path: '/api/migration/export', handler: migration.exportSnapshot },
+  { method: 'POST', path: '/api/migration/finalize', handler: migration.finalize },
 ];
 
 /**
@@ -159,18 +134,26 @@ export function createFetchHandler(db) {
       if (originFailure) return originFailure;
 
       let user = null;
+      let authSession = null;
       if (!isPublicApiRoute(request.method, pathname)) {
         deleteExpiredSessions(db);
         const token = parseSessionCookie(request.headers.get('cookie'));
         const active = findSession(db, token);
         if (!active) return fail('UNAUTHENTICATED', 'Authentication required', 401);
+        if (active.revoked) {
+          if (active.forgotten) {
+            return fail('SESSION_FORGOTTEN', 'This device was forgotten', 401);
+          }
+          return fail('UNAUTHENTICATED', 'Authentication required', 401);
+        }
         user = active.user;
+        authSession = active;
       }
 
       const match = matchRoute(request.method, pathname);
       if (!match) return fail('NOT_FOUND', `No route for ${request.method} ${pathname}`, 404);
       try {
-        return await match.handler(request, { params: match.params, query: url.searchParams, db, user });
+        return await match.handler(request, { params: match.params, query: url.searchParams, db, user, session: authSession });
       } catch (err) {
         if (err instanceof ApiError) return fail(err.code, err.message, err.status, err.details);
         console.error(err);
@@ -187,8 +170,6 @@ export function createFetchHandler(db) {
 
 if (import.meta.main) {
   const db = getDb();
-  const discarded = runGc(db);
-  if (discarded > 0) console.log(`GC: discarded ${discarded} stale staged batch(es)`);
   deleteExpiredSessions(db);
 
   const port = Number(process.env.PORT || 3000);

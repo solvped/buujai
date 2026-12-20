@@ -1,34 +1,31 @@
 /**
- * Privacy view (009.2): password-protected redaction vault with locked/corrupt
- * warning cards, plaintext patterns while unlocked, single-modal first-rule
- * setup, paginated rules and client-side existing-title scrub.
+ * Redaction view (route #/redaction, mounted on the legacy #privacy-view root):
+ * redaction rules CRUD/reorder/pagination and local title scrub.
  */
 define([
-  '../api',
   '../util/toast',
   '../util/redaction',
   '../util/pagination',
-  '../components/redaction-vault',
+  '../util/crypto',
+  '../util/transactions',
+  '../components/encrypted-store',
   'bootstrap',
   'hbs!templates/privacy',
   'hbs!templates/redaction-rule-form',
-  'hbs!templates/vault-password-modal',
   'hbs!templates/redaction-delete-modal',
-  'hbs!templates/redaction-reset-modal',
   'hbs!templates/scrub-preview-modal',
   'hbs!templates/partials/pagination',
 ], function (
-  api,
   toast,
   redaction,
   pagination,
-  vault,
+  crypto,
+  transactionsUtil,
+  store,
   bootstrap,
   privacyTpl,
   ruleFormTpl,
-  vaultPasswordTpl,
   deleteModalTpl,
-  resetModalTpl,
   scrubPreviewTpl
 ) {
   'use strict';
@@ -45,43 +42,30 @@ define([
   /** @type {HTMLElement|null} */
   var el = null;
   var state = null;
-  var ruleSeq = 0;
 
   function freshState() {
     return {
-      vault: 'loading',
-      meta: null,
       rules: [],
       pageOffset: 0,
       editing: null,
-      pendingDelete: null,
-      unlock: { mode: null, busy: false, error: null },
-      scrub: { busy: false, changes: [], truncated: false, nextIndex: 0, appliedUpdated: 0 },
+      scrub: { busy: false, changes: [] },
       busy: false,
       error: null,
     };
   }
 
-  /** @param {unknown} value @returns {string} */
-  function escapeHtml(value) {
-    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
-    });
-  }
-
-  /** @param {unknown} err @returns {{code: string, message: string}} */
   function normalizeError(err) {
     if (err && err.code) return { code: err.code, message: err.message };
     return { code: 'ERROR', message: (err && err.message) || 'Something went wrong' };
   }
 
-  function generateRuleId() {
-    var id;
-    do {
-      ruleSeq++;
-      id = 'rr-' + Date.now().toString(36) + '-' + ruleSeq + '-' + Math.random().toString(36).slice(2, 8);
-    } while (findRule(id));
-    return id;
+  function loadRulesFromStore() {
+    var rules = store.getAll('redaction_rule');
+    rules.sort(function (a, b) {
+      if (a.position !== b.position) return a.position - b.position;
+      return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0;
+    });
+    return rules;
   }
 
   function findRule(id) {
@@ -103,17 +87,15 @@ define([
     return text.length > max ? text.slice(0, max) : text;
   }
 
-  // -------------------------------------------------------------------------
-  // rendering
-  // -------------------------------------------------------------------------
+  function nextPosition() {
+    var max = -1;
+    state.rules.forEach(function (rule) {
+      if (rule.position > max) max = rule.position;
+    });
+    return max + 1;
+  }
 
   function viewModel() {
-    var vaultState = state.vault;
-    var loading = vaultState === 'loading';
-    var locked = vaultState === 'locked';
-    var corrupt = vaultState === 'corrupt';
-    var showRules = vaultState === 'empty' || vaultState === 'ready';
-
     var total = state.rules.length;
     state.pageOffset = pagination.clampOffset(total, pagination.PAGE_SIZE, state.pageOffset);
     var offset = state.pageOffset;
@@ -132,27 +114,20 @@ define([
         isLast: fullIndex === total - 1,
       };
     });
-
     var alert = null;
     if (state.error) alert = { kind: 'danger', message: state.error.message };
-
     var model = pagination.pageModel({
       total: total,
       limit: pagination.PAGE_SIZE,
       offset: offset,
       itemCount: slice.length,
     });
-
     return Object.assign(
       {
         alert: alert,
-        loading: loading,
-        locked: locked,
-        corrupt: corrupt,
-        showRules: showRules,
-        showEmptyRow: showRules && total === 0,
+        showEmptyRow: total === 0,
         rules: rules,
-        scrubDisabled: showRules && (total === 0 || state.scrub.busy),
+        scrubDisabled: total === 0 || state.scrub.busy,
       },
       model
     );
@@ -168,30 +143,9 @@ define([
     var newButton = el.querySelector('#new-redaction-rule');
     if (newButton) {
       newButton.addEventListener('click', function () {
-        if (state.vault === 'ready') {
-          openRuleForm(null);
-          return;
-        }
-        if (state.vault === 'empty') {
-          openVaultPasswordModal('create', {
-            onSuccess: function () {
-              openRuleForm(null);
-            },
-          });
-        }
+        openRuleForm(null);
       });
     }
-
-    var unlockButton = el.querySelector('#unlock-vault-button');
-    if (unlockButton) {
-      unlockButton.addEventListener('click', function () {
-        openVaultPasswordModal('unlock');
-      });
-    }
-
-    var resetButton = el.querySelector('#reset-vault-button');
-    if (resetButton) resetButton.addEventListener('click', openResetModal);
-
     var scrubButton = el.querySelector('#scrub-existing-button');
     if (scrubButton) {
       scrubButton.addEventListener('click', function () {
@@ -199,7 +153,6 @@ define([
         doScrub();
       });
     }
-
     Array.prototype.forEach.call(el.querySelectorAll('tr[data-redaction-rule-id]'), function (row) {
       var id = row.getAttribute('data-redaction-rule-id');
       var rule = findRule(id);
@@ -213,7 +166,6 @@ define([
       var del = row.querySelector('[data-action="delete"]');
       if (del) del.addEventListener('click', function () { openDeleteModal(rule); });
     });
-
     var prev = el.querySelector('#page-prev');
     if (prev) {
       prev.addEventListener('click', function () {
@@ -255,160 +207,6 @@ define([
     return { modalEl: modalEl, modal: modal };
   }
 
-  // -------------------------------------------------------------------------
-  // vault password modal (unlock / create)
-  // -------------------------------------------------------------------------
-
-  function openVaultPasswordModal(mode, opts) {
-    var options = opts || {};
-    var isCreate = mode === 'create';
-    var view = {
-      mode: mode,
-      title: isCreate ? 'Protect redaction rules' : 'Unlock redaction rules',
-      copy: isCreate
-        ? 'Enter your account password to encrypt your redaction rules.'
-        : 'Enter your account password to decrypt your redaction rules for this page.',
-    };
-    state.unlock = { mode: mode, busy: false, error: null };
-    var succeeded = false;
-
-    showModal(vaultPasswordTpl, view, function (modalEl, modal) {
-      var input = modalEl.querySelector('#vault-password-input');
-      var errorBox = modalEl.querySelector('#vault-password-error');
-      var submit = modalEl.querySelector('#vault-password-submit');
-      var cancel = modalEl.querySelector('#vault-password-cancel');
-
-      function clearError() {
-        errorBox.classList.add('d-none');
-        errorBox.textContent = '';
-      }
-      function showError(message) {
-        errorBox.textContent = message;
-        errorBox.classList.remove('d-none');
-      }
-      function setBusy(busy) {
-        state.unlock.busy = busy;
-        submit.disabled = busy;
-        submit.innerHTML = busy
-          ? '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Unlock'
-          : 'Unlock';
-      }
-      function closeThen(after) {
-        var fired = false;
-        var handler = function () {
-          if (fired) return;
-          fired = true;
-          modalEl.removeEventListener('hidden.bs.modal', handler);
-          if (after) after();
-        };
-        modalEl.addEventListener('hidden.bs.modal', handler);
-        modal.hide();
-      }
-      function dismiss() {
-        if (state.unlock.busy) return;
-        input.value = '';
-        clearError();
-        modal.hide();
-        state.unlock = { mode: null, busy: false, error: null };
-        if (isCreate) vault.cancelCreate();
-        if (options.onCancel) options.onCancel();
-      }
-
-      modalEl.addEventListener('hidden.bs.modal', function () {
-        input.value = '';
-        clearError();
-        if (state.unlock && state.unlock.mode === mode) {
-          state.unlock = { mode: null, busy: false, error: null };
-        }
-        if (isCreate && !succeeded) vault.cancelCreate();
-      });
-      cancel.addEventListener('click', dismiss);
-      var closeBtn = modalEl.querySelector('.btn-close');
-      if (closeBtn) closeBtn.addEventListener('click', dismiss);
-
-      submit.addEventListener('click', function () {
-        if (state.unlock.busy) return;
-        var password = input.value;
-        clearError();
-        setBusy(true);
-
-        if (isCreate) {
-          vault
-            .prepareCreate(password)
-            .then(function () {
-              succeeded = true;
-              input.value = '';
-              clearError();
-              state.unlock = { mode: null, busy: false, error: null };
-              closeThen(function () {
-                render();
-                if (options.onSuccess) options.onSuccess();
-              });
-            })
-            .catch(function (err) {
-              setBusy(false);
-              var normalized = normalizeError(err);
-              var message =
-                normalized.code === 'INVALID_PASSWORD' || normalized.code === 'UNLOCK_FAILED'
-                  ? 'Incorrect password.'
-                  : normalized.message;
-              showError(message);
-              input.value = '';
-            });
-          return;
-        }
-
-        vault
-          .unlock(password)
-          .then(function (rules) {
-            succeeded = true;
-            state.vault = 'ready';
-            state.rules = rules;
-            state.meta = vault.getMeta();
-            state.error = null;
-            input.value = '';
-            clearError();
-            state.unlock = { mode: null, busy: false, error: null };
-            closeThen(function () {
-              render();
-              if (options.onSuccess) options.onSuccess();
-            });
-          })
-          .catch(function (err) {
-            var normalized = normalizeError(err);
-            if (normalized.code === 'VAULT_CORRUPT') {
-              succeeded = true;
-              input.value = '';
-              clearError();
-              state.unlock = { mode: null, busy: false, error: null };
-              state.vault = 'corrupt';
-              state.rules = [];
-              state.meta = vault.getMeta();
-              closeThen(function () {
-                render();
-              });
-              return;
-            }
-            setBusy(false);
-            var message = normalized.code === 'UNLOCK_FAILED' ? 'Incorrect password.' : normalized.message;
-            showError(message);
-            input.value = '';
-          });
-      });
-
-      input.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          submit.click();
-        }
-      });
-    });
-  }
-
-  // -------------------------------------------------------------------------
-  // rule CRUD / reorder
-  // -------------------------------------------------------------------------
-
   function openRuleForm(rule) {
     var isEdit = !!rule;
     state.editing = rule || null;
@@ -435,13 +233,7 @@ define([
 
       modalEl.addEventListener('hidden.bs.modal', function () {
         state.editing = null;
-        if (state.vault === 'empty') vault.cancelCreate();
       });
-
-      function cancelRuleForm() {
-        modal.hide();
-      }
-
       function toggleGroups() {
         var isRegex = matchSelect.value === 'regex';
         flagsGroup.classList.toggle('d-none', !isRegex);
@@ -449,10 +241,9 @@ define([
       }
       matchSelect.addEventListener('change', toggleGroups);
       toggleGroups();
-
-      modalEl.querySelector('#redaction-rule-cancel').addEventListener('click', cancelRuleForm);
+      modalEl.querySelector('#redaction-rule-cancel').addEventListener('click', function () { modal.hide(); });
       var closeBtn = modalEl.querySelector('.btn-close');
-      if (closeBtn) closeBtn.addEventListener('click', cancelRuleForm);
+      if (closeBtn) closeBtn.addEventListener('click', function () { modal.hide(); });
 
       modalEl.querySelector('#redaction-rule-save').addEventListener('click', function () {
         var match = matchSelect.value;
@@ -461,15 +252,15 @@ define([
         var flags = match === 'regex' ? modalEl.querySelector('#redaction-flags').value : null;
         var caseSensitive = match === 'regex' ? false : modalEl.querySelector('#redaction-case-sensitive').checked;
         var replacement = modalEl.querySelector('#redaction-replacement').value.trim();
+        var recordId = isEdit ? rule.id : crypto.generateRecordId();
         var candidate = {
-          id: isEdit ? rule.id : generateRuleId(),
+          id: recordId,
           match: match,
           pattern: pattern,
           caseSensitive: caseSensitive,
           flags: flags,
           replacement: replacement,
         };
-
         var validation = redaction.validateRule(candidate);
         if (!validation.ok) {
           errorBox.innerHTML =
@@ -481,22 +272,22 @@ define([
           return;
         }
         errorBox.innerHTML = '';
-
-        var nextRules = state.rules.slice();
-        if (isEdit) {
-          var idx = findRuleIndex(rule.id);
-          if (idx === -1) nextRules.push(candidate);
-          else nextRules[idx] = candidate;
-        } else {
-          nextRules.push(candidate);
-        }
-
-        vault
-          .save(nextRules)
+        var now = new Date().toISOString();
+        var payload = {
+          id: recordId,
+          match: match,
+          pattern: pattern,
+          caseSensitive: caseSensitive,
+          flags: flags,
+          replacement: replacement,
+          position: isEdit ? rule.position : nextPosition(),
+          createdAt: isEdit ? rule.createdAt : now,
+          updatedAt: now,
+        };
+        store
+          .save('redaction_rule', payload)
           .then(function () {
-            state.rules = nextRules;
-            state.vault = vault.getState() === 'ready' ? 'ready' : state.vault;
-            state.meta = vault.getMeta();
+            state.rules = loadRulesFromStore();
             state.error = null;
             state.editing = null;
             modal.hide();
@@ -512,6 +303,12 @@ define([
     });
   }
 
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
   function moveRule(id, delta) {
     if (state.busy) return;
     var from = findRuleIndex(id);
@@ -521,15 +318,19 @@ define([
     var nextRules = state.rules.slice();
     var moved = nextRules.splice(from, 1)[0];
     nextRules.splice(to, 0, moved);
+    // Re-assign sequential positions globally while preserving current array order.
+    var now = new Date().toISOString();
+    var updates = nextRules.map(function (rule, index) {
+      if (rule.position === index) return rule;
+      return Object.assign({}, rule, { position: index, updatedAt: now });
+    });
     state.busy = true;
     state.error = null;
-    vault
-      .save(nextRules)
+    store
+      .saveMany('redaction_rule', updates)
       .then(function () {
         state.busy = false;
-        state.rules = nextRules;
-        state.vault = 'ready';
-        state.meta = vault.getMeta();
+        state.rules = loadRulesFromStore();
         render();
       })
       .catch(function (err) {
@@ -541,22 +342,14 @@ define([
 
   function openDeleteModal(rule) {
     showModal(deleteModalTpl, { pattern: rule.pattern }, function (modalEl, modal) {
-      modalEl.querySelector('#redaction-delete-cancel').addEventListener('click', function () {
-        modal.hide();
-      });
+      modalEl.querySelector('#redaction-delete-cancel').addEventListener('click', function () { modal.hide(); });
       modalEl.querySelector('#redaction-delete-confirm').addEventListener('click', function () {
-        var nextRules = state.rules.filter(function (item) {
-          return item.id !== rule.id;
-        });
-        var deletingLast = nextRules.length === 0;
-        var promise = deletingLast ? vault.reset() : vault.save(nextRules);
-        promise
+        store
+          .remove(rule.id)
           .then(function () {
-            state.rules = nextRules;
-            state.vault = deletingLast ? 'empty' : 'ready';
-            state.meta = deletingLast ? null : vault.getMeta();
+            state.rules = loadRulesFromStore();
             state.pageOffset = pagination.clampOffset(
-              nextRules.length,
+              state.rules.length,
               pagination.PAGE_SIZE,
               state.pageOffset
             );
@@ -573,90 +366,47 @@ define([
     });
   }
 
-  function openResetModal() {
-    showModal(resetModalTpl, {}, function (modalEl, modal) {
-      modalEl.querySelector('#redaction-reset-cancel').addEventListener('click', function () {
-        modal.hide();
-      });
-      modalEl.querySelector('#redaction-reset-confirm').addEventListener('click', function () {
-        vault
-          .reset()
-          .then(function () {
-            state.vault = 'empty';
-            state.meta = null;
-            state.rules = [];
-            state.pageOffset = 0;
-            state.editing = null;
-            state.error = null;
-            state.scrub = { busy: false, changes: [], truncated: false, nextIndex: 0, appliedUpdated: 0 };
-            modal.hide();
-            render();
-          })
-          .catch(function (err) {
-            modalEl.querySelector('#redaction-reset-alert').innerHTML =
-              '<div class="alert alert-danger py-2">' + escapeHtml(normalizeError(err).message) + '</div>';
-          });
-      });
-    });
-  }
-
   // -------------------------------------------------------------------------
   // existing-transaction scrub
   // -------------------------------------------------------------------------
 
-  function showNoMatchMessage() {
-    toast.show('No transaction titles match the redaction rules.');
-  }
-
-  function fetchAllTransactions() {
-    var all = [];
-    function page(offset) {
-      return api.transactions.list({ limit: 200, offset: offset }).then(function (data) {
-        var items = (data && data.items) || [];
-        all = all.concat(items);
-        var total = data && typeof data.total === 'number' ? data.total : all.length;
-        if (items.length === 0 || all.length >= total) return all;
-        return page(offset + items.length);
-      });
-    }
-    return page(0);
-  }
-
   function doScrub() {
-    if (!state.rules.length || state.vault !== 'ready' || state.scrub.busy) return;
+    if (!state.rules.length || state.scrub.busy) return;
     state.error = null;
     state.scrub.busy = true;
     render();
-
-    fetchAllTransactions()
-      .then(function (transactions) {
-        var changes = [];
-        transactions.forEach(function (tx) {
-          var after = redaction.redactTitle(tx.title, state.rules);
-          if (after !== tx.title) {
-            changes.push({ id: tx.id, before: tx.title, title: after });
-          }
-        });
-        state.scrub.busy = false;
-        if (changes.length === 0) {
-          showNoMatchMessage();
-          return;
-        }
-        state.scrub = {
-          busy: false,
-          changes: changes,
-          truncated: transactions.length > 0 && changes.length >= transactions.length,
-          nextIndex: 0,
-          appliedUpdated: 0,
+    try {
+      var transactions = store.getAll('transaction');
+      var rules = state.rules.map(function (rule, index) {
+        return {
+          id: rule.id,
+          match: rule.match,
+          pattern: rule.pattern,
+          caseSensitive: rule.caseSensitive === true,
+          flags: rule.flags == null ? null : rule.flags,
+          replacement: rule.replacement,
+          position: index,
         };
-        render();
-        openScrubModal();
-      })
-      .catch(function (err) {
-        state.scrub.busy = false;
-        toast.show(normalizeError(err).message);
-        render();
       });
+      var changes = [];
+      transactions.forEach(function (tx) {
+        var after = redaction.redactTitle(tx.title, rules);
+        if (after !== tx.title) changes.push({ id: tx.id, before: tx.title, title: after });
+      });
+      state.scrub.busy = false;
+      if (changes.length === 0) {
+        toast.show('No transaction titles match the redaction rules.');
+        render();
+        return;
+      }
+      state.scrub = { busy: false, changes: changes };
+      render();
+      openScrubModal();
+    } catch (err) {
+      state.scrub.busy = false;
+      toast.show(normalizeError(err).message);
+      render();
+    }
   }
 
   function openScrubModal() {
@@ -676,7 +426,7 @@ define([
     showModal(scrubPreviewTpl, view, function (modalEl, modal) {
       modalEl.querySelector('#scrub-cancel-button').addEventListener('click', function () {
         if (state.scrub.busy) return;
-        state.scrub = { busy: false, changes: [], truncated: false, nextIndex: 0, appliedUpdated: 0 };
+        state.scrub = { busy: false, changes: [] };
         modal.hide();
       });
       modalEl.querySelector('#scrub-confirm-button').addEventListener('click', function () {
@@ -697,28 +447,21 @@ define([
     confirm.innerHTML =
       '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Confirm';
 
-    function sendNext() {
-      var start = state.scrub.nextIndex || 0;
-      if (start >= changes.length) return Promise.resolve();
-      var chunk = changes.slice(start, start + 500);
-      var updates = chunk.map(function (change) {
-        return { id: change.id, title: change.title };
-      });
-      return api.transactions.updateTitles({ updates: updates }).then(function (data) {
-        state.scrub.nextIndex = start + chunk.length;
-        state.scrub.appliedUpdated = (state.scrub.appliedUpdated || 0) + ((data && data.updated) || 0);
-        if (state.scrub.nextIndex < changes.length) return sendNext();
-        return undefined;
-      });
-    }
-
-    sendNext()
-      .then(function () {
-        var total = state.scrub.appliedUpdated || 0;
-        state.scrub = { busy: false, changes: [], truncated: false, nextIndex: 0, appliedUpdated: 0 };
-        modal.hide();
-        toast.show(total + ' transaction title(s) redacted');
-        render();
+    var allTransactions = store.getAll('transaction');
+    var updates = changes.map(function (change) {
+      return { id: change.id, title: change.title };
+    });
+    var tagRules = store.getAll('tag_rule');
+    transactionsUtil
+      .updateTransactionTitles(allTransactions, updates, tagRules, new Date().toISOString())
+      .then(function (result) {
+        var updated = result.updatedTransactions || [];
+        return store.saveMany('transaction', updated).then(function () {
+          state.scrub = { busy: false, changes: [] };
+          modal.hide();
+          toast.show((result.updated || 0) + ' transaction title(s) redacted');
+          render();
+        });
       })
       .catch(function (err) {
         state.scrub.busy = false;
@@ -736,24 +479,12 @@ define([
   function mount(container) {
     el = container;
     state = freshState();
+    try {
+      state.rules = loadRulesFromStore();
+    } catch (err) {
+      state.error = normalizeError(err);
+    }
     render();
-    vault
-      .load()
-      .then(function (result) {
-        if (!el) return;
-        state.vault = result.state;
-        state.meta = vault.getMeta();
-        state.rules = result.rules || [];
-        state.pageOffset = 0;
-        render();
-      })
-      .catch(function (err) {
-        if (!el) return;
-        state.vault = 'empty';
-        state.meta = vault.getMeta();
-        state.error = normalizeError(err);
-        render();
-      });
   }
 
   function unmount() {

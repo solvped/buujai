@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import path from 'node:path';
 import { createAmdLoader } from './browser/amd.js';
-import { parse } from '../src/server/services/csv.js';
 
 const ROOT = path.resolve(import.meta.dir, '..');
 const loader = createAmdLoader({
@@ -10,6 +9,7 @@ const loader = createAmdLoader({
   handlebars: null,
 });
 const scrub = loader.load('util/csv-scrub');
+const { parse } = loader.load('util/csv');
 
 function replaceTitle(replacement = '***') {
   return function (cell) {

@@ -2,11 +2,12 @@
  * Renders tag chips and opens the manual tag editor for a transaction.
  */
 define([
-  '../api',
+  '../components/encrypted-store',
+  '../util/transactions',
   'bootstrap',
   'hbs!templates/transaction-tags-editor',
   'hbs!templates/partials/tag-chip',
-], function (api, bootstrap, editorTpl) {
+], function (store, transactionsUtil, bootstrap, editorTpl) {
   'use strict';
 
   /** @param {unknown} value @returns {string} */
@@ -17,7 +18,7 @@ define([
   }
 
   /**
-   * @param {{id: number, name: string, color: string|null}} tag
+   * @param {{id: string, name: string, color: string|null}} tag
    * @returns {string}
    */
   function chipHtml(tag) {
@@ -37,12 +38,11 @@ define([
    */
   function openEditor(opts) {
     var transaction = opts.transaction;
-    /** @type {Record<number, string>} */
+    /** @type {Record<string, string>} */
     var selected = {};
     (transaction.tags || []).forEach(function (tag) {
       selected[tag.id] = tag.source;
     });
-
     var view = {
       title: transaction.title,
       tags: (opts.allTags || []).map(function (tag) {
@@ -55,7 +55,6 @@ define([
         };
       }),
     };
-
     var container = opts.container;
     container.innerHTML = editorTpl(view);
     var modalEl = container.firstElementChild;
@@ -77,10 +76,29 @@ define([
       }
       var tagIds = [];
       Array.prototype.forEach.call(modalEl.querySelectorAll('input[data-tag-id]:checked'), function (input) {
-        tagIds.push(Number(input.getAttribute('data-tag-id')));
+        tagIds.push(input.getAttribute('data-tag-id'));
       });
-      api.transactions
-        .setTags({ id: transaction.id, tagIds: tagIds })
+      var current = store.get(transaction.id);
+      var allTags = store.getAll('tag');
+      var updated;
+      try {
+        updated = transactionsUtil.applySetTags(
+          current,
+          tagIds,
+          allTags,
+          new Date().toISOString()
+        );
+      } catch (err) {
+        saving = false;
+        saveButton.disabled = false;
+        var spinnerErr = saveButton.querySelector('.spinner-border');
+        if (spinnerErr) spinnerErr.remove();
+        modalEl.querySelector('#transaction-tags-alert').innerHTML =
+          '<div class="alert alert-danger py-2">' + escapeHtml(err && err.message ? err.message : 'Could not save tags') + '</div>';
+        return;
+      }
+      store
+        .save('transaction', updated)
         .then(function (data) {
           saving = false;
           modal.hide();
@@ -92,10 +110,9 @@ define([
           var spinnerEl = saveButton.querySelector('.spinner-border');
           if (spinnerEl) spinnerEl.remove();
           modalEl.querySelector('#transaction-tags-alert').innerHTML =
-            '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
+            '<div class="alert alert-danger py-2">' + escapeHtml(err && err.message ? err.message : 'Could not save tags') + '</div>';
         });
     });
-
     modal.show();
   }
 

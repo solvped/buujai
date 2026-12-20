@@ -35,7 +35,7 @@ async function openEdit(env, id) {
 describe('005 transaction editing & deletion — UI acceptance', () => {
   test('clicking Edit opens the modal prefilled from the row (amount as -42.10)', async () => {
     const db = openDatabase(':memory:');
-    const id = seedTransaction(db, { title: 'REWE Einkauf', occurredOn: '2026-03-01', amountMinor: -4210 });
+    const id = await seedTransaction(db, { title: 'REWE Einkauf', occurredOn: '2026-03-01', amountMinor: -4210 });
     const env = await createEnv({ hash: '#/transactions', db });
     await waitRow(env, id);
 
@@ -45,9 +45,9 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     expect(env.$('#edit-amount').value).toBe('-42.10');
   });
 
-  test('saving an edit sends the PUT payload, closes the modal, updates the row and toasts', async () => {
+  test('saving an edit encrypts and PUTs the record, closes the modal, updates the row and toasts', async () => {
     const db = openDatabase(':memory:');
-    const id = seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-01', amountMinor: -1000 });
+    const id = await seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-01', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/transactions', db });
     await waitRow(env, id);
 
@@ -57,11 +57,13 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     env.click(env.$('#edit-submit'));
 
     await env.waitFor(
-      () => env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/transactions/' + id),
-      { label: 'PUT request' }
+      () => env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/records/' + id),
+      { label: 'PUT record request' }
     );
-    const call = env.fetchLog.find((f) => f.method === 'PUT' && f.url === '/api/transactions/' + id);
-    expect(JSON.parse(call.body)).toEqual({ occurredOn: '2026-03-01', title: 'REWE Markt', amountMinor: -4230 });
+    const call = env.fetchLog.find((f) => f.method === 'PUT' && f.url === '/api/records/' + id);
+    expect(JSON.parse(call.body).ciphertext).toBeTruthy();
+    expect(call.body).not.toContain('REWE Markt');
+    expect(call.body).not.toContain('42.30');
 
     await env.waitFor(() => env.$('#transaction-edit-modal') === null, { label: 'modal closed' });
     await env.waitFor(
@@ -78,7 +80,7 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
 
   test('an invalid amount shows the edit error and makes no request', async () => {
     const db = openDatabase(':memory:');
-    const id = seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-01', amountMinor: -1000 });
+    const id = await seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-01', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/transactions', db });
     await waitRow(env, id);
 
@@ -94,9 +96,9 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
 
   test('an edit whose title now matches a rule shows the new tag chip after refetch', async () => {
     const db = openDatabase(':memory:');
-    const tagId = seedTag(db, 'groceries', '#198754');
-    seedRule(db, { tagId, match: 'contains', pattern: 'REWE' });
-    const id = seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-01', amountMinor: -1000 });
+    const tagId = await seedTag(db, 'groceries', '#198754');
+    await seedRule(db, { tagId, match: 'contains', pattern: 'REWE' });
+    const id = await seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-01', amountMinor: -1000 });
     const env = await createEnv({ hash: '#/transactions', db });
     await waitRow(env, id);
 
@@ -115,7 +117,7 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
 
   test('single delete shows the confirmation text, calls DELETE, removes the row and toasts', async () => {
     const db = openDatabase(':memory:');
-    const id = seedTransaction(db, { title: 'Delete Me', occurredOn: '2026-03-01' });
+    const id = await seedTransaction(db, { title: 'Delete Me', occurredOn: '2026-03-01' });
     const env = await createEnv({ hash: '#/transactions', db });
     await waitRow(env, id);
 
@@ -127,26 +129,25 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
 
     env.click(env.$('#delete-confirm-button'));
     await env.waitFor(
-      () => env.fetchLog.some((f) => f.method === 'DELETE' && f.url === '/api/transactions/' + id),
+      () => env.fetchLog.some((f) => f.method === 'DELETE' && f.url === '/api/records/' + id),
       { label: 'DELETE request' }
     );
     await env.waitFor(() => row(env, id) === null, { label: 'row removed' });
     await env.waitFor(() => toastTexts(env).some((t) => t.includes('Transaction deleted')), {
       label: 'deleted toast',
     });
-    expect(db.query('SELECT COUNT(*) AS c FROM transactions WHERE id = ?').get(id).c).toBe(0);
+    expect(db.query('SELECT COUNT(*) AS c FROM encrypted_records WHERE id = ?').get(id).c).toBe(0);
   });
 
   test('cancelling the delete confirmation makes no request and keeps the row', async () => {
     const db = openDatabase(':memory:');
-    const id = seedTransaction(db, { title: 'Keep Me', occurredOn: '2026-03-01' });
+    const id = await seedTransaction(db, { title: 'Keep Me', occurredOn: '2026-03-01' });
     const env = await createEnv({ hash: '#/transactions', db });
     await waitRow(env, id);
 
     env.click(deleteButton(env, id));
     await env.waitFor(() => env.$('#transaction-delete-modal'), { label: 'delete modal' });
     const deletesBefore = env.fetchLog.filter((f) => f.method === 'DELETE').length;
-
     env.click(env.$('#delete-cancel-button'));
     await env.waitFor(() => env.$('#transaction-delete-modal') === null, { label: 'modal closed' });
     expect(env.fetchLog.filter((f) => f.method === 'DELETE').length).toBe(deletesBefore);
@@ -155,26 +156,24 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
 
   test('bulk button is disabled with none selected and reads "Delete selected (2)" with two selected', async () => {
     const db = openDatabase(':memory:');
-    const a = seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
-    const b = seedTransaction(db, { title: 'Two', occurredOn: '2026-03-01' });
+    const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
+    const b = await seedTransaction(db, { title: 'Two', occurredOn: '2026-03-01' });
     const env = await createEnv({ hash: '#/transactions', db });
     await waitRow(env, a);
     await waitRow(env, b);
 
     expect(env.$('#bulk-delete-button').disabled).toBe(true);
     expect(env.$('#bulk-delete-button').textContent.trim()).toBe('Delete selected');
-
     env.check(rowCheckbox(env, a), true);
     env.check(rowCheckbox(env, b), true);
-
     expect(env.$('#bulk-delete-button').disabled).toBe(false);
     expect(env.$('#bulk-delete-button').textContent.trim()).toBe('Delete selected (2)');
   });
 
-  test('bulk delete confirms, posts the selected ids, refetches and removes the rows', async () => {
+  test('bulk delete confirms, batch deletes encrypted records and removes the rows', async () => {
     const db = openDatabase(':memory:');
-    const a = seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
-    const b = seedTransaction(db, { title: 'Two', occurredOn: '2026-03-01' });
+    const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
+    const b = await seedTransaction(db, { title: 'Two', occurredOn: '2026-03-01' });
     const env = await createEnv({ hash: '#/transactions', db });
     await waitRow(env, a);
     await waitRow(env, b);
@@ -189,14 +188,16 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
 
     env.click(env.$('#delete-confirm-button'));
     await env.waitFor(
-      () => env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/transactions/bulk-delete'),
-      { label: 'bulk delete request' }
+      () => env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/records/batch'),
+      { label: 'batch delete request' }
     );
-    const call = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/transactions/bulk-delete');
-    expect(JSON.parse(call.body).ids.slice().sort()).toEqual([a, b].sort());
+    const call = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/records/batch');
+    expect(JSON.parse(call.body).deletes.slice().sort()).toEqual([a, b].sort());
+    expect(call.body).not.toContain('One');
+    expect(call.body).not.toContain('Two');
 
     await env.waitFor(() => row(env, a) === null && row(env, b) === null, { label: 'rows removed' });
-    expect(db.query('SELECT COUNT(*) AS c FROM transactions').get().c).toBe(0);
+    expect(db.query('SELECT COUNT(*) AS c FROM encrypted_records').get().c).toBe(0);
     await env.waitFor(() => toastTexts(env).some((t) => t.includes('2 transactions deleted')), {
       label: 'bulk toast',
     });
@@ -204,20 +205,16 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
 
   test('select-all checks and clears every visible row', async () => {
     const db = openDatabase(':memory:');
-    const a = seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
-    const b = seedTransaction(db, { title: 'Two', occurredOn: '2026-03-01' });
+    const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
+    const b = await seedTransaction(db, { title: 'Two', occurredOn: '2026-03-01' });
     const env = await createEnv({ hash: '#/transactions', db });
     await waitRow(env, a);
     await waitRow(env, b);
-
     const selectAll = env.$('#select-all-transactions');
     env.check(selectAll, true);
     expect(env.$$('input[data-action="select-transaction"]').every((box) => box.checked)).toBe(true);
-
     env.check(selectAll, false);
     expect(env.$$('input[data-action="select-transaction"]').some((box) => box.checked)).toBe(false);
-
-    // Partially selected: indeterminate, not checked.
     env.check(rowCheckbox(env, a), true);
     expect(selectAll.checked).toBe(false);
     expect(selectAll.indeterminate).toBe(true);
@@ -225,14 +222,12 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
 
   test('deleting the last remaining transaction shows the empty-state row', async () => {
     const db = openDatabase(':memory:');
-    const id = seedTransaction(db, { title: 'Only One', occurredOn: '2026-03-01' });
+    const id = await seedTransaction(db, { title: 'Only One', occurredOn: '2026-03-01' });
     const env = await createEnv({ hash: '#/transactions', db });
     await waitRow(env, id);
-
     env.click(deleteButton(env, id));
     await env.waitFor(() => env.$('#delete-confirm-button'), { label: 'delete modal' });
     env.click(env.$('#delete-confirm-button'));
-
     await env.waitFor(() => row(env, id) === null, { label: 'row removed' });
     await env.waitFor(
       () => env.$('#app').textContent.includes('No transactions yet. Import a CSV first.'),

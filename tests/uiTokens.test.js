@@ -87,6 +87,23 @@ describe('006 UI refresh — design tokens & offline assets', () => {
     expect(css).toMatch(/@media\s*\(max-width:\s*767\.98px\)[\s\S]*?\.app-content\s*\{[^}]*gap\s*:\s*0\.9rem/);
   });
 
+  test('012 hero zero-knowledge icon is explicitly constrained (2rem desktop / 1.75rem compact)', () => {
+    const css = read('css/app.css');
+    const zk = /\.auth-hero-zk\s*\{([^}]*)\}/.exec(css);
+    expect(zk).toBeTruthy();
+    expect(zk[1]).toMatch(/display\s*:\s*flex/);
+    expect(zk[1]).toMatch(/align-items\s*:\s*flex-start/);
+    expect(zk[1]).toMatch(/gap\s*:\s*0\.65rem/);
+    const icon = /\.auth-hero-zk\s+\.app-icon\s*\{([^}]*)\}/.exec(css);
+    expect(icon).toBeTruthy();
+    expect(icon[1]).toMatch(/width\s*:\s*2rem\s*;/);
+    expect(icon[1]).toMatch(/height\s*:\s*2rem\s*;/);
+    const compact = /@media\s*\(max-width:\s*767\.98px\)\s*\{[\s\S]*?\.auth-hero-zk\s+\.app-icon\s*\{([^}]*)\}/.exec(css);
+    expect(compact).toBeTruthy();
+    expect(compact[1]).toMatch(/width\s*:\s*1\.75rem\s*;/);
+    expect(compact[1]).toMatch(/height\s*:\s*1\.75rem\s*;/);
+  });
+
   test('no external http/https stylesheet, script, font, or @import URL exists', () => {
     const files = [
       path.join(CLIENT, 'css/app.css'),

@@ -1,6 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { parse, padRecord, detectDelimiter } from '../src/server/services/csv.js';
-import { buildRows } from '../src/server/services/import.js';
+import path from 'node:path';
+import { createAmdLoader } from './browser/amd.js';
+
+const ROOT = path.resolve(import.meta.dir, '..');
+const loader = createAmdLoader({
+  jsDir: path.join(ROOT, 'src/client/js'),
+  templatesDir: path.join(ROOT, 'src/client/templates'),
+  handlebars: null,
+});
+const { parse, padRecord, detectDelimiter } = loader.load('util/csv');
+const { buildRows } = loader.load('util/import');
 
 describe('csv tokenizer', () => {
   test('parses a simple file', () => {
@@ -97,9 +106,9 @@ describe('ragged rows', () => {
     expect(padRecord(['a', 'b'], 2).ragged).toBe(false);
   });
 
-  test('buildRows pads and warns about a ragged row under a 5-column header', () => {
+  test('buildRows pads and warns about a ragged row under a 5-column header', async () => {
     const text = 'd,t,a,x,y\n2026-03-01,Shop,-10.00,1,2\n2026-03-02,Cafe,-5.00\n';
-    const { rows } = buildRows(text, {
+    const { rows } = await buildRows(text, {
       delimiter: ',',
       headerRow: 1,
       mapping: { date: 0, title: 1, amount: 2, sign: null },
