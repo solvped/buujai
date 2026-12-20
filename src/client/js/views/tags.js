@@ -68,16 +68,18 @@ define([
     rules.forEach(function (rule) {
       ruleCounts[rule.tagId] = (ruleCounts[rule.tagId] || 0) + 1;
     });
-    tags.forEach(function (tag) {
-      tag.transactionCount = counts[tag.id] || 0;
-      tag.ruleCount = ruleCounts[tag.id] || 0;
+    var views = tags.map(function (tag) {
+      return Object.assign({}, tag, {
+        transactionCount: counts[tag.id] || 0,
+        ruleCount: ruleCounts[tag.id] || 0,
+      });
     });
-    tags.sort(function (a, b) {
+    views.sort(function (a, b) {
       var an = String(a.name).toLowerCase();
       var bn = String(b.name).toLowerCase();
       return an < bn ? -1 : an > bn ? 1 : 0;
     });
-    return tags;
+    return views;
   }
 
   function refresh() {

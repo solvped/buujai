@@ -125,7 +125,7 @@ define(function () {
       extreme: null,
     },
     'store.getAll.transactions': {
-      metric: 'store.getAll("transaction") JSON clone',
+      metric: 'store.getAll("transaction") cached view array',
       unit: 'ms',
       year: 80,
       heavy: 600,
@@ -266,7 +266,7 @@ define(function () {
       extreme: null,
     },
     'scaling.getAll.transactions': {
-      metric: 'scaling curve: store.getAll("transaction")',
+      metric: 'scaling curve: store.getAll("transaction") cached view array',
       unit: 'ms',
       year: null,
       heavy: null,

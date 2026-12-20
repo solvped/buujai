@@ -435,8 +435,11 @@ Behaviour-neutral additions required for phase attribution:
   `{ totalMs, fetchMs, decryptMs, validateRecordMs, crossValidateMs,
   hydrateMs, upgradePersistMs, recordCount, pageCount }` — all numbers ≥ 0.
   `fetchMs` covers all `api.records.list` calls and JSON parsing of envelopes;
-  `decryptMs` covers `crypto.decryptRecord` + JSON parse; `validateRecordMs`
-  covers per-record `validateRecord` (after upgrades); `crossValidateMs`
+  `decryptMs` covers the decrypt stage wall time (`crypto.decryptRecord` +
+  JSON parse; with bounded-parallel decrypt in `014` this is wall-clock stage
+  duration, not the sum of per-record calls); `validateRecordMs` covers the
+  per-record `validateRecord` pass wall time (after upgrades);
+  `crossValidateMs`
   covers `records.validateAll`; `hydrateMs` covers building the cache map;
   `upgradePersistMs` covers re-encrypting/saving upgraded records (0 when
   none); `pageCount` = number of `/api/records` pages fetched.
@@ -504,7 +507,7 @@ in `finally`, so the profile dataset stays intact and decryptable for the
 | `store.load.decrypt` | `decryptMs` from load stats | ms |
 | `store.load.validate` | `validateRecordMs + crossValidateMs` from load stats | ms |
 | `store.load.memory` | `Bun.gc(true)`; `heapUsed` after load minus before (after seeding + GC) in MB | MB, recordCount |
-| `store.getAll.transactions` | `store.getAll('transaction')` wall time (JSON clone of every transaction) | ms, count, retained? |
+| `store.getAll.transactions` | `store.getAll('transaction')` wall time (returns the cached view array; after `014` no per-record deep clone) | ms, count, retained? |
 
 `store.load.total` includes fetch + decrypt + validate + hydrate; the phase
 scenarios let the report show where the time went. Each load sample starts
@@ -727,6 +730,10 @@ search/filtering (violates zero-knowledge).
 ### How the baseline decides
 
 Use the report's phase breakdown and scaling table:
+
+> The first baseline selected **V1 client quick fixes** as the next step; its
+> implementation spec is `014-client-store-performance.md`. V4 remains an
+> evaluated option for a later decision.
 
 0. **Post-decrypt readiness & read interactions (`ui.*`)**: this is pure client
    work after decryption (cache clones in `getAll`, view data preparation, pure

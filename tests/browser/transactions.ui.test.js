@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createEnv } from './env.js';
-import { seedRule, seedTag, seedTransaction } from './fixtures.js';
+import { seedRule, seedTag, seedTransaction, storeFor } from './fixtures.js';
 
 function toastTexts(env) {
   return env.$$('.toast-body').map((el) => el.textContent.trim());
+}
+
+function storeForEnv(env) {
+  return storeFor(env);
 }
 
 async function waitRow(env, id) {
@@ -76,6 +80,41 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     await env.waitFor(() => toastTexts(env).some((t) => t.includes('Transaction updated')), {
       label: 'updated toast',
     });
+  });
+
+  test('editing and deleting replace the store view without mutating previously captured views', async () => {
+    const db = openDatabase(':memory:');
+    const id = await seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-01', amountMinor: -1000 });
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, id);
+    const store = storeForEnv(env);
+    const originalView = store.get(id);
+    const originalSnapshot = JSON.stringify(originalView);
+
+    await openEdit(env, id);
+    env.change(env.$('#edit-title'), 'Updated 014');
+    env.click(env.$('#edit-submit'));
+    await env.waitFor(
+      () => {
+        const tr = row(env, id);
+        return tr && tr.textContent.includes('Updated 014');
+      },
+      { label: 'row updated' }
+    );
+    expect(JSON.stringify(originalView)).toBe(originalSnapshot);
+    const updatedView = store.get(id);
+    expect(updatedView).not.toBe(originalView);
+    expect(updatedView.title).toBe('Updated 014');
+    expect(store.getAll('transaction')[0]).toBe(updatedView);
+
+    const updatedSnapshot = JSON.stringify(updatedView);
+    env.click(deleteButton(env, id));
+    await env.waitFor(() => env.$('#delete-confirm-button'), { label: 'delete modal' });
+    env.click(env.$('#delete-confirm-button'));
+    await env.waitFor(() => row(env, id) === null, { label: 'row removed' });
+    expect(JSON.stringify(updatedView)).toBe(updatedSnapshot);
+    expect(store.get(id)).toBeNull();
+    expect(store.getAll('transaction').some((tx) => tx.id === id)).toBe(false);
   });
 
   test('an invalid amount shows the edit error and makes no request', async () => {

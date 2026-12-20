@@ -241,6 +241,19 @@ Rules:
   structure. All forms stay in modals (redaction rule/delete/scrub, recovery
   kit, forget-device, session revoke, reset, transaction/tag/rule modals) and
   never stack.
+- **Client store cache & read-only views (see
+  `014-client-store-performance.md`).** `encrypted-store` keeps decrypted
+  records plus in-memory validation indexes and read-only view objects:
+  `getAll(kind)` returns a **new shallow array** of cached view objects
+  (callers may sort/filter the array) and `get(id)` returns the cached view
+  object. Views/utils must **never mutate** returned view objects (including
+  nested `tags` arrays/assignments) — build a new object and write through
+  `save`/`saveMany`/`saveRecords`/`applyBatch`/`remove`/`removeMany`. `load()`
+  performs full
+  `records.validateAll`; writes use incremental validation that must stay
+  equivalent to `validateAll` on the resulting set (same errors/codes).
+  In-memory indexes/views are never persisted; they are rebuilt by `load()`
+  and cleared on `clear()`/logout. `getAll` must not deep-clone per call.
 - **Database & format upgrades (see `010-zero-knowledge-encryption.md`
   §Upgrade paths).** Every server schema change is an append-only numbered
   migration in `src/server/db/migrations.js` recorded in `schema_migrations`

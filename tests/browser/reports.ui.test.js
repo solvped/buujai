@@ -1440,3 +1440,45 @@ describe('008 monthly report — transaction row actions', () => {
     }
   });
 });
+
+describe('014 reports single-read cache', () => {
+  test('monthly report load reads getAll once and paging reuses the cached arrays', async () => {
+    const db = openDatabase(':memory:');
+    for (let i = 0; i < 51; i++) {
+      await seedTransaction(db, {
+        occurredOn: YEAR + '-03-05',
+        title: 'Row ' + i,
+        amountMinor: -1000,
+      });
+    }
+    const env = await createEnv({ hash: '#/transactions', db });
+    await env.waitFor(() => env.$$('tr[data-transaction-id]').length > 0, { label: 'transactions view' });
+    const store = env.loader.load('components/encrypted-store');
+    const originalGetAll = store.getAll;
+    const calls = [];
+    store.getAll = function (kind) {
+      calls.push(kind || '*');
+      return originalGetAll.apply(store, arguments);
+    };
+    try {
+      await env.goto('#/reports/' + YEAR + '/03');
+      await env.waitFor(
+        () => env.$('#monthly-transactions-card') && env.$$('#monthly-transactions-card table tbody tr').length === 50,
+        { label: 'monthly page 1' }
+      );
+      expect(calls.filter((kind) => kind === 'transaction').length).toBe(1);
+      expect(calls.filter((kind) => kind === 'tag').length).toBe(1);
+
+      const callsBeforePaging = calls.length;
+      env.click(env.$('#page-next'));
+      await env.waitFor(
+        () => env.$$('#monthly-transactions-card table tbody tr').length === 1,
+        { label: 'monthly page 2' }
+      );
+      expect(calls.length).toBe(callsBeforePaging);
+      expect(env.$('#monthly-transactions-card tr[data-transaction-id]').textContent).toContain('Row');
+    } finally {
+      store.getAll = originalGetAll;
+    }
+  });
+});

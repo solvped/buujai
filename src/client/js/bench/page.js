@@ -71,16 +71,10 @@ define([
       "store.getAll('transaction')",
       "store.getAll('tag')",
       'reportsUtil.availableYears',
-      "store.getAll('transaction')",
-      "store.getAll('tag')",
-      'reportsUtil.availableYears',
       'reportsUtil.resolveFilter',
       'reportsUtil.yearlyReport',
     ],
     'ui.ready.reportsMonth': [
-      "store.getAll('transaction')",
-      "store.getAll('tag')",
-      'reportsUtil.availableYears',
       "store.getAll('transaction')",
       "store.getAll('tag')",
       'reportsUtil.availableYears',
@@ -130,16 +124,10 @@ define([
       "store.getAll('transaction')",
       "store.getAll('tag')",
       'reportsUtil.availableYears',
-      "store.getAll('transaction')",
-      "store.getAll('tag')",
-      'reportsUtil.availableYears',
       'reportsUtil.resolveFilter',
       'reportsUtil.monthlyReport',
     ],
     'ui.action.reports.prevYear': [
-      "store.getAll('transaction')",
-      "store.getAll('tag')",
-      'reportsUtil.availableYears',
       "store.getAll('transaction')",
       "store.getAll('tag')",
       'reportsUtil.availableYears',
@@ -183,7 +171,7 @@ define([
     },
     'store.getAll.transactions': {
       layer: 'store',
-      metric: 'encrypted-store.getAll("transaction") JSON clone',
+      metric: 'encrypted-store.getAll("transaction") cached view array',
       unit: 'ms',
     },
     'domain.transactions.list': {
@@ -604,13 +592,6 @@ define([
     var tags = store.getAll('tag');
     steps.push('reportsUtil.availableYears');
     var years = reportsUtil.availableYears(transactions);
-    // fetchReport() repeats the reads (views/reports.js load() + fetchReport()).
-    steps.push("store.getAll('transaction')");
-    transactions = store.getAll('transaction');
-    steps.push("store.getAll('tag')");
-    tags = store.getAll('tag');
-    steps.push('reportsUtil.availableYears');
-    years = reportsUtil.availableYears(transactions);
     steps.push('reportsUtil.resolveFilter');
     var filter = reportsUtil.resolveFilter(tags || [], {});
     if (month) {
@@ -821,13 +802,16 @@ define([
     rules.forEach(function (rule) {
       ruleCounts[rule.tagId] = (ruleCounts[rule.tagId] || 0) + 1;
     });
-    tags.forEach(function (tag) {
-      tag.transactionCount = counts[tag.id] || 0;
-      tag.ruleCount = ruleCounts[tag.id] || 0;
-    });
     steps.push('tags.sortByName');
-    sortTags(tags);
-    return { steps: steps, tags: tags, transactionsCount: transactions.length, rulesCount: rules.length };
+    var views = tags
+      .map(function (tag) {
+        return Object.assign({}, tag, {
+          transactionCount: counts[tag.id] || 0,
+          ruleCount: ruleCounts[tag.id] || 0,
+        });
+      });
+    sortTags(views);
+    return { steps: steps, tags: views, transactionsCount: transactions.length, rulesCount: rules.length };
   }
 
   function renderTagsHtml(seq) {

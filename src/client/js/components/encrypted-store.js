@@ -1,27 +1,40 @@
 /**
  * In-memory decrypted record cache over `/api/records`.
  *
- * Loads every encrypted record page, decrypts it with the vault DEK, applies
- * the client upgrade chain, persists upgraded payloads, validates the full set
- * and then exposes records grouped by kind. Plaintext exists only in JS memory.
+ * Loads every encrypted record page, decrypts it with the vault DEK (bounded
+ * concurrency), applies the client upgrade chain, persists upgraded payloads,
+ * validates the full set and then exposes cached read-only views plus
+ * per-kind ordered arrays and an incremental validation index. Plaintext exists
+ * only in JS memory.
  */
 define([
   '../api',
   '../util/crypto',
   '../util/records',
   '../util/upgrades',
-], function (api, crypto, records, upgrades) {
+  '../util/record-index',
+], function (api, crypto, records, upgrades, recordIndex) {
   'use strict';
 
   var MAX_PUTS_PER_BATCH = 200;
   var MAX_DELETES_PER_BATCH = 500;
   var PAGE_LIMIT = 1000;
+  var STORE_IO_CONCURRENCY = 8;
 
   var cache = {
     key: null,
     ready: false,
     /** @type {Record<string, {id: string, kind: string, payload: object}>} */
     records: {},
+    /** @type {Record<string, object>} */
+    views: {},
+    /** @type {Record<string, Array<object>>} */
+    byKind: {},
+    /** @type {Record<string, Record<string, number>>} */
+    byKindPos: {},
+    /** @type {object|null} */
+    index: null,
+    size: 0,
   };
 
   /** @type {object|null} */
@@ -54,15 +67,35 @@ define([
     return JSON.parse(JSON.stringify(value));
   }
 
+  function hasOwn(target, key) {
+    return Object.prototype.hasOwnProperty.call(target, key);
+  }
+
   function chunk(list, size) {
     var out = [];
     for (var i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
     return out;
   }
 
-  function viewOf(record) {
-    if (!record) return null;
-    return Object.assign({ id: record.id }, clone(record.payload));
+  /**
+   * Build a cached read-only view (shallow projection of the payload).
+   * @param {{id: string, payload: object}} record
+   * @returns {object}
+   */
+  function makeView(record) {
+    return Object.assign({ id: record.id }, record.payload);
+  }
+
+  /**
+   * Reset records/views/byKind/index and size to an empty store state.
+   */
+  function resetCacheStorage() {
+    cache.records = {};
+    cache.views = {};
+    cache.byKind = {};
+    cache.byKindPos = {};
+    cache.index = recordIndex.create({});
+    cache.size = 0;
   }
 
   function requireKey() {
@@ -85,6 +118,42 @@ define([
       });
     }
     return page(null);
+  }
+
+  /**
+   * Bounded worker pool preserving input indexes and capturing per-item errors.
+   * @template T, R
+   * @param {Array<T>} items
+   * @param {(index: number, item: T) => Promise<R>|R} worker
+   * @returns {Promise<Array<{ok: true, value: R}|{ok: false, error: unknown}>>}
+   */
+  function runConcurrent(items, worker) {
+    var values = new Array(items.length);
+    var errors = Object.create(null);
+    if (items.length === 0) return Promise.resolve({ values: values, errors: errors });
+    var limit = Math.min(STORE_IO_CONCURRENCY, items.length);
+    function processBatch(start) {
+      if (start >= items.length) return Promise.resolve({ values: values, errors: errors });
+      var end = Math.min(start + limit, items.length);
+      var tasks = new Array(end - start);
+      for (var i = start; i < end; i++) {
+        var index = i;
+        try {
+          tasks[i - start] = Promise.resolve(worker(index, items[index]));
+        } catch (err) {
+          tasks[i - start] = Promise.reject(err);
+        }
+      }
+      return Promise.allSettled(tasks).then(function (outcomes) {
+        for (var j = 0; j < outcomes.length; j++) {
+          var outcome = outcomes[j];
+          if (outcome.status === 'fulfilled') values[start + j] = outcome.value;
+          else errors[start + j] = outcome.reason;
+        }
+        return processBatch(end);
+      });
+    }
+    return processBatch(0);
   }
 
   function normalizeEntry(entry, forcedKind) {
@@ -115,49 +184,173 @@ define([
     return { id: id, kind: norm.kind, payload: payload };
   }
 
-  function candidateAll(putRecords, deletes) {
-    var map = {};
-    Object.keys(cache.records).forEach(function (id) {
-      map[id] = { id: id, payload: cache.records[id].payload };
+  /**
+   * Size of the cache after applying deletes (first) then puts (last wins).
+   * @param {Array<object>} putRecords
+   * @param {string[]} deletes
+   * @returns {number}
+   */
+  function resultingCount(putRecords, deletes) {
+    var absent = Object.create(null);
+    var delta = 0;
+    (deletes || []).forEach(function (rawId) {
+      var id = String(rawId);
+      if (hasOwn(cache.records, id) && !absent[id]) {
+        absent[id] = true;
+        delta -= 1;
+      }
     });
-    (deletes || []).forEach(function (id) {
-      delete map[id];
+    var seenPut = Object.create(null);
+    (putRecords || []).forEach(function (record) {
+      var id = String(record.id);
+      if (seenPut[id]) return;
+      seenPut[id] = true;
+      if (absent[id] || !hasOwn(cache.records, id)) delta += 1;
     });
-    putRecords.forEach(function (record) {
-      map[record.id] = { id: record.id, payload: record.payload };
-    });
-    return Object.keys(map).map(function (id) {
-      return { id: id, payload: map[id].payload };
-    });
+    return cache.size + delta;
   }
 
-  function applyCache(putRecords, deletes) {
-    (deletes || []).forEach(function (id) {
+  function appendViewToKind(kind, view) {
+    var arr = cache.byKind[kind];
+    if (!arr) {
+      arr = [];
+      cache.byKind[kind] = arr;
+    }
+    var pos = cache.byKindPos[kind];
+    if (!pos) {
+      pos = Object.create(null);
+      cache.byKindPos[kind] = pos;
+    }
+    pos[view.id] = arr.length;
+    arr.push(view);
+  }
+
+  function removeViewFromKind(kind, id) {
+    var arr = cache.byKind[kind];
+    if (!arr) return;
+    var pos = cache.byKindPos[kind] || {};
+    var idx = pos[id];
+    if (idx === undefined || !arr[idx] || arr[idx].id !== id) return;
+    arr.splice(idx, 1);
+    delete pos[id];
+    for (var i = idx; i < arr.length; i++) pos[arr[i].id] = i;
+  }
+
+  /**
+   * Apply committed changes to cache.records/views/byKind/byKindPos/size.
+   * @param {Array<object>} putRecords
+   * @param {string[]} deletes
+   */
+  function applyCacheChanges(putRecords, deletes) {
+    var deletedByKind = Object.create(null);
+    (deletes || []).forEach(function (rawId) {
+      var id = String(rawId);
+      if (!hasOwn(cache.records, id)) return;
+      var oldRecord = cache.records[id];
       delete cache.records[id];
+      delete cache.views[id];
+      cache.size -= 1;
+      if (!deletedByKind[oldRecord.kind]) deletedByKind[oldRecord.kind] = Object.create(null);
+      deletedByKind[oldRecord.kind][id] = true;
     });
-    putRecords.forEach(function (record) {
-      cache.records[record.id] = {
-        id: record.id,
-        kind: record.kind,
-        payload: record.payload,
-      };
+    Object.keys(deletedByKind).forEach(function (kind) {
+      var gone = deletedByKind[kind];
+      var oldArr = cache.byKind[kind] || [];
+      var next = [];
+      var pos = Object.create(null);
+      for (var i = 0; i < oldArr.length; i++) {
+        var view = oldArr[i];
+        if (gone[view.id]) continue;
+        pos[view.id] = next.length;
+        next.push(view);
+      }
+      cache.byKind[kind] = next;
+      cache.byKindPos[kind] = pos;
+    });
+    (putRecords || []).forEach(function (record) {
+      var id = String(record.id);
+      var kind = record.kind;
+      var oldRecord = hasOwn(cache.records, id) ? cache.records[id] : null;
+      var oldKind = oldRecord ? oldRecord.kind : null;
+      var view = makeView(record);
+      if (!oldRecord) cache.size += 1;
+      cache.records[id] = record;
+      cache.views[id] = view;
+      if (oldKind && oldKind !== kind) removeViewFromKind(oldKind, id);
+      var arr = cache.byKind[kind];
+      if (!arr) {
+        arr = [];
+        cache.byKind[kind] = arr;
+      }
+      var pos = cache.byKindPos[kind];
+      if (!pos) {
+        pos = Object.create(null);
+        cache.byKindPos[kind] = pos;
+      }
+      var idx = pos[id];
+      if (oldKind === kind && idx !== undefined && arr[idx] && arr[idx].id === id) {
+        arr[idx] = view;
+      } else {
+        if (idx !== undefined && arr[idx] && arr[idx].id === id) {
+          arr[idx] = view;
+        } else {
+          pos[id] = arr.length;
+          arr.push(view);
+        }
+      }
     });
   }
 
+  /**
+   * Commit cache and index atomically after successful persistence.
+   * @param {Array<object>} putRecords
+   * @param {string[]} deletes
+   */
+  function commitCache(putRecords, deletes) {
+    recordIndex.commit(cache.index, { puts: putRecords || [], deletes: deletes || [] });
+    applyCacheChanges(putRecords || [], deletes || []);
+  }
+
+  /**
+   * Encrypt changed records with bounded concurrency; preserves input order and
+   * rejects with the lowest-index error.
+   * @param {Array<{id: string, payload: object}>} putRecords
+   * @returns {Promise<Array<{id: string, iv: string, ciphertext: string}>>}
+   */
   function encryptAll(putRecords) {
     var key = requireKey();
-    var out = [];
-    var chain = Promise.resolve();
-    putRecords.forEach(function (record) {
-      chain = chain.then(function () {
-        return crypto.encryptRecord(record.id, record.payload, key).then(function (envelope) {
-          out.push({ id: record.id, iv: envelope.iv, ciphertext: envelope.ciphertext });
-        });
+    return runConcurrent(putRecords, function (index, record) {
+      return crypto.encryptRecord(record.id, record.payload, key).then(function (envelope) {
+        return { id: record.id, iv: envelope.iv, ciphertext: envelope.ciphertext };
       });
+    }).then(function (outcome) {
+      for (var i = 0; i < outcome.values.length; i++) {
+        if (hasOwn(outcome.errors, i)) throw outcome.errors[i];
+      }
+      return outcome.values;
     });
-    return chain.then(function () {
-      return out;
+  }
+
+  function hydrateCache(dekKey, decrypted, stats) {
+    var hydrateStarted = nowMs();
+    cache.records = {};
+    cache.views = {};
+    cache.byKind = {};
+    cache.byKindPos = {};
+    cache.size = 0;
+    decrypted.forEach(function (item) {
+      var id = String(item.id);
+      var record = { id: id, kind: item.payload.kind, payload: item.payload };
+      var view = makeView(record);
+      cache.records[id] = record;
+      cache.views[id] = view;
+      appendViewToKind(record.kind, view);
+      cache.size += 1;
     });
+    cache.index = recordIndex.create(cache.records);
+    cache.key = dekKey;
+    cache.ready = true;
+    stats.hydrateMs += nowMs() - hydrateStarted;
   }
 
   /**
@@ -185,17 +378,26 @@ define([
       lastLoadStats = stats;
     }
     if (!dekKey) return Promise.reject(storeError('VAULT_LOCKED', 'The encrypted vault is not unlocked.'));
+    // A failed load must leave the store not ready with no partial cache.
+    cache.key = null;
+    cache.ready = false;
+    resetCacheStorage();
     var fetchStarted = nowMs();
     return listAllEnvelopes(stats).then(function (envelopes) {
       stats.fetchMs = nowMs() - fetchStarted;
-      /** @type {Array<{id: string, payload: object, envelope: object}>} */
-      var decrypted = [];
-      var chain = Promise.resolve();
-      envelopes.forEach(function (envelope) {
-        chain = chain.then(function () {
-          var decryptStarted = nowMs();
-          return crypto.decryptRecord(envelope.id, envelope, dekKey).then(function (payload) {
-            stats.decryptMs += nowMs() - decryptStarted;
+      var decryptStarted = nowMs();
+      return runConcurrent(envelopes, function (index, envelope) {
+        return crypto.decryptRecord(envelope.id, envelope, dekKey);
+      }).then(function (decryptOutcome) {
+        stats.decryptMs = nowMs() - decryptStarted;
+        /** @type {Array<{id: string, payload: object, changed: boolean}>} */
+        var decrypted = [];
+        var validateStarted = nowMs();
+        try {
+          for (var i = 0; i < envelopes.length; i++) {
+            if (hasOwn(decryptOutcome.errors, i)) throw decryptOutcome.errors[i];
+            var envelope = envelopes[i];
+            var payload = decryptOutcome.values[i];
             var upgraded;
             try {
               upgraded = upgrades.runRecordUpgrades(envelope.id, payload);
@@ -203,25 +405,28 @@ define([
               throw err;
             }
             var nextPayload = upgraded.payload;
-            var validateStarted = nowMs();
             try {
-              records.validateRecord(nextPayload.kind, nextPayload, { id: envelope.id, version: upgrades.CURRENT_RECORD_VERSION });
+              records.validateRecord(nextPayload.kind, nextPayload, {
+                id: envelope.id,
+                version: upgrades.CURRENT_RECORD_VERSION,
+              });
             } catch (err) {
-              stats.validateRecordMs += nowMs() - validateStarted;
               if (err && err.code === 'UNSUPPORTED_RECORD_VERSION') throw err;
-              throw storeError('DATA_CORRUPT', 'Invalid record payload: ' + (err && err.message ? err.message : String(err)));
+              throw storeError(
+                'DATA_CORRUPT',
+                'Invalid record payload: ' + (err && err.message ? err.message : String(err))
+              );
             }
-            stats.validateRecordMs += nowMs() - validateStarted;
             decrypted.push({
               id: envelope.id,
               payload: nextPayload,
               changed: upgraded.changed,
             });
-          });
-        });
-      });
+          }
+        } finally {
+          stats.validateRecordMs += nowMs() - validateStarted;
+        }
 
-      return chain.then(function () {
         var allEntries = decrypted.map(function (item) {
           return { id: item.id, payload: item.payload };
         });
@@ -234,59 +439,37 @@ define([
         }
         stats.crossValidateMs += nowMs() - crossStarted;
 
-        var upgraded = decrypted.filter(function (item) {
+        var upgradedList = decrypted.filter(function (item) {
           return item.changed;
         });
-        if (upgraded.length === 0) {
-          var hydrateStarted = nowMs();
-          cache.key = dekKey;
-          cache.ready = true;
-          cache.records = {};
-          decrypted.forEach(function (item) {
-            cache.records[item.id] = {
-              id: item.id,
-              kind: item.payload.kind,
-              payload: item.payload,
-            };
-          });
-          stats.hydrateMs += nowMs() - hydrateStarted;
+        if (upgradedList.length === 0) {
+          hydrateCache(dekKey, decrypted, stats);
           finish(decrypted.length);
           return { count: decrypted.length };
         }
 
         // Re-encrypt and persist upgraded records before exposing data.
         var upgradeStarted = nowMs();
-        var chain2 = Promise.resolve();
-        var encrypted = [];
-        upgraded.forEach(function (item) {
-          chain2 = chain2.then(function () {
-            return crypto.encryptRecord(item.id, item.payload, dekKey).then(function (env) {
-              encrypted.push({ id: item.id, iv: env.iv, ciphertext: env.ciphertext });
-            });
+        return runConcurrent(upgradedList, function (index, item) {
+          return crypto.encryptRecord(item.id, item.payload, dekKey).then(function (env) {
+            return { id: item.id, iv: env.iv, ciphertext: env.ciphertext };
           });
-        });
-        return chain2
-          .then(function () {
-            return Promise.all(
-              chunk(encrypted, MAX_PUTS_PER_BATCH).map(function (puts) {
-                return api.records.batch({ puts: puts, deletes: [] });
-              })
-            );
-          })
-          .then(function () {
-            stats.upgradePersistMs += nowMs() - upgradeStarted;
-            var hydrateStarted = nowMs();
-            cache.key = dekKey;
-            cache.ready = true;
-            cache.records = {};
-            decrypted.forEach(function (item) {
-              cache.records[item.id] = {
-                id: item.id,
-                kind: item.payload.kind,
-                payload: item.payload,
-              };
+        })
+          .then(function (upgradeOutcome) {
+            for (var j = 0; j < upgradedList.length; j++) {
+              if (hasOwn(upgradeOutcome.errors, j)) throw upgradeOutcome.errors[j];
+            }
+            var batches = chunk(upgradeOutcome.values, MAX_PUTS_PER_BATCH);
+            return runConcurrent(batches, function (index, puts) {
+              return api.records.batch({ puts: puts, deletes: [] });
             });
-            stats.hydrateMs += nowMs() - hydrateStarted;
+          })
+          .then(function (batchOutcome) {
+            for (var j = 0; j < batchOutcome.values.length; j++) {
+              if (hasOwn(batchOutcome.errors, j)) throw batchOutcome.errors[j];
+            }
+            stats.upgradePersistMs += nowMs() - upgradeStarted;
+            hydrateCache(dekKey, decrypted, stats);
             finish(decrypted.length);
             return { count: decrypted.length };
           });
@@ -296,12 +479,12 @@ define([
 
   /**
    * Initialise the store as an empty unlocked cache (fresh vault creation).
-   * @param {CryptoKey} dekKey
+   * @param {CryptoKey} [dekKey]
    */
   function initEmpty(dekKey) {
     cache.key = dekKey || null;
     cache.ready = !!dekKey;
-    cache.records = {};
+    resetCacheStorage();
     lastLoadStats = null;
     lastWriteStats = null;
   }
@@ -311,16 +494,21 @@ define([
   }
 
   /**
-   * @param {string} kind
-   * @returns {Array<object>} records as `{id, v, kind, ...fields}`
+   * Cached read-only views for a kind (new array each call), or all views in
+   * cache insertion order when `kind` is falsy.
+   * @param {string} [kind]
+   * @returns {Array<object>}
    */
   function getAll(kind) {
-    var out = [];
-    Object.keys(cache.records).forEach(function (id) {
-      var record = cache.records[id];
-      if (!kind || record.kind === kind) out.push(viewOf(record));
-    });
-    return out;
+    if (!kind) {
+      var all = [];
+      Object.keys(cache.records).forEach(function (id) {
+        all.push(cache.views[id]);
+      });
+      return all;
+    }
+    var arr = cache.byKind[kind];
+    return arr ? arr.slice() : [];
   }
 
   /**
@@ -328,12 +516,13 @@ define([
    * @returns {object|null}
    */
   function get(id) {
-    return viewOf(cache.records[id]);
+    return hasOwn(cache.views, id) ? cache.views[id] : null;
   }
 
   /**
-   * High-level batch write: validate, encrypt, chunk via `/api/records/batch`,
-   * roll back written puts on failure, update cache after success.
+   * High-level batch write: validate incrementally, encrypt with bounded
+   * concurrency, chunk via `/api/records/batch`, roll back written puts on
+   * failure, update cache/views/index after success.
    * @param {{puts?: Array<object>, deletes?: string[]}} batch
    * @returns {Promise<{put: number, deleted: number}>}
    */
@@ -354,7 +543,7 @@ define([
     var deletes = Array.isArray(input.deletes) ? input.deletes.slice() : [];
 
     if (putInputs.length === 0 && deletes.length === 0) {
-      stats.recordCount = count();
+      stats.recordCount = cache.size;
       stats.totalMs = nowMs() - totalStarted;
       lastWriteStats = stats;
       return Promise.resolve({ put: 0, deleted: 0 });
@@ -367,14 +556,13 @@ define([
       prepared = putInputs.map(function (entry) {
         return preparePut(entry);
       });
-      var candidate = candidateAll(prepared, deletes);
       try {
-        records.validateAll(candidate, { version: upgrades.CURRENT_RECORD_VERSION });
+        recordIndex.checkChanges(cache.index, { puts: prepared, deletes: deletes });
       } catch (err) {
         if (err && err.code === 'UNSUPPORTED_RECORD_VERSION') throw err;
         throw storeError('DATA_CORRUPT', err && err.message ? err.message : 'Invalid record set.');
       }
-      stats.recordCount = candidate.length;
+      stats.recordCount = resultingCount(prepared, deletes);
       stats.putCount = prepared.length;
       stats.deleteCount = deletes.length;
     } catch (err) {
@@ -384,15 +572,13 @@ define([
     }
 
     var encryptStarted = nowMs();
-    var encrypted;
     return encryptAll(prepared)
       .then(function (puts) {
         stats.encryptMs = nowMs() - encryptStarted;
         var persistStarted = nowMs();
-        encrypted = puts;
         var written = [];
         var chain = Promise.resolve();
-        chunk(encrypted, MAX_PUTS_PER_BATCH).forEach(function (chunkPuts) {
+        chunk(puts, MAX_PUTS_PER_BATCH).forEach(function (chunkPuts) {
           chain = chain.then(function () {
             return api.records.batch({ puts: chunkPuts, deletes: [] }).then(function () {
               chunkPuts.forEach(function (put) {
@@ -424,7 +610,7 @@ define([
           });
       })
       .then(function () {
-        applyCache(prepared, deletes);
+        commitCache(prepared, deletes);
         stats.totalMs = nowMs() - totalStarted;
         lastWriteStats = stats;
         return { put: prepared.length, deleted: deletes.length };
@@ -435,7 +621,7 @@ define([
    * Save one record (generate an id when new) via PUT.
    * @param {string} kind
    * @param {object} data
-   * @returns {Promise<object>}
+   * @returns {Promise<object>} cached read-only view
    */
   function save(kind, data) {
     var totalStarted = nowMs();
@@ -457,15 +643,14 @@ define([
       var id = norm.id || crypto.generateRecordId();
       var payload = Object.assign({ v: upgrades.CURRENT_RECORD_VERSION, kind: kind }, norm.fields);
       records.validateRecord(kind, payload, { id: id, version: upgrades.CURRENT_RECORD_VERSION });
-      var candidate = candidateAll([{ id: id, kind: kind, payload: payload }], []);
+      prepared = { id: id, kind: kind, payload: payload };
       try {
-        records.validateAll(candidate, { version: upgrades.CURRENT_RECORD_VERSION });
+        recordIndex.checkChanges(cache.index, { puts: [prepared], deletes: [] });
       } catch (err) {
         if (err && err.code === 'UNSUPPORTED_RECORD_VERSION') throw err;
         throw storeError('DATA_CORRUPT', err && err.message ? err.message : 'Invalid record set.');
       }
-      stats.recordCount = candidate.length;
-      prepared = { id: id, kind: kind, payload: payload };
+      stats.recordCount = resultingCount([prepared], []);
     } catch (err) {
       return Promise.reject(err);
     } finally {
@@ -481,14 +666,10 @@ define([
         ciphertext: envelope.ciphertext,
       }).then(function () {
         stats.persistMs = nowMs() - persistStarted;
-        applyCache([prepared], []);
+        commitCache([prepared], []);
         stats.totalMs = nowMs() - totalStarted;
         lastWriteStats = stats;
-        return viewOf({
-          id: prepared.id,
-          kind: prepared.kind,
-          payload: prepared.payload,
-        });
+        return cache.views[prepared.id];
       });
     });
   }
@@ -522,12 +703,13 @@ define([
   function remove(id) {
     var totalStarted = nowMs();
     lastWriteStats = null;
-    var existed = !!cache.records[id];
-    var recordCount = count() - (existed ? 1 : 0);
+    var idKey = String(id);
+    var existed = hasOwn(cache.records, idKey);
+    var recordCount = cache.size - (existed ? 1 : 0);
     var persistStarted = nowMs();
     return api.records.delete({ id: id }).then(function () {
       var persistMs = nowMs() - persistStarted;
-      delete cache.records[id];
+      commitCache([], [id]);
       lastWriteStats = {
         totalMs: nowMs() - totalStarted,
         validateMs: 0,
@@ -554,17 +736,18 @@ define([
         validateMs: 0,
         encryptMs: 0,
         persistMs: 0,
-        recordCount: count(),
+        recordCount: cache.size,
         putCount: 0,
         deleteCount: 0,
       };
       return Promise.resolve({ put: 0, deleted: 0 });
     }
-    var existing = {};
+    var existing = Object.create(null);
     list.forEach(function (id) {
-      if (cache.records[id]) existing[id] = true;
+      var idKey = String(id);
+      if (hasOwn(cache.records, idKey)) existing[idKey] = true;
     });
-    var recordCount = count() - Object.keys(existing).length;
+    var recordCount = cache.size - Object.keys(existing).length;
     var persistStarted = nowMs();
     return Promise.all(
       chunk(list, MAX_DELETES_PER_BATCH).map(function (chunkIds) {
@@ -572,9 +755,7 @@ define([
       })
     ).then(function () {
       var persistMs = nowMs() - persistStarted;
-      list.forEach(function (id) {
-        delete cache.records[id];
-      });
+      commitCache([], list);
       lastWriteStats = {
         totalMs: nowMs() - totalStarted,
         validateMs: 0,
@@ -591,13 +772,13 @@ define([
   function clear() {
     cache.key = null;
     cache.ready = false;
-    cache.records = {};
+    resetCacheStorage();
     lastLoadStats = null;
     lastWriteStats = null;
   }
 
   function count() {
-    return Object.keys(cache.records).length;
+    return cache.size;
   }
 
   /**
@@ -619,6 +800,7 @@ define([
   return {
     MAX_PUTS_PER_BATCH: MAX_PUTS_PER_BATCH,
     MAX_DELETES_PER_BATCH: MAX_DELETES_PER_BATCH,
+    STORE_IO_CONCURRENCY: STORE_IO_CONCURRENCY,
     load: load,
     initEmpty: initEmpty,
     isReady: isReady,

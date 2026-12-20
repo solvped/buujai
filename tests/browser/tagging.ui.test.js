@@ -45,6 +45,9 @@ describe('002 tagging rules — UI acceptance', () => {
 
     const env = await createEnv({ hash: '#/rules', db });
     await env.waitFor(() => env.$('#new-rule'), { label: 'rules view' });
+    const storeBefore = storeFor(env);
+    const capturedTx = storeBefore.getAll('transaction').find((tx) => tx.title === 'REWE 0');
+    const capturedSnapshot = JSON.stringify(capturedTx);
     env.click(env.$('#new-rule'));
     await env.waitFor(() => env.$('#rule-save'), { label: 'rule form modal' });
     await env.settle(30);
@@ -62,6 +65,10 @@ describe('002 tagging rules — UI acceptance', () => {
       { label: 'toast reporting 14 retagged', timeout: 2000 }
     );
     const store = storeFor(env);
+    expect(JSON.stringify(capturedTx)).toBe(capturedSnapshot);
+    const updatedView = store.get(capturedTx.id);
+    expect(updatedView).not.toBe(capturedTx);
+    expect(updatedView.tags.some((a) => a.tagId === tagId)).toBe(true);
     const tagged = store.getAll('transaction').filter((tx) => (tx.tags || []).some((a) => a.tagId === tagId));
     expect(tagged).toHaveLength(14);
     await env.waitFor(() => env.$('#rules-table tr[data-rule-id]'), { label: 'rule appears in list' });
@@ -101,11 +108,14 @@ describe('002 tagging rules — UI acceptance', () => {
   test('re-apply shows a diff summary and writes nothing until confirmed', async () => {
     const db = openDatabase(':memory:');
     const tagId = await seedTag(db, 'groceries');
-    await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
+    const reweId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
     await seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-02' });
     await seedRule(db, { tagId, pattern: 'REWE' });
     const env = await createEnv({ hash: '#/rules', db });
     await env.waitFor(() => env.$('#reapply-button'), { label: 'rules view' });
+    const store = storeFor(env);
+    const captured = store.get(reweId);
+    const capturedSnapshot = JSON.stringify(captured);
     env.click(env.$('#reapply-button'));
     await env.waitFor(() => env.$('#reapply-body'), { label: 're-apply dialog' });
     await env.waitFor(
@@ -121,7 +131,6 @@ describe('002 tagging rules — UI acceptance', () => {
       },
       { label: 'dry-run diff summary' }
     );
-    const store = storeFor(env);
     expect(store.getAll('transaction').every((tx) => (tx.tags || []).length === 0)).toBe(true);
     const callsBefore = env.fetchLog.length;
     env.click(env.$('#reapply-confirm'));
@@ -129,8 +138,23 @@ describe('002 tagging rules — UI acceptance', () => {
       () => toastTexts(env).some((t) => /1 transaction\(s\) retagged/.test(t)),
       { label: 'toast after apply', timeout: 2000 }
     );
+    // Captured view is untouched; the store now holds a new updated view.
+    expect(JSON.stringify(captured)).toBe(capturedSnapshot);
+    const updated = store.get(reweId);
+    expect(updated).not.toBe(captured);
+    expect(updated.tags.map((a) => a.tagId)).toEqual([tagId]);
     expect(store.getAll('transaction').filter((tx) => (tx.tags || []).length === 1)).toHaveLength(1);
     expect(env.fetchLog.slice(callsBefore).every((f) => f.url.startsWith('/api/records'))).toBe(true);
+
+    // The re-applied tag appears in the transactions view DOM.
+    await env.goto('#/transactions');
+    await env.waitFor(
+      () => {
+        const span = env.$('[data-tags-for="' + reweId + '"]');
+        return span && span.textContent.includes('groceries');
+      },
+      { label: 'reapplied tag shown in transactions view' }
+    );
   });
 
   test('toggling a tag in a transaction row updates its chip immediately and persists after reload', async () => {
@@ -178,6 +202,30 @@ describe('002 tagging rules — UI acceptance', () => {
     expect(ruleCheckbox.disabled).toBe(true);
     expect(ruleCheckbox.closest('li').textContent).toContain('rule');
     expect(env.$('input[data-tag-id="' + tagB + '"]').disabled).toBe(false);
+  });
+
+  test('tags view renders counts on copies without adding properties to cached tag views', async () => {
+    const db = openDatabase(':memory:');
+    const tagA = await seedTag(db, 'groceries');
+    const tagB = await seedTag(db, 'travel');
+    const tx = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
+    await assignTag(db, tx, tagA, 'manual');
+    await seedRule(db, { tagId: tagA, pattern: 'REWE' });
+    const env = await createEnv({ hash: '#/tags', db });
+    await env.waitFor(() => env.$('tr[data-tag-id="' + tagA + '"]') && env.$('tr[data-tag-id="' + tagB + '"]'), {
+      label: 'tags view rows',
+    });
+    const rowA = env.$('tr[data-tag-id="' + tagA + '"]');
+    const rowB = env.$('tr[data-tag-id="' + tagB + '"]');
+    expect(rowA.querySelectorAll('td')[2].textContent.trim()).toBe('1');
+    expect(rowA.querySelectorAll('td')[3].textContent.trim()).toBe('1');
+    expect(rowB.querySelectorAll('td')[2].textContent.trim()).toBe('0');
+    expect(rowB.querySelectorAll('td')[3].textContent.trim()).toBe('0');
+    const store = storeFor(env);
+    for (const tag of store.getAll('tag')) {
+      expect(Object.prototype.hasOwnProperty.call(tag, 'transactionCount')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(tag, 'ruleCount')).toBe(false);
+    }
   });
 
   test('merging a tag moves assignments/rules to the target, deletes the source and toasts', async () => {

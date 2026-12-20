@@ -13,16 +13,10 @@ export const UI_STEP_LISTS = {
     "store.getAll('transaction')",
     "store.getAll('tag')",
     'reportsUtil.availableYears',
-    "store.getAll('transaction')",
-    "store.getAll('tag')",
-    'reportsUtil.availableYears',
     'reportsUtil.resolveFilter',
     'reportsUtil.yearlyReport',
   ],
   'ui.ready.reportsMonth': [
-    "store.getAll('transaction')",
-    "store.getAll('tag')",
-    'reportsUtil.availableYears',
     "store.getAll('transaction')",
     "store.getAll('tag')",
     'reportsUtil.availableYears',
@@ -72,16 +66,10 @@ export const UI_STEP_LISTS = {
     "store.getAll('transaction')",
     "store.getAll('tag')",
     'reportsUtil.availableYears',
-    "store.getAll('transaction')",
-    "store.getAll('tag')",
-    'reportsUtil.availableYears',
     'reportsUtil.resolveFilter',
     'reportsUtil.monthlyReport',
   ],
   'ui.action.reports.prevYear': [
-    "store.getAll('transaction')",
-    "store.getAll('tag')",
-    'reportsUtil.availableYears',
     "store.getAll('transaction')",
     "store.getAll('tag')",
     'reportsUtil.availableYears',
@@ -119,7 +107,7 @@ export const SCENARIOS_META = [
   { id: 'store.load.decrypt', layer: 'store', metric: 'load phase: decryptRecord + JSON parse', unit: 'ms', profiles: ALL_PROFILES },
   { id: 'store.load.validate', layer: 'store', metric: 'load phase: per-record validate + cross-validate', unit: 'ms', profiles: ALL_PROFILES },
   { id: 'store.load.memory', layer: 'store', metric: 'heap growth after load', unit: 'MB', profiles: ALL_PROFILES },
-  { id: 'store.getAll.transactions', layer: 'store', metric: 'encrypted-store.getAll("transaction") JSON clone', unit: 'ms', profiles: ALL_PROFILES },
+  { id: 'store.getAll.transactions', layer: 'store', metric: 'encrypted-store.getAll("transaction") cached view array', unit: 'ms', profiles: ALL_PROFILES },
 
   { id: 'store.save.transaction', layer: 'store', metric: 'encrypted-store.save("transaction", edited)', unit: 'ms', profiles: ALL_PROFILES },
   { id: 'store.save.newTag', layer: 'store', metric: 'encrypted-store.save("tag", new tag)', unit: 'ms', profiles: ALL_PROFILES },
@@ -150,7 +138,7 @@ export const SCENARIOS_META = [
   { id: 'scaling.load.total', layer: 'scaling', metric: 'scaling curve: encrypted-store.load()', unit: 'ms', profiles: ['scaling'] },
   { id: 'scaling.memory', layer: 'scaling', metric: 'scaling curve: heap growth after load', unit: 'MB', profiles: ['scaling'] },
   { id: 'scaling.save.transaction', layer: 'scaling', metric: 'scaling curve: encrypted-store.save("transaction")', unit: 'ms', profiles: ['scaling'] },
-  { id: 'scaling.getAll.transactions', layer: 'scaling', metric: 'scaling curve: encrypted-store.getAll("transaction")', unit: 'ms', profiles: ['scaling'] },
+  { id: 'scaling.getAll.transactions', layer: 'scaling', metric: 'scaling curve: encrypted-store.getAll("transaction") cached view array', unit: 'ms', profiles: ['scaling'] },
   { id: 'scaling.api.list.page1000', layer: 'scaling', metric: 'scaling curve: GET /api/records?limit=1000', unit: 'ms', profiles: ['scaling'] },
   { id: 'scaling.domain.reports.yearly', layer: 'scaling', metric: 'scaling curve: reportsUtil.yearlyReport()', unit: 'ms', profiles: ['scaling'] },
   { id: 'scaling.ui.readyReports', layer: 'scaling', metric: 'scaling curve: ui.ready.reports sequence', unit: 'ms', profiles: ['scaling'] },
@@ -282,21 +270,13 @@ function ensureCleanup(ctx, fn) {
 function uiReportsSequence(ctx, yearInput, month, reportKind) {
   const steps = [];
   steps.push("store.getAll('transaction')");
-  let transactions = ctx.store.getAll('transaction');
+  const transactions = ctx.store.getAll('transaction');
   steps.push("store.getAll('tag')");
-  let tags = ctx.store.getAll('tag');
+  const tags = ctx.store.getAll('tag');
   steps.push('reportsUtil.availableYears');
-  let years = ctx.reports.availableYears(transactions);
+  const years = ctx.reports.availableYears(transactions);
   let year = yearInput;
   if (year === null || year === undefined) year = years.default;
-
-  // fetchReport() repeats the reads (views/reports.js load() + fetchReport()).
-  steps.push("store.getAll('transaction')");
-  transactions = ctx.store.getAll('transaction');
-  steps.push("store.getAll('tag')");
-  tags = ctx.store.getAll('tag');
-  steps.push('reportsUtil.availableYears');
-  years = ctx.reports.availableYears(transactions);
   steps.push('reportsUtil.resolveFilter');
   const filter = ctx.reports.resolveFilter(tags || [], {});
 
@@ -367,17 +347,20 @@ function uiTagsSequence(ctx) {
   rules.forEach((rule) => {
     ruleCounts[rule.tagId] = (ruleCounts[rule.tagId] || 0) + 1;
   });
-  tags.forEach((tag) => {
-    tag.transactionCount = counts[tag.id] || 0;
-    tag.ruleCount = ruleCounts[tag.id] || 0;
-  });
   steps.push('tags.sortByName');
-  tags.sort((a, b) => {
-    const an = String(a.name).toLowerCase();
-    const bn = String(b.name).toLowerCase();
-    return an < bn ? -1 : an > bn ? 1 : 0;
-  });
-  return { steps, details: { tags: tags.length, transactions: transactions.length, rules: rules.length } };
+  const views = tags
+    .map((tag) =>
+      Object.assign({}, tag, {
+        transactionCount: counts[tag.id] || 0,
+        ruleCount: ruleCounts[tag.id] || 0,
+      })
+    )
+    .sort((a, b) => {
+      const an = String(a.name).toLowerCase();
+      const bn = String(b.name).toLowerCase();
+      return an < bn ? -1 : an > bn ? 1 : 0;
+    });
+  return { steps, details: { tags: views.length, transactions: transactions.length, rules: rules.length } };
 }
 
 function uiRulesSequence(ctx) {

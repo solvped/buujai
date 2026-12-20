@@ -19,22 +19,47 @@ define([
     return { kind: 'tag_rule', id: rule.id, payload: rule };
   }
 
-  function transactionEntries(transactions, changedIds) {
-    var set = {};
-    (changedIds || []).forEach(function (id) { set[id] = true; });
-    var out = [];
-    transactions.forEach(function (tx) {
-      if (set[tx.id]) out.push({ kind: 'transaction', id: tx.id, payload: tx });
+  function copyAffectedTransactions(transactions, diff) {
+    var affected = {};
+    (diff.added || []).forEach(function (pair) { affected[pair[0]] = true; });
+    (diff.removed || []).forEach(function (pair) { affected[pair[0]] = true; });
+    var copies = [];
+    var byId = {};
+    (transactions || []).forEach(function (tx) {
+      if (!affected[tx.id]) return;
+      var copy = Object.assign({}, tx, {
+        tags: (tx.tags || []).map(function (assignment) {
+          return Object.assign({}, assignment);
+        }),
+      });
+      copies.push(copy);
+      byId[tx.id] = copy;
     });
-    return out;
+    return { copies: copies, byId: byId };
   }
 
   function runDiffAndApply(state, nextRules, now) {
     var started = Date.now();
     var diff = tagRules.computeDiff(state.transactions, state.tags, nextRules, { limit: 50 });
-    var changedIds = tagRules.applyDiff(state.transactions, diff, now);
+    // Never mutate store-cached views: apply the diff to copies of only the
+    // transactions referenced by the diff.
+    var affected = copyAffectedTransactions(state.transactions, diff);
+    var changedIds = tagRules.applyDiff(affected.copies, diff, now);
+    var changedSet = {};
+    (changedIds || []).forEach(function (id) { changedSet[id] = true; });
+    var transactionPuts = [];
+    affected.copies.forEach(function (tx) {
+      if (changedSet[tx.id]) {
+        transactionPuts.push({ kind: 'transaction', id: tx.id, payload: tx });
+      }
+    });
     var summary = tagRules.toSummary(diff, { dryRun: false, durationMs: Date.now() - started });
-    return { diff: diff, changedIds: changedIds, summary: summary };
+    return {
+      diff: diff,
+      changedIds: changedIds,
+      summary: summary,
+      transactionPuts: transactionPuts,
+    };
   }
 
   function simulate(change, limit) {
@@ -92,9 +117,7 @@ define([
       : state.rules.concat([nextRule]);
 
     var applied = runDiffAndApply(state, nextRules, now);
-    var puts = [ruleEntry(nextRule)].concat(
-      transactionEntries(state.transactions, applied.changedIds)
-    );
+    var puts = [ruleEntry(nextRule)].concat(applied.transactionPuts);
     return store.applyBatch({ puts: puts, deletes: [] }).then(function () {
       return {
         rule: tagRules.ruleToView(nextRule, state.tags),
@@ -129,7 +152,7 @@ define([
     var updated = Object.assign({}, current, { enabled: !!enabled, updatedAt: now });
     var nextRules = state.rules.map(function (rule) { return (rule.id === id ? updated : rule); });
     var applied = runDiffAndApply(state, nextRules, now);
-    var puts = [ruleEntry(updated)].concat(transactionEntries(state.transactions, applied.changedIds));
+    var puts = [ruleEntry(updated)].concat(applied.transactionPuts);
     return store.applyBatch({ puts: puts, deletes: [] }).then(function () {
       return { reapply: applied.summary };
     });
@@ -146,7 +169,7 @@ define([
     var nextRules = state.rules.filter(function (rule) { return rule.id !== id; });
     var now = new Date().toISOString();
     var applied = runDiffAndApply(state, nextRules, now);
-    var puts = transactionEntries(state.transactions, applied.changedIds);
+    var puts = applied.transactionPuts;
     return store.applyBatch({ puts: puts, deletes: [id] }).then(function () {
       return { reapply: applied.summary };
     });
@@ -167,7 +190,7 @@ define([
     var rulePuts = reordered.rules
       .filter(function (rule) { return changedRules[rule.id]; })
       .map(ruleEntry);
-    var puts = rulePuts.concat(transactionEntries(state.transactions, applied.changedIds));
+    var puts = rulePuts.concat(applied.transactionPuts);
     return store.applyBatch({ puts: puts, deletes: [] }).then(function () {
       return {
         reapply: applied.summary,
@@ -189,9 +212,15 @@ define([
       return Promise.resolve(tagRules.toSummary(diff, { dryRun: true, durationMs: Date.now() - started }));
     }
     var now = new Date().toISOString();
-    var changedIds = tagRules.applyDiff(state.transactions, diff, now);
+    var affected = copyAffectedTransactions(state.transactions, diff);
+    var changedIds = tagRules.applyDiff(affected.copies, diff, now);
+    var changedSet = {};
+    (changedIds || []).forEach(function (id) { changedSet[id] = true; });
+    var puts = [];
+    affected.copies.forEach(function (tx) {
+      if (changedSet[tx.id]) puts.push({ kind: 'transaction', id: tx.id, payload: tx });
+    });
     var summary = tagRules.toSummary(diff, { dryRun: false, durationMs: Date.now() - started });
-    var puts = transactionEntries(state.transactions, changedIds);
     if (!puts.length) return Promise.resolve(summary);
     return store.applyBatch({ puts: puts, deletes: [] }).then(function () {
       return summary;

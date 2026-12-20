@@ -127,14 +127,18 @@ define([
     el = null;
   }
 
+  function refreshStoreCache() {
+    var transactions = store.getAll('transaction');
+    var tags = store.getAll('tag');
+    cache.years = reportsUtil.availableYears(transactions);
+    cache.tags = tags;
+    cache.transactions = transactions;
+  }
+
   function load() {
     renderLoading();
     try {
-      var transactions = store.getAll('transaction');
-      var tags = store.getAll('tag');
-      cache.years = reportsUtil.availableYears(transactions);
-      cache.tags = tags;
-      cache.transactions = transactions;
+      refreshStoreCache();
       if (state.year === null) {
         state.year = cache.years.default;
         replaceHash(targetHash());
@@ -147,9 +151,6 @@ define([
   }
 
   function fetchReport() {
-    cache.transactions = store.getAll('transaction');
-    cache.tags = store.getAll('tag');
-    cache.years = reportsUtil.availableYears(cache.transactions);
     var filter = reportsUtil.resolveFilter(cache.tags || [], state.filter);
     var options = { year: state.year, filter: filter };
     if (state.month) {
@@ -515,6 +516,7 @@ define([
       findTransaction: findMonthlyTransaction,
       tags: cache.tags || [],
       onChanged: function () {
+        refreshStoreCache();
         refetch();
       },
       onError: function (err) {

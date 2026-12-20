@@ -588,6 +588,25 @@ describe('bench page source constraints', () => {
       "store.getAll('redaction_rule')",
       'redactionRules.sortByPositionId',
     ]);
+    // 014: reports load reads the store once (no duplicate fetchReport getAll).
+    for (const id of [
+      'ui.ready.reports',
+      'ui.ready.reportsMonth',
+      'ui.action.reports.monthSwitch',
+      'ui.action.reports.prevYear',
+    ]) {
+      const steps = UI_STEP_LISTS[id];
+      expect(steps.filter((step) => step === "store.getAll('transaction')").length).toBe(1);
+      expect(steps.filter((step) => step === "store.getAll('tag')").length).toBe(1);
+      expect(steps.filter((step) => step === 'reportsUtil.availableYears').length).toBe(1);
+    }
+    expect(UI_STEP_LISTS['ui.ready.tags']).toEqual([
+      "store.getAll('tag')",
+      "store.getAll('transaction')",
+      "store.getAll('tag_rule')",
+      'tags.aggregateCounts',
+      'tags.sortByName',
+    ]);
 
     const scenariosSource = fs.readFileSync(path.join(ROOT, 'tests/bench/lib/scenarios.js'), 'utf8');
     expect(scenariosSource).toContain('UI_STEP_LISTS');
