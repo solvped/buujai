@@ -62,13 +62,17 @@ and reports spending month-by-month across a year.
 │   │   └── lib/         # shared helpers
 │   └── client/          # frontend, served statically
 │       ├── index.html
+│       ├── bench.html   # unlinked standalone browser benchmark page (013)
 │       ├── js/          # RequireJS AMD modules
+│       │   └── bench/   # bench-only shared modules (013), never loaded by app
 │       ├── templates/   # Handlebars .hbs files
 │       ├── css/
 │       └── vendor/      # require.js, handlebars, bootstrap
 ├── docs/
 │   └── requirements/    # architect specs
-└── tests/               # bun test files (*.test.js)
+├── tests/               # bun test files (*.test.js)
+│   └── bench/           # benchmark runner (*.bench.js) + lib helpers (013)
+└── tmp/                 # git-ignored ephemeral artifacts (013)
 ```
 
 ## The single API surface (frontend <-> backend contract)
@@ -302,10 +306,56 @@ therefore verified by a DOM harness that runs under `bun test`:
   - `[browser-manual]` — only a human in a real browser can verify it (visual
     layout/CSS, real canvas rendering, accessibility tooling). Keep these to a
     minimum and include an explicit checklist for the user.
+  - `[bench]` — automated benchmark assertion run by `bun run bench` (the
+    runner in `tests/bench/*.bench.js`, which `bun test` does not collect).
+    Used for timing/budget/scaling gates and benchmark-harness invariants; see
+    §Performance benchmarks and `docs/requirements/013`.
 - **Coverage rule:** the developer adds or updates a
   `tests/browser/*.ui.test.js` test for every `[browser]` criterion. Anything
   that cannot be automated is reported as `[browser-manual]` with a manual
   checklist — never silently dropped.
+
+## Performance benchmarks (013)
+
+Scale/performance testing of the zero-knowledge stack lives outside the normal
+test suite (no browser, no happy-dom, no real sockets, no new dependency):
+
+- **Shared pure modules** in `src/client/js/bench/` (AMD: `profiles.js`,
+  `data.js` with the seeded deterministic dataset generator, `stats.js`,
+  `budgets.js`). They are loaded by both the Bun runner (`createAmdLoader`) and
+  the browser page, are never referenced by `index.html`/`main.js`/views, and
+  must stay free of crypto/api dependencies (the generator is pure JS).
+- **Ephemeral artifacts convention:** generated files that must stay out of git
+  (benchmark output, disposable SQLite databases, manual-test exports, scratch
+  data) always go under the **project-local `tmp/` directory** (git-ignored,
+  created on demand) — never loose in the repo root or another tracked
+  directory. Automated tests may still use the OS temp dir (`os.tmpdir()`) for
+  isolated scratch files.
+- **Runner** `tests/bench/run.bench.js` (`bun run bench`): real client modules
+  and real WebCrypto against the real `createFetchHandler` + in-memory
+  `bun:sqlite` (reusing `tests/helpers/auth.js` and the fixture-vault helpers,
+  not happy-dom). Files are named `*.bench.js` so `bun test` ignores them;
+  output goes to `tmp/bench-results/` (under the project `tmp/`, git-ignored),
+  JSON + Markdown, and must never contain plaintext markers, ciphertext, keys
+  or secrets.
+- **Budgets** live in `bench/budgets.js` and are evaluated against the median
+  (`--budget-scale` scales ms/MB budgets only, never ratio gates; `--no-gate`
+  for baseline collection). Never weaken a budget to make a run pass — a FAIL
+  is a finding for the architect. **Perceived responsiveness:** the `ui.*`
+  post-decrypt view-readiness and read-interaction scenarios are gated at
+  **median ≤ 100 ms** (and flagged `jank` when p95 > 150 ms) at `year` and
+  `heavy` — the delay between decryption finishing and the user using the app
+  must be below the perceptible-lag threshold and must not grow with data.
+- **Timing hooks:** `encrypted-store.getLastLoadStats()` /
+  `getLastWriteStats()` are behaviour-neutral phase timings (never log, never
+  store payloads) used for attribution; keep them accurate when changing load
+  or write paths.
+- **Browser page:** `bench.html` is an unlinked standalone page for
+  `[browser-manual]` real-browser measurements against a disposable database;
+  it must never be linked from the app and must not display/download secrets
+  or ciphertext.
+- Changing profiles, data shape or scenarios is a spec change
+  (`docs/requirements/013-encryption-performance-benchmarks.md`).
 
 ## Process: architect -> developer
 
@@ -322,3 +372,6 @@ therefore verified by a DOM harness that runs under `bun test`:
 
 - `bun src/server/index.js` or `bun run dev` — start the server.
 - `bun test` — run the test suite.
+- `bun run bench` — run encryption performance benchmarks (default all
+  profiles; `bun run bench -- --profile=year|heavy|extreme|scaling|smoke`,
+  `--only=<ids>`, `--list`, `--no-gate`, `--budget-scale=<n>`; see `013`).

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Buujai benchmark</title>
+    <link rel="stylesheet" href="/vendor/bootstrap.min.css" />
+    <link rel="stylesheet" href="/css/app.css" />
+    <link rel="stylesheet" href="/css/bench.css" />
+  </head>
+  <body class="bench-body">
+    <main class="container-xxl bench-page" id="bench-page">
+      <div class="app-admonition app-admonition--warning mb-3" id="bench-banner" role="alert">
+        <p class="mb-0"><strong>Benchmark page</strong> — run against a disposable database. It writes synthetic benchmark records into the current account's vault.</p>
+      </div>
+
+      <section class="app-card mb-3" id="bench-env-card">
+        <div class="app-card-head">
+          <h1 class="app-card-title">Environment</h1>
+        </div>
+        <div class="card-body">
+          <dl class="row mb-0">
+            <dt class="col-sm-3">User agent</dt>
+            <dd class="col-sm-9 text-break" id="bench-env-user-agent">…</dd>
+            <dt class="col-sm-3">Hardware concurrency</dt>
+            <dd class="col-sm-9" id="bench-env-hardware">…</dd>
+            <dt class="col-sm-3">Screen</dt>
+            <dd class="col-sm-9" id="bench-env-screen">…</dd>
+            <dt class="col-sm-3">Vault exists</dt>
+            <dd class="col-sm-9" id="bench-env-vault">…</dd>
+            <dt class="col-sm-3">Trusted device record</dt>
+            <dd class="col-sm-9" id="bench-env-trusted-device">…</dd>
+          </dl>
+        </div>
+      </section>
+
+      <section class="app-card mb-3" id="bench-controls-card">
+        <div class="app-card-head">
+          <h2 class="app-card-title">Run benchmarks</h2>
+        </div>
+        <div class="card-body">
+          <div class="row g-3 align-items-end">
+            <div class="col-sm-4 col-lg-3">
+              <label class="form-label" for="bench-profile">Profile</label>
+              <select class="form-select" id="bench-profile">
+                <option value="smoke">smoke</option>
+                <option value="year" selected>year</option>
+                <option value="heavy">heavy</option>
+                <option value="extreme">extreme</option>
+              </select>
+            </div>
+            <div class="col-sm-4 col-lg-3">
+              <label class="form-label" for="bench-seed">Seed</label>
+              <input class="form-control" id="bench-seed" type="number" step="1" value="20261220" />
+            </div>
+            <div class="col-sm-4 col-lg-6">
+              <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-primary" id="bench-seed-button">Seed synthetic records</button>
+                <button type="button" class="btn btn-outline-primary" id="bench-run-button" disabled>Run benchmarks</button>
+                <button type="button" class="btn btn-outline-secondary" id="bench-download-button" disabled>Download JSON</button>
+              </div>
+            </div>
+          </div>
+          <div id="bench-status" class="mt-3" role="status" aria-live="polite"></div>
+          <div id="bench-progress" class="text-body-secondary mt-2"></div>
+        </div>
+      </section>
+
+      <section class="app-card mb-3" id="bench-results-card">
+        <div class="app-card-head">
+          <h2 class="app-card-title">Results</h2>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle" id="bench-results-table">
+            <thead>
+              <tr>
+                <th scope="col">Scenario</th>
+                <th scope="col">Unit</th>
+                <th scope="col" class="text-end">Median</th>
+                <th scope="col" class="text-end">p95</th>
+                <th scope="col" class="text-end">Budget</th>
+                <th scope="col">Verdict</th>
+              </tr>
+            </thead>
+            <tbody id="bench-results-body">
+              <tr>
+                <td colspan="6" class="text-body-secondary">No benchmark run yet.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="app-card" id="bench-concerns-card">
+        <div class="app-card-head">
+          <h2 class="app-card-title">Blocking concerns</h2>
+        </div>
+        <div class="card-body" id="bench-concerns">
+          <p class="text-body-secondary mb-0">None yet.</p>
+        </div>
+      </section>
+    </main>
+
+    <script src="/vendor/require.js"></script>
+    <script>
+      /* Loads js/bench/page (/js/bench/page.js via baseUrl '/js') through RequireJS. */
+      require.config({
+        baseUrl: '/js',
+        paths: {
+          handlebars: '/vendor/handlebars.min',
+          text: '/vendor/text',
+          hbs: 'util/hbs',
+          templates: '../templates',
+        },
+      });
+      require(['bench/page'], function (page) {
+        page.start();
+      });
+    </script>
+  </body>
+</html>

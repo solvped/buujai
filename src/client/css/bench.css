@@ -1,0 +1,60 @@
+/* Standalone browser benchmark page (013) — uses the app design tokens. */
+
+.bench-body {
+  background-color: var(--buu-bg);
+  color: var(--buu-ink);
+}
+
+.bench-page {
+  padding-top: 1.5rem;
+  padding-bottom: 3rem;
+}
+
+#bench-banner {
+  border: 1px solid var(--buu-border);
+  border-left: 4px solid var(--buu-warning);
+}
+
+#bench-env-card .card-body,
+#bench-controls-card .card-body,
+#bench-results-card .table-responsive,
+#bench-concerns-card .card-body {
+  border-radius: var(--buu-radius-card);
+}
+
+#bench-env-card dt {
+  color: var(--buu-ink-soft);
+  font-weight: 600;
+}
+
+#bench-results-table thead th {
+  color: var(--buu-ink-soft);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+#bench-results-table code {
+  white-space: nowrap;
+}
+
+.bench-verdict {
+  font-weight: 700;
+}
+
+.bench-verdict--PASS {
+  color: var(--buu-success);
+}
+
+.bench-verdict--FAIL {
+  color: var(--buu-danger);
+}
+
+.bench-verdict--INFO {
+  color: var(--buu-muted);
+}
+
+#bench-concerns ul {
+  margin-bottom: 0;
+  padding-left: 1.25rem;
+}

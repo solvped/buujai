@@ -8,7 +8,8 @@
     "dev": "bun src/server/index.js",
     "start": "bun src/server/index.js",
     "test": "bun test",
-    "test:browser": "bun test tests/browser"
+    "test:browser": "bun test tests/browser",
+    "bench": "bun tests/bench/run.bench.js"
   },
   "devDependencies": {
     "happy-dom": "^21.0.4"
