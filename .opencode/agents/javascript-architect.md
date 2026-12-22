@@ -150,7 +150,11 @@ Tag **every** acceptance criterion with its tier. The happy-dom harness in
   polish, real accessibility tooling). Use sparingly and give the user a short
   checklist.
 - `[bench]` — timing/budget/scaling gates and harness invariants run by
-  `bun run bench` (`tests/bench/*.bench.js`); see `013`.
+  `bun run bench` (`tests/bench/*.bench.js`); see `013`. Benchmarks are slow
+  and opt-in: only add `[bench]` criteria when a spec changes benchmarked
+  paths (crypto, `encrypted-store`, records REST/SQLite, pure domain engines,
+  bench modules) or budgets, and never ask the developer to run bench for
+  routine changes.
 
 Write `[browser]` criteria so they are concrete and observable (name the
 element/selector, expected text/state, route/hash, or fetch call) rather than

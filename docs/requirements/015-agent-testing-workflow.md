@@ -1,6 +1,6 @@
 # 015 — Agent testing workflow & project-local browser e2e
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `AGENTS.md` (updated by this spec: test layers, `[e2e]` tier,
 > `dev`/`start` DB separation, layout, commands), `013` (the bench-runner
@@ -372,9 +372,9 @@ Playwright locators (`page.locator('#id')`, `getByRole` where practical).
      'text/csv', buffer: Buffer.from(CSV) })` where CSV has a preamble row
      before the header (to exercise automatic header detection), columns
      `Date,Description,Amount`, 3 rows in 2026-03.
-   - Wait for map step (`#opt-delimiter`, `#opt-header-row`); accept detected
-     defaults; the scenario clicks the wizard's next/preview control (existing
-     id/selector from `import.ui.test.js`), then waits for
+   - Wait for map step (`#opt-delimiter`, `#opt-header-row`); assert detected
+     defaults; the preview auto-renders after the upload (there is no separate
+     next button — same flow as `import.ui.test.js`), so wait for
      `#commit-button:not([disabled])`.
    - Click `#commit-button`; wait for `#start-over` (result step); assert a
      success message and imported count 3 are visible.
@@ -414,21 +414,30 @@ This becomes the `AGENTS.md` §Agent testing workflow:
    downloads, or a `[e2e]` criterion, run `bun run e2e -- --only=<id>` (or the
    relevant scenario ids) before handoff; full `bun run e2e` when the spec has
    `[e2e]` criteria. If the browser is missing, run `bun run e2e:install` once.
-3. **No interactive browser.** Agents do not use a Playwright MCP or click
+3. **Benchmarks are opt-in, never routine.** `bun run bench` is slow and is
+   not part of the per-change loop or of `bun test`. Run it only when the spec
+   has `[bench]` criteria, when the change touches a benchmarked path (crypto
+   encode/decode, `encrypted-store` load/write/validation indexes, records REST
+   routes/SQLite queries, pure transaction/report/tag/scrub engines, or the
+   bench profiles/generator/scenarios/budgets), or when the user asks. Prefer
+   scoped runs (`--profile=smoke`, `--only=<ids>`); full runs only for
+   `[bench]` gates or an architect-requested baseline/comparison, and report in
+   the handoff whether bench was run and why.
+4. **No interactive browser.** Agents do not use a Playwright MCP or click
    around manually. If an exploratory UI flow is needed, encode it as a
    scenario in `tests/e2e/scenarios/` (or a happy-dom test when possible) and
    run it scripted; the script becomes the durable artifact.
-4. **Do not spend tokens on snapshots/screenshots.** Never paste images or
+5. **Do not spend tokens on snapshots/screenshots.** Never paste images or
    full DOM dumps into the conversation; rely on assertion messages, and only
    inspect a saved artifact file when a scenario failure is otherwise
    unexplained. `tmp/e2e-results` and `tmp/pw-browsers` are git-ignored.
-5. **Never point anything at the real database.** Do not run `bun run start`
+6. **Never point anything at the real database.** Do not run `bun run start`
    or the bare `bun src/server/index.js` during testing, and never pass
    `BUUJAI_DB=buujai.sqlite`. Manual server checks use `bun run dev`
    (`tmp/dev.sqlite`); automated checks use in-memory databases.
-6. **Zero-knowledge artifacts:** summaries, logs and error messages contain no
+7. **Zero-knowledge artifacts:** summaries, logs and error messages contain no
    Secret Key, password, token, cookie, ciphertext or plaintext seeded data.
-7. **If the browser cannot run** (Playwright/browser not installed and install
+8. **If the browser cannot run** (Playwright/browser not installed and install
    not possible in the environment): report `[e2e]` criteria as unverified,
    state the exact command for the user (`bun run e2e:install && bun run e2e`),
    and continue to report `browser-manual` items — never claim they passed.
@@ -445,7 +454,9 @@ This becomes the `AGENTS.md` §Agent testing workflow:
   `bun run e2e:install`, `bun run dev:reset`.
 - Browser acceptance testing: add the `[e2e]` tier, the project-local
   Playwright suite, isolation/no-real-DB invariant, artifacts/secret rules, and
-  the agent workflow above. State that happy-dom remains the primary UI tier.
+  the agent workflow above (including the rule that `bun run bench` is opt-in
+  and not run for routine changes). State that happy-dom remains the primary UI
+  tier.
 - Remove the assumption that "the dev environment has no real browser" for
   `[e2e]` (real Firefox is available via the project-local suite); keep it for
   `[browser-manual]` human checks.

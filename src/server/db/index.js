@@ -1,4 +1,6 @@
 import { Database } from 'bun:sqlite';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { runMigrations } from './migrations.js';
 
 /**
@@ -9,6 +11,10 @@ import { runMigrations } from './migrations.js';
  * @returns {import('bun:sqlite').Database}
  */
 export function openDatabase(path = ':memory:') {
+  if (path !== ':memory:') {
+    const parent = dirname(path);
+    if (parent && parent !== '.') mkdirSync(parent, { recursive: true });
+  }
   const db = new Database(path, { create: path !== ':memory:' });
   db.run('PRAGMA secure_delete = ON;');
   db.run('PRAGMA foreign_keys = ON;');

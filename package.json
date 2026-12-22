@@ -5,13 +5,17 @@
   "type": "module",
   "description": "Personal budgeting web app: CSV transaction import and yearly expense reports.",
   "scripts": {
-    "dev": "bun src/server/index.js",
+    "dev": "BUUJAI_DB=tmp/dev.sqlite bun src/server/index.js",
     "start": "bun src/server/index.js",
+    "dev:reset": "rm -f tmp/dev.sqlite",
     "test": "bun test",
     "test:browser": "bun test tests/browser",
-    "bench": "bun tests/bench/run.bench.js"
+    "bench": "bun tests/bench/run.bench.js",
+    "e2e": "PLAYWRIGHT_BROWSERS_PATH=tmp/pw-browsers bun tests/e2e/run.e2e.js",
+    "e2e:install": "PLAYWRIGHT_BROWSERS_PATH=tmp/pw-browsers bunx playwright install firefox"
   },
   "devDependencies": {
-    "happy-dom": "^21.0.4"
+    "happy-dom": "^21.0.4",
+    "playwright": "^1.66.1"
   }
 }

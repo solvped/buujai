@@ -399,6 +399,17 @@ config file or HTML reporter — same pattern as the `013` bench runner.
 - **Use `bun run e2e -- --only=<id>` before handoff** when the change touches
   CSS/layout, Chart.js, downloads, login/unlock or any `[e2e]` criterion; full
   `bun run e2e` when the spec adds/changes `[e2e]` criteria.
+- **Do not run `bun run bench` by default — it is slow and opt-in.** It is not
+  part of the per-change loop, not required by `bun test`, and must not be run
+  for routine spec implementation. Run it only when (a) the spec has `[bench]`
+  acceptance criteria, (b) the change touches benchmarked code paths —
+  crypto/record encode-decode, `encrypted-store` load/write/validation indexes,
+  the records REST routes/SQLite queries, the pure transaction/report/tag/scrub
+  engines, or the bench profiles/generator/scenarios/budgets — or (c) the user
+  asks for it. When triggered, prefer scoped runs:
+  `bun run bench -- --profile=smoke` or `--only=<ids>`; use a full run only for
+  `[bench]` gates, baseline collection or a before/after comparison requested by
+  the architect. State in the handoff whether a bench was run and why.
 - **No interactive browser / no browser MCP.** Agents do not click around in a
   live browser and no Playwright MCP is configured. If an exploratory browser
   flow is needed, encode it as a scenario in `tests/e2e/scenarios/` (or a

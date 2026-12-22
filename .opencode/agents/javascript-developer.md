@@ -195,5 +195,10 @@ into the conversation, and never use an interactive browser MCP.
   `api`.
 - `bun test` passes (including `tests/browser`); `bun run e2e` passes when the
   spec contains `[e2e]` criteria.
+- `bun run bench` is **not** run by default (it is slow): run it only when the
+  spec has `[bench]` criteria, the change touches benchmarked paths (crypto,
+  `encrypted-store`, records REST/SQLite, pure report/tag/scrub engines, bench
+  modules), or the user asks; prefer `--profile=smoke` / `--only=<ids>` and
+  report whether it was run and why.
 - Code is pure JS matching the surrounding style, with JSDoc on exported
   functions.

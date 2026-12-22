@@ -169,10 +169,12 @@ export function createFetchHandler(db) {
 }
 
 if (import.meta.main) {
+  const dbTarget = process.env.BUUJAI_DB || 'buujai.sqlite';
   const db = getDb();
   deleteExpiredSessions(db);
 
   const port = Number(process.env.PORT || 3000);
   const server = Bun.serve({ port, fetch: createFetchHandler(db) });
+  console.log(`Buujai db: ${dbTarget}`);
   console.log(`Buujai listening on http://localhost:${server.port}`);
 }
