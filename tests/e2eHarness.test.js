@@ -35,6 +35,7 @@ const VALID_IDS = [
   'csv-import',
   'layout-shell',
   'reports-charts',
+  'reports-live-updates',
 ];
 
 const TMP_BASE = fs.existsSync('/tmp/opencode') ? '/tmp/opencode' : os.tmpdir();

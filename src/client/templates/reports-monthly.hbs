@@ -1,6 +1,7 @@
 <div id="reports-alert"></div>
 
 {{> report-filters}}
+<div id="reports-content" class="app-report-content">
 {{> totals-cards}}
 
 {{#if isEmpty}}
@@ -42,13 +43,13 @@
         </div>
         <div class="row g-3 align-items-center">
           <div class="col-12 col-sm-5">
-            {{#if hasTagSeries}}
-              <div class="report-chart" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 220px">
+            <div class="report-chart" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 220px">
+              {{#if hasTagSeries}}
                 <canvas id="tag-doughnut"></canvas>
-              </div>
-            {{else}}
-              <p id="tag-series-empty" class="text-body-secondary">No {{tagSeriesLabel}} by tag.</p>
-            {{/if}}
+              {{else}}
+                <p id="tag-series-empty" class="text-body-secondary">No {{tagSeriesLabel}} by tag.</p>
+              {{/if}}
+            </div>
             <div class="app-tag-total" id="tag-total">
               <span class="app-tag-total-label">Total {{tagSeriesLabel}}</span>
               <span class="app-tag-total-value">{{tagTotalDisplay}}</span>
@@ -66,9 +67,12 @@
     <div class="app-card-head">
       <h2 class="app-card-title">Transactions</h2>
     </div>
-    {{> transactions-table}}
-    {{#if transactionsTotal}}{{> pagination}}{{/if}}
+    <div id="monthly-transactions-body">
+      {{> transactions-table}}
+      {{#if transactionsTotal}}{{> pagination}}{{/if}}
+    </div>
   </section>
 {{/if}}
+</div>
 
 <div id="reports-modals"></div>

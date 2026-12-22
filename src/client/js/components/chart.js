@@ -2,8 +2,10 @@
  * Thin Chart.js wrapper. This is the **only** module that imports Chart.js;
  * views never touch `Chart` directly.
  *
- * Every chart is destroyed before it is (re)created, so switching year/month/
- * filter never leaks a canvas context.
+ * Charts are updated **in place** when the same canvas already holds an
+ * instance of the same type, so Chart.js animates from the previous state.
+ * An instance is destroyed only when the chart becomes empty/hidden, its
+ * canvas is replaced or the view unmounts.
  */
 define(['chart', '../util/money'], function (Chart, money) {
   'use strict';
@@ -23,6 +25,48 @@ define(['chart', '../util/money'], function (Chart, money) {
 
   /** @type {WeakMap<HTMLCanvasElement, object>} */
   var instances = new WeakMap();
+  /** @type {WeakMap<HTMLCanvasElement, {opts: object, sliced?: Array<object>}>} */
+  var states = new WeakMap();
+
+  /**
+   * Whether the browser requests reduced motion.
+   * @returns {boolean}
+   */
+  function prefersReducedMotion() {
+    try {
+      return !!(
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      );
+    } catch (err) {
+      return false;
+    }
+  }
+
+  /**
+   * Shared Chart.js animation configuration.
+   * @returns {{duration: number, easing: string}}
+   */
+  function animationOptions() {
+    return {
+      duration: prefersReducedMotion() ? 0 : 350,
+      easing: 'easeOutQuart',
+    };
+  }
+
+  /**
+   * Mutate an options object's animation config in place.
+   * @param {object} options
+   */
+  function applyAnimation(options) {
+    if (!options || typeof options !== 'object') return;
+    var current = options.animation && typeof options.animation === 'object' ? options.animation : {};
+    var next = animationOptions();
+    current.duration = next.duration;
+    current.easing = next.easing;
+    options.animation = current;
+  }
 
   /**
    * @param {HTMLCanvasElement} canvas
@@ -33,6 +77,23 @@ define(['chart', '../util/money'], function (Chart, money) {
       instance.destroy();
       instances.delete(canvas);
     }
+    states.delete(canvas);
+  }
+
+  /**
+   * Return the existing instance when its type matches, destroying a mismatched
+   * instance (e.g. if a canvas is unexpectedly reused for another chart type).
+   * @param {HTMLCanvasElement} canvas
+   * @param {string} type
+   * @returns {object|null}
+   */
+  function prepare(canvas, type) {
+    var instance = instances.get(canvas);
+    if (instance && instance.type !== type) {
+      destroy(canvas);
+      return null;
+    }
+    return instance || null;
   }
 
   /**
@@ -69,17 +130,82 @@ define(['chart', '../util/money'], function (Chart, money) {
   }
 
   /**
+   * Copy tooltip fields onto an existing options object when present so
+   * Chart.js keeps one mutable option object across updates.
+   * @param {object|undefined} target
+   * @param {object} source
+   * @returns {object}
+   */
+  function applyTooltip(target, source) {
+    if (!target || typeof target !== 'object') return source;
+    target.backgroundColor = source.backgroundColor;
+    target.titleColor = source.titleColor;
+    target.bodyColor = source.bodyColor;
+    target.cornerRadius = source.cornerRadius;
+    target.padding = source.padding;
+    target.callbacks = source.callbacks;
+    return target;
+  }
+
+  /**
+   * @param {{opts: object}} state
+   * @returns {object}
+   */
+  function barTooltip(state) {
+    var tooltip = tooltipStyle();
+    tooltip.callbacks = {
+      label: function (context) {
+        return money.formatMinor(context.parsed.y, state.opts.currency);
+      },
+    };
+    return tooltip;
+  }
+
+  /**
    * @param {HTMLCanvasElement} canvas
    * @param {{labels: string[], values: number[], currency: string, color?: string, label?: string, beginAtZero?: boolean}} opts
    */
   function bar(canvas, opts) {
-    destroy(canvas);
-    var tooltip = tooltipStyle();
-    tooltip.callbacks = {
-      label: function (context) {
-        return money.formatMinor(context.parsed.y, opts.currency);
-      },
-    };
+    var existing = prepare(canvas, 'bar');
+    var state = existing ? states.get(canvas) : null;
+    if (!state) {
+      state = { opts: opts };
+      states.set(canvas, state);
+    } else {
+      state.opts = opts;
+    }
+    var tooltip = barTooltip(state);
+
+    if (existing) {
+      var data = existing.data || (existing.data = {});
+      data.labels = opts.labels;
+      if (!Array.isArray(data.datasets) || !data.datasets.length) data.datasets = [{}];
+      var ds = data.datasets[0];
+      ds.label = opts.label || '';
+      ds.data = opts.values;
+      ds.backgroundColor = opts.color || PALETTE.expense;
+      ds.borderRadius = 8;
+      ds.borderSkipped = false;
+      ds.maxBarThickness = 28;
+
+      var options = existing.options || (existing.options = {});
+      applyAnimation(options);
+      if (!options.plugins) options.plugins = {};
+      if (!options.plugins.legend) options.plugins.legend = {};
+      options.plugins.legend.display = false;
+      options.plugins.tooltip = applyTooltip(options.plugins.tooltip, tooltip);
+      if (!options.scales) options.scales = {};
+      if (!options.scales.x) options.scales.x = {};
+      if (!options.scales.y) options.scales.y = {};
+      options.scales.y.beginAtZero = opts.beginAtZero !== false;
+      if (!options.scales.y.ticks) options.scales.y.ticks = {};
+      options.scales.y.ticks.callback = function (value) {
+        return money.formatMinor(value, state.opts.currency);
+      };
+      existing.update();
+      return existing;
+    }
+
     var instance = new Chart(canvas.getContext('2d'), {
       type: 'bar',
       data: {
@@ -98,6 +224,7 @@ define(['chart', '../util/money'], function (Chart, money) {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        animation: animationOptions(),
         plugins: {
           legend: { display: false },
           tooltip: tooltip,
@@ -115,7 +242,7 @@ define(['chart', '../util/money'], function (Chart, money) {
             ticks: {
               color: PALETTE.tick,
               callback: function (value) {
-                return money.formatMinor(value, opts.currency);
+                return money.formatMinor(value, state.opts.currency);
               },
             },
           },
@@ -168,6 +295,32 @@ define(['chart', '../util/money'], function (Chart, money) {
   }
 
   /**
+   * @param {{opts: object}} state
+   * @returns {object}
+   */
+  function lineTooltip(state) {
+    var tooltip = tooltipStyle();
+    tooltip.callbacks = {
+      title: function (items) {
+        var context = Array.isArray(items) ? items[0] : items;
+        if (!context) return '';
+        var opts = state.opts;
+        if (typeof opts.tooltipTitle === 'function') return opts.tooltipTitle(context);
+        return context.label;
+      },
+      label: function (context) {
+        var opts = state.opts;
+        var value =
+          context.parsed && typeof context.parsed.y === 'number' ? context.parsed.y : context.raw;
+        return opts.signed
+          ? money.formatSignedMinor(value, opts.currency)
+          : money.formatMinor(value, opts.currency);
+      },
+    };
+    return tooltip;
+  }
+
+  /**
    * Smooth line/area chart, used for the monthly Daily spending card.
    * @param {HTMLCanvasElement} canvas
    * @param {{labels: Array<string|number>, values: number[], currency: string,
@@ -175,24 +328,61 @@ define(['chart', '../util/money'], function (Chart, money) {
    *   tooltipTitle?: function(object): string, height?: number}} opts
    */
   function line(canvas, opts) {
-    destroy(canvas);
+    var existing = prepare(canvas, 'line');
+    var state = existing ? states.get(canvas) : null;
+    if (!state) {
+      state = { opts: opts };
+      states.set(canvas, state);
+    } else {
+      state.opts = opts;
+    }
     var ctx = canvas.getContext('2d');
     var color = opts.color || PALETTE.expense;
-    var signed = Boolean(opts.signed);
-    var tooltip = tooltipStyle();
-    tooltip.callbacks = {
-      title: function (items) {
-        var context = Array.isArray(items) ? items[0] : items;
-        if (!context) return '';
-        if (typeof opts.tooltipTitle === 'function') return opts.tooltipTitle(context);
-        return context.label;
-      },
-      label: function (context) {
-        var value = context.parsed && typeof context.parsed.y === 'number' ? context.parsed.y : context.raw;
-        return signed ? money.formatSignedMinor(value, opts.currency) : money.formatMinor(value, opts.currency);
-      },
-    };
-    var height = opts.height || (canvas.clientHeight || 300);
+    var tooltip = lineTooltip(state);
+
+    if (existing) {
+      var height = opts.height || canvas.clientHeight || 300;
+      var data = existing.data || (existing.data = {});
+      data.labels = opts.labels;
+      if (!Array.isArray(data.datasets) || !data.datasets.length) data.datasets = [{}];
+      var ds = data.datasets[0];
+      ds.label = opts.label || '';
+      ds.data = opts.values;
+      ds.borderColor = color;
+      ds.backgroundColor = areaFill(ctx, color, height);
+      ds.fill = true;
+      ds.tension = 0.35;
+      ds.cubicInterpolationMode = 'monotone';
+      ds.borderWidth = 2.5;
+      ds.pointRadius = 3;
+      ds.pointHoverRadius = 5;
+      ds.pointBackgroundColor = color;
+      ds.pointBorderColor = PALETTE.surface;
+      ds.pointBorderWidth = 2;
+      ds.pointHitRadius = 12;
+
+      var options = existing.options || (existing.options = {});
+      applyAnimation(options);
+      if (!options.plugins) options.plugins = {};
+      if (!options.plugins.legend) options.plugins.legend = {};
+      options.plugins.legend.display = false;
+      options.plugins.tooltip = applyTooltip(options.plugins.tooltip, tooltip);
+      if (!options.scales) options.scales = {};
+      if (!options.scales.x) options.scales.x = {};
+      if (!options.scales.y) options.scales.y = {};
+      options.scales.y.beginAtZero = opts.beginAtZero !== false;
+      if (!options.scales.y.ticks) options.scales.y.ticks = {};
+      options.scales.y.ticks.callback = function (value) {
+        var current = state.opts;
+        return current.signed
+          ? money.formatSignedMinor(value, current.currency)
+          : money.formatMinor(value, current.currency);
+      };
+      existing.update();
+      return existing;
+    }
+
+    var initialHeight = opts.height || canvas.clientHeight || 300;
     var instance = new Chart(ctx, {
       type: 'line',
       data: {
@@ -202,7 +392,7 @@ define(['chart', '../util/money'], function (Chart, money) {
             label: opts.label || '',
             data: opts.values,
             borderColor: color,
-            backgroundColor: areaFill(ctx, color, height),
+            backgroundColor: areaFill(ctx, color, initialHeight),
             fill: true,
             tension: 0.35,
             cubicInterpolationMode: 'monotone',
@@ -219,6 +409,7 @@ define(['chart', '../util/money'], function (Chart, money) {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        animation: animationOptions(),
         plugins: {
           legend: { display: false },
           tooltip: tooltip,
@@ -241,7 +432,10 @@ define(['chart', '../util/money'], function (Chart, money) {
             ticks: {
               color: PALETTE.tick,
               callback: function (value) {
-                return signed ? money.formatSignedMinor(value, opts.currency) : money.formatMinor(value, opts.currency);
+                var current = state.opts;
+                return current.signed
+                  ? money.formatSignedMinor(value, current.currency)
+                  : money.formatMinor(value, current.currency);
               },
             },
           },
@@ -253,54 +447,129 @@ define(['chart', '../util/money'], function (Chart, money) {
   }
 
   /**
-   * @param {HTMLCanvasElement} canvas
-   * @param {{labels: string[], values: number[], colors: string[], currency: string,
-   *   showLegend?: boolean, signed?: boolean}} opts
+   * @param {{opts: object, sliced?: Array<object>}} state
+   * @returns {object}
    */
-  function doughnut(canvas, opts) {
-    destroy(canvas);
-    var signed = Boolean(opts.signed);
-    var items = opts.labels.map(function (label, i) {
-      return { label: label, value: opts.values[i], color: opts.colors[i] || PALETTE.untagged };
-    });
-    var sliced = bucket(items);
+  function doughnutTooltip(state) {
     var tooltip = tooltipStyle();
     tooltip.callbacks = {
       label: function (context) {
-        var item = sliced[context.dataIndex];
+        var opts = state.opts;
+        var item = state.sliced ? state.sliced[context.dataIndex] : null;
         var value = item ? item.value : context.parsed;
-        var formatted = signed
+        var formatted = opts.signed
           ? money.formatSignedMinor(value, opts.currency)
           : money.formatMinor(value, opts.currency);
         return context.label + ': ' + formatted;
       },
     };
-    var legend =
-      opts.showLegend === false
-        ? { display: false }
-        : {
-            position: 'bottom',
-            labels: {
-              usePointStyle: true,
-              boxWidth: 8,
-              color: '#4b5260',
-              padding: 16,
-            },
-          };
+    return tooltip;
+  }
+
+  /**
+   * @param {object} opts
+   * @returns {object}
+   */
+  function doughnutLegend(opts) {
+    if (opts.showLegend === false) return { display: false };
+    return {
+      position: 'bottom',
+      labels: {
+        usePointStyle: true,
+        boxWidth: 8,
+        color: '#4b5260',
+        padding: 16,
+      },
+    };
+  }
+
+  /**
+   * @param {object} opts
+   * @returns {{sliced: Array<object>, labels: string[], values: number[], colors: string[]}}
+   */
+  function doughnutData(opts) {
+    var signed = Boolean(opts.signed);
+    var items = opts.labels.map(function (label, i) {
+      return {
+        label: label,
+        value: opts.values[i],
+        color: opts.colors[i] || PALETTE.untagged,
+      };
+    });
+    var sliced = bucket(items);
+    return {
+      sliced: sliced,
+      labels: sliced.map(function (item) {
+        return item.label;
+      }),
+      values: sliced.map(function (item) {
+        return signed ? Math.abs(item.value) : item.value;
+      }),
+      colors: sliced.map(function (item) {
+        return item.color;
+      }),
+    };
+  }
+
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {{labels: string[], values: number[], colors: string[], currency: string,
+   *   showLegend?: boolean, signed?: boolean}} opts
+   */
+  function doughnut(canvas, opts) {
+    var existing = prepare(canvas, 'doughnut');
+    var state = existing ? states.get(canvas) : null;
+    if (!state) {
+      state = { opts: opts, sliced: [] };
+      states.set(canvas, state);
+    } else {
+      state.opts = opts;
+    }
+    var computed = doughnutData(opts);
+    state.sliced = computed.sliced;
+    var tooltip = doughnutTooltip(state);
+
+    if (existing) {
+      var data = existing.data || (existing.data = {});
+      data.labels = computed.labels;
+      if (!Array.isArray(data.datasets) || !data.datasets.length) data.datasets = [{}];
+      var ds = data.datasets[0];
+      ds.data = computed.values;
+      ds.backgroundColor = computed.colors;
+      ds.borderColor = PALETTE.surface;
+      ds.borderWidth = 2;
+
+      var options = existing.options || (existing.options = {});
+      applyAnimation(options);
+      options.cutout = '70%';
+      options.responsive = true;
+      options.maintainAspectRatio = false;
+      if (!options.plugins) options.plugins = {};
+      var nextLegend = doughnutLegend(opts);
+      var currentLegend =
+        options.plugins.legend && typeof options.plugins.legend === 'object'
+          ? options.plugins.legend
+          : {};
+      currentLegend.display = nextLegend.display;
+      if (nextLegend.position) {
+        currentLegend.position = nextLegend.position;
+        currentLegend.labels = currentLegend.labels || {};
+        Object.assign(currentLegend.labels, nextLegend.labels);
+      }
+      options.plugins.legend = currentLegend;
+      options.plugins.tooltip = applyTooltip(options.plugins.tooltip, tooltip);
+      existing.update();
+      return existing;
+    }
+
     var instance = new Chart(canvas.getContext('2d'), {
       type: 'doughnut',
       data: {
-        labels: sliced.map(function (item) {
-          return item.label;
-        }),
+        labels: computed.labels,
         datasets: [
           {
-            data: sliced.map(function (item) {
-              return signed ? Math.abs(item.value) : item.value;
-            }),
-            backgroundColor: sliced.map(function (item) {
-              return item.color;
-            }),
+            data: computed.values,
+            backgroundColor: computed.colors,
             borderColor: PALETTE.surface,
             borderWidth: 2,
           },
@@ -310,8 +579,9 @@ define(['chart', '../util/money'], function (Chart, money) {
         responsive: true,
         maintainAspectRatio: false,
         cutout: '70%',
+        animation: animationOptions(),
         plugins: {
-          legend: legend,
+          legend: doughnutLegend(opts),
           tooltip: tooltip,
         },
       },

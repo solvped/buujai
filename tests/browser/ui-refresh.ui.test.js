@@ -265,12 +265,13 @@ describe('006 UI refresh — reports styling & charts', () => {
     expect(filterCard.querySelector('.display-6')).toBeNull();
   });
 
-  test('bar chart uses the palette and toggling series rebuilds it without a network request', async () => {
+  test('bar chart uses the palette and toggling series updates it in place without a network request', async () => {
     const { db } = await reportDb();
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#monthly-bar') && activeBar(env), { label: 'bar chart' });
 
-    expect(activeBar(env).data.datasets[0].backgroundColor).toBe('#f26422');
+    const bar = activeBar(env);
+    expect(bar.data.datasets[0].backgroundColor).toBe('#f26422');
     const callsBefore = env.fetchLog.length;
 
     env.click(env.$('#series-toggle [data-series="income"]'));
@@ -278,6 +279,9 @@ describe('006 UI refresh — reports styling & charts', () => {
       () => activeBar(env) && activeBar(env).data.datasets[0].backgroundColor === '#1f9d7a',
       { label: 'income bar' }
     );
+    expect(activeBar(env)).toBe(bar);
+    expect(bar.destroyed).toBe(false);
+    expect(bar.updateCount).toBe(1);
     expect(env.fetchLog.length).toBe(callsBefore);
     expect(env.$('#series-toggle [data-series="income"]').classList.contains('active')).toBe(true);
 
@@ -286,6 +290,9 @@ describe('006 UI refresh — reports styling & charts', () => {
       () => activeBar(env) && activeBar(env).data.datasets[0].backgroundColor === '#16181d',
       { label: 'net bar' }
     );
+    expect(activeBar(env)).toBe(bar);
+    expect(bar.destroyed).toBe(false);
+    expect(bar.updateCount).toBe(2);
     expect(env.fetchLog.length).toBe(callsBefore);
     expect(env.$('#series-toggle [data-series="net"]').classList.contains('active')).toBe(true);
   });

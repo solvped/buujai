@@ -128,3 +128,94 @@ describe('006 UI refresh — design tokens & offline assets', () => {
     expect(appIndex).toBeGreaterThan(bootstrapIndex);
   });
 });
+
+describe('016 report live updates — tokens, templates & docs', () => {
+  test('app.css defines --buu-motion-fast, .app-report-content and reduced-motion-guarded animations', () => {
+    const css = read('css/app.css');
+    expect(css).toMatch(/--buu-motion-fast\s*:\s*180ms\s*;/);
+
+    const content = /\.app-report-content\s*\{([^}]*)\}/.exec(css);
+    expect(content).toBeTruthy();
+    expect(content[1]).toMatch(/display\s*:\s*flex/);
+    expect(content[1]).toMatch(/flex-direction\s*:\s*column/);
+    expect(content[1]).toMatch(/gap\s*:\s*1\.25rem/);
+    expect(content[1]).toMatch(/min-width\s*:\s*0/);
+    expect(css).toMatch(/@media\s*\(max-width:\s*767\.98px\)[\s\S]*?\.app-report-content\s*\{[^}]*gap\s*:\s*0\.9rem/);
+
+    const pulse = /\.app-value-pulse\s*\{([^}]*)\}/.exec(css);
+    expect(pulse).toBeTruthy();
+    expect(pulse[1]).toMatch(/animation\s*:\s*app-value-pulse\s+var\(--buu-motion-fast\)\s+ease-out/);
+    expect(css).toMatch(/@keyframes\s+app-value-pulse\s*\{[\s\S]*?opacity[\s\S]*?translateY/);
+
+    const enter = /\.app-region-enter\s*\{([^}]*)\}/.exec(css);
+    expect(enter).toBeTruthy();
+    expect(enter[1]).toMatch(/animation\s*:\s*app-region-enter\s+150ms\s+ease-out/);
+    expect(css).toMatch(/@keyframes\s+app-region-enter\s*\{[\s\S]*?opacity\s*:\s*0\.6/);
+
+    expect(css).toMatch(
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.app-value-pulse,\s*\.app-region-enter\s*\{[^}]*animation\s*:\s*none/
+    );
+  });
+
+  test('report templates wrap totals/content in #reports-content between the filter card and modals', () => {
+    for (const file of ['templates/reports-yearly.hbs', 'templates/reports-monthly.hbs']) {
+      const src = read(file);
+      expect(src).toMatch(
+        /<div id="reports-alert"><\/div>\s*\{\{> report-filters\}\}\s*<div id="reports-content" class="app-report-content">[\s\S]*<\/div>\s*<div id="reports-modals"><\/div>/
+      );
+      const alertIdx = src.indexOf('<div id="reports-alert"></div>');
+      const filterIdx = src.indexOf('{{> report-filters}}');
+      const contentIdx = src.indexOf('<div id="reports-content" class="app-report-content">');
+      const modalsIdx = src.indexOf('<div id="reports-modals"></div>');
+      expect(alertIdx).toBeGreaterThanOrEqual(0);
+      expect(filterIdx).toBeGreaterThan(alertIdx);
+      expect(contentIdx).toBeGreaterThan(filterIdx);
+      expect(modalsIdx).toBeGreaterThan(contentIdx);
+      // The filter card remains a direct child (no wrapper introduced around it).
+      const between = src.slice(alertIdx + '<div id="reports-alert"></div>'.length, filterIdx);
+      expect(between.trim()).toBe('');
+      expect(src.slice(filterIdx, contentIdx)).not.toContain('<div');
+    }
+  });
+
+  test('report-filters.hbs exposes the persistent Tags dropdown hooks', () => {
+    const src = read('templates/partials/report-filters.hbs');
+    expect(src).toMatch(/<button[^>]*id="filter-tags-toggle"[^>]*data-bs-toggle="dropdown"[^>]*data-bs-auto-close="outside"/);
+    expect(src).toMatch(/<div[^>]*class="dropdown-menu[^"]*"[^>]*id="filter-tags-menu"/);
+    expect(src).toContain('data-tag-id="{{this.id}}"');
+    expect(src).toContain('id="filter-untagged"');
+    expect(src).toContain('id="clear-filters"');
+    expect(src).toContain('id="report-year"');
+    expect(src).toContain('id="report-month"');
+  });
+
+  test('reports-monthly.hbs wraps the transactions table and pagination in #monthly-transactions-body', () => {
+    const src = read('templates/reports-monthly.hbs');
+    const match = /<section class="app-card" id="monthly-transactions-card">([\s\S]*?)<\/section>/.exec(src);
+    expect(match).toBeTruthy();
+    const card = match[1];
+    expect(card).toContain('id="monthly-transactions-body"');
+    expect((card.match(/id="monthly-transactions-body"/g) || []).length).toBe(1);
+    const bodyIdx = card.indexOf('<div id="monthly-transactions-body">');
+    expect(bodyIdx).toBeGreaterThan(-1);
+    expect(card.indexOf('{{> transactions-table}}')).toBeGreaterThan(bodyIdx);
+    expect(card.indexOf('{{> pagination}}')).toBeGreaterThan(bodyIdx);
+    expect(card).toContain('app-card-head');
+    expect(read('templates/partials/transactions-table.hbs')).toContain('table-responsive');
+    expect(read('templates/partials/pagination.hbs')).toContain('data-pagination');
+  });
+
+  test('docs/style-guide.md and AGENTS.md document live report updates, update(hash) and in-place charts', () => {
+    const agents = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
+    const style = fs.readFileSync(path.join(ROOT, 'docs/style-guide.md'), 'utf8');
+    expect(agents).toContain('016');
+    expect(agents).toMatch(/update\(hash\)/);
+    expect(agents).toContain('Report live updates');
+    expect(agents).toContain('in-place');
+    expect(agents).toContain('data-bs-auto-close="outside"');
+    expect(style).toContain('Live report updates (`016`)');
+    expect(style).toContain('--buu-motion-fast');
+    expect(style).toContain('Update-or-create lifecycle (`016`)');
+    expect(style).toContain('#reports-content');
+  });
+});

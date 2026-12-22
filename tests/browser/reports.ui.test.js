@@ -389,6 +389,8 @@ describe('007 report overview — yearly overview', () => {
       label: 'collapsed tag legend',
     });
     const callsBefore = env.fetchLog.length;
+    const doughnutBefore = activeCharts(env).find((c) => c.type === 'doughnut');
+    const chartsBefore = env.Chart.instances.length;
 
     env.click(env.$('#by-tag-card #tag-legend button[data-action="toggle-tags"]'));
     await env.waitFor(() => env.$$('#by-tag-card #tag-legend button[data-filter-tag]').length === 7, {
@@ -406,6 +408,10 @@ describe('007 report overview — yearly overview', () => {
     const others = env.$('#by-tag-card #tag-legend button[data-action="toggle-tags"]');
     expect(others.textContent).toContain('Others');
     expect(others.getAttribute('aria-expanded')).toBe('false');
+    expect(doughnutBefore.destroyed).toBe(false);
+    expect(doughnutBefore.updateCount).toBe(0);
+    expect(activeCharts(env).find((c) => c.type === 'doughnut')).toBe(doughnutBefore);
+    expect(env.Chart.instances.length).toBe(chartsBefore);
     await env.settle(20);
     expect(env.fetchLog.length).toBe(callsBefore);
   });
@@ -653,9 +659,10 @@ describe('007 report overview — yearly overview', () => {
       { label: 'net tag series active' }
     );
     expect(env.fetchLog.length).toBe(callsBefore);
-    expect(previous.destroyed).toBe(true);
+    expect(previous.destroyed).toBe(false);
+    expect(previous.updateCount).toBeGreaterThan(0);
     const netDoughnut = activeCharts(env).find((c) => c.type === 'doughnut');
-    expect(netDoughnut).toBeTruthy();
+    expect(netDoughnut).toBe(previous);
     expect(netDoughnut.data.datasets[0].data).toEqual([1000, 500]);
     const netLabels = env.$$('#by-tag-card #tag-legend button[data-filter-tag]').map((b) => b.textContent);
     expect(netLabels.some((t) => t.includes('alpha') && t.includes('+10,00 €'))).toBe(true);
@@ -793,7 +800,7 @@ describe('007 report overview — yearly overview', () => {
     expect(env2.$('input[data-tag-id="' + tagB + '"]').checked).toBe(true);
   });
 
-  test('toggling the bar chart to income/net re-renders without a network request', async () => {
+  test('toggling the bar chart to income/net updates in place without a network request', async () => {
     const db = openDatabase(':memory:');
     await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });
     await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Salary', amountMinor: 2000 });
@@ -811,16 +818,19 @@ describe('007 report overview — yearly overview', () => {
     env.click(env.$('#series-toggle [data-series="income"]'));
 
     expect(env.fetchLog.length).toBe(callsBefore);
-    expect(barBefore.destroyed).toBe(true);
+    expect(barBefore.destroyed).toBe(false);
+    expect(barBefore.updateCount).toBe(1);
 
     const barsAfter = env.Chart.instances.filter((c) => c.type === 'bar');
-    const barAfter = barsAfter[barsAfter.length - 1];
-    expect(barAfter).not.toBe(barBefore);
-    expect(barAfter.data.datasets[0].label).toBe('Income');
+    expect(barsAfter.length).toBe(barsBefore.length);
+    expect(barsAfter[0]).toBe(barBefore);
+    expect(barBefore.data.datasets[0].label).toBe('Income');
+    expect(barBefore.data.datasets[0].backgroundColor).toBe('#1f9d7a');
+    expect(barBefore.data.datasets[0].data).toEqual([0, 0, 0, 0, 0, 0]);
     expect(env.$('#series-toggle [data-series="income"]').classList.contains('active')).toBe(true);
   });
 
-  test('switching years destroys the previous charts and logs no canvas errors', async () => {
+  test('switching years between non-empty years updates charts in place and empty years destroy/create charts', async () => {
     const db = openDatabase(':memory:');
     await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'This year', amountMinor: -1000 });
     await seedTransaction(db, { occurredOn: YEAR - 1 + '-05-05', title: 'Last year', amountMinor: -2000 });
@@ -830,8 +840,10 @@ describe('007 report overview — yearly overview', () => {
       () => env.$('#monthly-bar') && env.Chart.instances.some((c) => c.type === 'bar' && !c.destroyed),
       { label: 'initial charts' }
     );
-    const chartsBefore = activeCharts(env);
-    expect(chartsBefore.length).toBeGreaterThan(0);
+    const barBefore = activeCharts(env).find((c) => c.type === 'bar');
+    const doughnutBefore = activeCharts(env).find((c) => c.type === 'doughnut');
+    expect(barBefore).toBeTruthy();
+    expect(doughnutBefore).toBeTruthy();
 
     const errors = [];
     const originalError = console.error;
@@ -841,12 +853,40 @@ describe('007 report overview — yearly overview', () => {
       await env.waitFor(() => env.window.location.hash === '#/reports/' + (YEAR - 1), { label: 'year route' });
       await env.waitFor(
         () =>
-          env.$('#monthly-bar') &&
-          env.Chart.instances.some((c) => c.type === 'bar' && !c.destroyed && !chartsBefore.includes(c)),
-        { label: 'new year charts' }
+          contextText(env) === 'Overview · ' + (YEAR - 1) &&
+          env.$('tr[data-metric="expense"] td[data-month="5"]').textContent.trim() === '20,00 €',
+        { label: 'previous year month table and context' }
       );
 
-      for (const chart of chartsBefore) expect(chart.destroyed).toBe(true);
+      // Same structure: both charts are updated in place, never destroyed.
+      expect(barBefore.destroyed).toBe(false);
+      expect(barBefore.updateCount).toBe(1);
+      expect(doughnutBefore.destroyed).toBe(false);
+      expect(doughnutBefore.updateCount).toBe(1);
+      expect(activeCharts(env).filter((c) => c.type === 'bar')).toEqual([barBefore]);
+      expect(activeCharts(env).filter((c) => c.type === 'doughnut')).toEqual([doughnutBefore]);
+      expect(env.$('.stat-card[data-stat="expense"] .display-6').textContent.trim()).toBe('20,00 €');
+      expect(env.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('20,00 €');
+      expect(errors.filter((message) => /canvas/i.test(message))).toEqual([]);
+
+      // Non-empty -> empty year is structural: charts are destroyed.
+      await env.goto('#/reports/2030');
+      await env.waitFor(() => env.$('.app-empty-state'), { label: 'empty year state' });
+      expect(activeCharts(env).length).toBe(0);
+      expect(barBefore.destroyed).toBe(true);
+      expect(doughnutBefore.destroyed).toBe(true);
+      expect(env.$('#monthly-spending-card')).toBeNull();
+      expect(env.$('#by-tag-card')).toBeNull();
+
+      // Back to a non-empty year creates fresh chart instances.
+      await env.goto('#/reports/' + YEAR);
+      await env.waitFor(
+        () => env.$('#monthly-bar') && activeCharts(env).some((c) => c.type === 'bar'),
+        { label: 'recreated charts' }
+      );
+      const newBar = activeCharts(env).find((c) => c.type === 'bar');
+      expect(newBar).not.toBe(barBefore);
+      expect(newBar.destroyed).toBe(false);
       expect(errors.filter((message) => /canvas/i.test(message))).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
@@ -1072,13 +1112,18 @@ describe('007 report overview — monthly view & empty month', () => {
     );
 
     const callsBefore = env.fetchLog.length;
+    const doughnutBefore = activeCharts(env).find((c) => c.type === 'doughnut');
     env.click(env.$('#daily-series-toggle [data-daily-series="income"]'));
     await env.waitFor(
       () => env.$('#daily-series-toggle [data-daily-series="income"]').classList.contains('active'),
       { label: 'income daily series active' }
     );
-    expect(dailyChart.destroyed).toBe(true);
-    dailyChart = env.Chart.instances.filter((c) => c.type === 'line').slice(-1)[0];
+    expect(dailyChart.destroyed).toBe(false);
+    expect(dailyChart.updateCount).toBe(1);
+    expect(env.Chart.instances.filter((c) => c.type === 'line').slice(-1)[0]).toBe(dailyChart);
+    expect(doughnutBefore.destroyed).toBe(false);
+    expect(doughnutBefore.updateCount).toBe(0);
+    expect(activeCharts(env).find((c) => c.type === 'doughnut')).toBe(doughnutBefore);
     expect(dailyChart.data.datasets[0].label).toBe('Income');
     expect(dailyChart.data.datasets[0].borderColor).toBe('#1f9d7a');
     expect(dailyChart.data.datasets[0].data).toEqual(apiData.days.map((d) => d.incomeMinor));
@@ -1480,5 +1525,709 @@ describe('014 reports single-read cache', () => {
     } finally {
       store.getAll = originalGetAll;
     }
+  });
+});
+
+describe('016 report live updates — persistent shell & in-place updates', () => {
+  function activeByType(env, type) {
+    return activeCharts(env).filter((c) => c.type === type);
+  }
+
+  function filterCard(env) {
+    return env.$('.app-card.app-filter-card');
+  }
+
+  test('checking a tag filter updates in place without remount, spinner or API request', async () => {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'groceries');
+    const tagged = await seedTransaction(db, {
+      occurredOn: YEAR + '-12-05',
+      title: 'REWE',
+      amountMinor: -4210,
+    });
+    await assignTag(db, tagged, tag, 'manual');
+    await seedTransaction(db, { occurredOn: YEAR + '-12-06', title: 'Cash', amountMinor: -500 });
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(
+      () =>
+        env.$('#monthly-bar') &&
+        activeByType(env, 'bar').length === 1 &&
+        activeByType(env, 'doughnut').length === 1,
+      { label: 'initial yearly charts' }
+    );
+
+    const before = {
+      filterCard: filterCard(env),
+      content: env.$('#reports-content'),
+      spending: env.$('#monthly-spending-card'),
+      byTag: env.$('#by-tag-card'),
+      modals: env.$('#reports-modals'),
+      bar: activeByType(env, 'bar')[0],
+      doughnut: activeByType(env, 'doughnut')[0],
+    };
+    const callsBefore = env.fetchLog.length;
+
+    env.check(env.$('input[data-tag-id="' + tag + '"]'), true);
+    await env.waitFor(
+      () => env.window.location.hash === '#/reports/' + YEAR + '?tags=' + tag,
+      { label: 'filter hash updated' }
+    );
+
+    expect(filterCard(env)).toBe(before.filterCard);
+    expect(env.$('#reports-content')).toBe(before.content);
+    expect(env.$('#monthly-spending-card')).toBe(before.spending);
+    expect(env.$('#by-tag-card')).toBe(before.byTag);
+    expect(env.$('#reports-modals')).toBe(before.modals);
+    expect(env.$('.spinner-border')).toBeNull();
+    expect(env.fetchLog.length).toBe(callsBefore);
+
+    expect(before.bar.destroyed).toBe(false);
+    expect(before.bar.updateCount).toBe(1);
+    expect(activeByType(env, 'bar')).toEqual([before.bar]);
+    const barValues = before.bar.data.datasets[0].data;
+    const decemberIndex = before.bar.data.labels.indexOf('December');
+    expect(decemberIndex).toBeGreaterThan(-1);
+    expect(barValues[decemberIndex]).toBe(4210);
+    expect(barValues.reduce((sum, value) => sum + value, 0)).toBe(4210);
+
+    expect(before.doughnut.destroyed).toBe(false);
+    expect(before.doughnut.updateCount).toBe(1);
+    expect(activeByType(env, 'doughnut')).toEqual([before.doughnut]);
+    expect(before.doughnut.data.labels).toEqual(['groceries']);
+    expect(before.doughnut.data.datasets[0].data).toEqual([4210]);
+
+    expect(env.$('.stat-card[data-stat="expense"] .display-6').textContent.trim()).toBe('42,10 €');
+    expect(appText(env)).toContain('1 transaction(s)');
+    expect(env.$('input[data-tag-id="' + tag + '"]').checked).toBe(true);
+    const legendButton = env.$('#tag-legend button[data-filter-tag="' + tag + '"]');
+    expect(legendButton).toBeTruthy();
+    expect(legendButton.classList.contains('active')).toBe(true);
+    expect(legendButton.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('same-structure filter changes do not scroll the page or call window.scrollTo(0, 0)', async () => {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, {
+      occurredOn: YEAR + '-12-05',
+      title: 'REWE',
+      amountMinor: -4210,
+    });
+    await assignTag(db, tx, tag, 'manual');
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$('#monthly-bar') && env.$('#reports-content'), {
+      label: 'yearly report',
+    });
+
+    const calls = [];
+    env.window.scrollTo = function (x, y) {
+      calls.push([x, y]);
+    };
+    Object.defineProperty(env.window, 'scrollY', { value: 420, configurable: true, writable: true });
+    Object.defineProperty(env.window, 'pageYOffset', { value: 420, configurable: true, writable: true });
+
+    env.check(env.$('input[data-tag-id="' + tag + '"]'), true);
+    await env.waitFor(() => env.window.location.hash.includes('tags='), { label: 'filter applied' });
+
+    expect(calls).toEqual([]);
+    expect(calls.some(([x, y]) => x === 0 && y === 0)).toBe(false);
+  });
+
+  test('the open Tags dropdown stays open and focused while checking tags and untagged', async () => {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, {
+      occurredOn: YEAR + '-12-05',
+      title: 'REWE',
+      amountMinor: -4210,
+    });
+    await assignTag(db, tx, tag, 'manual');
+    await seedTransaction(db, { occurredOn: YEAR + '-12-06', title: 'Cash', amountMinor: -500 });
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$('#filter-tags-toggle') && env.$('#filter-tags-menu'), {
+      label: 'filter card',
+    });
+
+    const menu = env.$('#filter-tags-menu');
+    const toggle = env.$('#filter-tags-toggle');
+    const checkbox = env.$('input[data-tag-id="' + tag + '"]');
+    const untagged = env.$('#filter-untagged');
+    expect(toggle.getAttribute('data-bs-auto-close')).toBe('outside');
+
+    menu.classList.add('show');
+    toggle.setAttribute('aria-expanded', 'true');
+    checkbox.focus();
+
+    env.check(checkbox, true);
+    await env.waitFor(
+      () => env.window.location.hash === '#/reports/' + YEAR + '?tags=' + tag,
+      { label: 'tag filter hash' }
+    );
+
+    expect(env.$('#filter-tags-menu')).toBe(menu);
+    expect(menu.isConnected).toBe(true);
+    expect(menu.classList.contains('show')).toBe(true);
+    expect(env.$('#filter-tags-toggle')).toBe(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.textContent.trim()).toBe('Tags (1)');
+    expect(env.$('input[data-tag-id="' + tag + '"]')).toBe(checkbox);
+    expect(env.document.activeElement).toBe(checkbox);
+
+    env.check(untagged, true);
+    await env.waitFor(
+      () => env.window.location.hash === '#/reports/' + YEAR + '?tags=' + tag + '&untagged=1',
+      { label: 'untagged filter hash' }
+    );
+
+    expect(env.$('#filter-tags-menu')).toBe(menu);
+    expect(menu.isConnected).toBe(true);
+    expect(menu.classList.contains('show')).toBe(true);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.textContent.trim()).toBe('Tags (1)');
+    expect(env.document.activeElement).toBe(checkbox);
+    expect(env.$('.spinner-border')).toBeNull();
+  });
+
+  test('a zero-result filter swaps only #reports-content and clearing restores cards with the same filter card', async () => {
+    const db = openDatabase(':memory:');
+    const tagA = await seedTag(db, 'groceries');
+    const emptyTag = await seedTag(db, 'unused');
+    const tagged = await seedTransaction(db, {
+      occurredOn: YEAR + '-12-05',
+      title: 'REWE',
+      amountMinor: -4210,
+    });
+    await assignTag(db, tagged, tagA, 'manual');
+    await seedTransaction(db, { occurredOn: YEAR + '-12-06', title: 'Cash', amountMinor: -500 });
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(
+      () => env.$('#monthly-bar') && activeByType(env, 'bar').length === 1 && activeByType(env, 'doughnut').length === 1,
+      { label: 'initial charts' }
+    );
+    const cardBefore = filterCard(env);
+    const modalsBefore = env.$('#reports-modals');
+    const menu = env.$('#filter-tags-menu');
+    const toggle = env.$('#filter-tags-toggle');
+    const oldCharts = activeCharts(env);
+    const callsBefore = env.fetchLog.length;
+    menu.classList.add('show');
+    toggle.setAttribute('aria-expanded', 'true');
+
+    env.check(env.$('input[data-tag-id="' + emptyTag + '"]'), true);
+    await env.waitFor(() => env.$('#reports-content .app-empty-state'), { label: 'empty filter state' });
+
+    expect(env.$('#reports-content .app-empty-state')).toBeTruthy();
+    expect(env.$('#monthly-spending-card')).toBeNull();
+    expect(env.$('#by-tag-card')).toBeNull();
+    expect(filterCard(env)).toBe(cardBefore);
+    expect(env.$('#reports-modals')).toBe(modalsBefore);
+    expect(env.$('#filter-tags-menu')).toBe(menu);
+    expect(menu.classList.contains('show')).toBe(true);
+    expect(env.$('#filter-tags-toggle')).toBe(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(activeCharts(env).length).toBe(0);
+    for (const chart of oldCharts) expect(chart.destroyed).toBe(true);
+    expect(env.$('.app-count-pill').textContent.trim()).toBe('0 transaction(s)');
+    expect(env.fetchLog.length).toBe(callsBefore);
+
+    env.click(env.$('#clear-filters'));
+    await env.waitFor(
+      () => env.window.location.hash === '#/reports/' + YEAR && env.$('#monthly-spending-card') && env.$('#by-tag-card'),
+      { label: 'cards restored after clear' }
+    );
+    await env.waitFor(() => activeByType(env, 'bar').length === 1 && activeByType(env, 'doughnut').length === 1, {
+      label: 'charts recreated after clear',
+    });
+
+    expect(filterCard(env)).toBe(cardBefore);
+    expect(env.$('#reports-modals')).toBe(modalsBefore);
+    expect(env.$('input[data-tag-id="' + emptyTag + '"]').checked).toBe(false);
+    expect(env.$('.app-count-pill').textContent.trim()).toBe('2 transaction(s)');
+    expect(env.fetchLog.length).toBe(callsBefore);
+  });
+
+  test('year/month/clear updates keep the filter card and modals mounted and replace only #reports-content on structure changes', async () => {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'groceries');
+    const thisYear = await seedTransaction(db, {
+      occurredOn: YEAR + '-03-05',
+      title: 'This year',
+      amountMinor: -1000,
+    });
+    await assignTag(db, thisYear, tag, 'manual');
+    await seedTransaction(db, { occurredOn: YEAR - 1 + '-03-05', title: 'Last year', amountMinor: -2000 });
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$('#monthly-bar'), { label: 'yearly report' });
+    const cardBefore = filterCard(env);
+    const modalsBefore = env.$('#reports-modals');
+    const contentBefore = env.$('#reports-content');
+
+    env.change(env.$('#report-year'), String(YEAR - 1));
+    await env.waitFor(() => contextText(env) === 'Overview · ' + (YEAR - 1), { label: 'year switch context' });
+    expect(env.window.location.hash).toBe('#/reports/' + (YEAR - 1));
+    expect(filterCard(env)).toBe(cardBefore);
+    expect(env.$('#reports-modals')).toBe(modalsBefore);
+    expect(env.$('#reports-content')).toBe(contentBefore);
+    expect(selectedOptionValue(env.$('#report-month'))).toBe('all');
+
+    env.change(env.$('#report-month'), '3');
+    await env.waitFor(() => contextText(env) === 'March ' + (YEAR - 1), { label: 'month switch context' });
+    expect(env.window.location.hash).toBe('#/reports/' + (YEAR - 1) + '/03');
+    expect(filterCard(env)).toBe(cardBefore);
+    expect(env.$('#reports-modals')).toBe(modalsBefore);
+    const monthlyContent = env.$('#reports-content');
+    expect(monthlyContent).not.toBe(contentBefore);
+    expect(monthlyContent.classList.contains('app-region-enter')).toBe(true);
+    expect(selectedOptionValue(env.$('#report-month'))).toBe('3');
+
+    env.change(env.$('#report-month'), 'all');
+    await env.waitFor(() => contextText(env) === 'Overview · ' + (YEAR - 1), { label: 'back to yearly context' });
+    expect(env.window.location.hash).toBe('#/reports/' + (YEAR - 1));
+    expect(filterCard(env)).toBe(cardBefore);
+    expect(env.$('#reports-modals')).toBe(modalsBefore);
+    expect(env.$('#reports-content')).not.toBe(monthlyContent);
+    expect(selectedOptionValue(env.$('#report-month'))).toBe('all');
+
+    env.check(env.$('input[data-tag-id="' + tag + '"]'), true);
+    await env.waitFor(() => env.window.location.hash.includes('tags='), { label: 'tag filter on' });
+    expect(filterCard(env)).toBe(cardBefore);
+    env.click(env.$('#clear-filters'));
+    await env.waitFor(() => env.window.location.hash === '#/reports/' + (YEAR - 1), { label: 'clear filters' });
+    expect(filterCard(env)).toBe(cardBefore);
+    expect(env.$('#reports-modals')).toBe(modalsBefore);
+    expect(env.$('input[data-tag-id="' + tag + '"]').checked).toBe(false);
+  });
+
+  test('pagination replaces only #monthly-transactions-body and leaves charts untouched', async () => {
+    const db = openDatabase(':memory:');
+    for (let i = 0; i < 60; i++) {
+      const day = String((i % 28) + 1).padStart(2, '0');
+      await seedTransaction(db, { occurredOn: YEAR + '-03-' + day, title: 'Tx ' + i, amountMinor: -100 });
+    }
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
+    await env.waitFor(
+      () => env.$('#page-next') && transactionsTableRows(env).length === 50 && activeByType(env, 'line').length === 1,
+      { label: 'monthly page 1' }
+    );
+
+    const before = {
+      filterCard: filterCard(env),
+      transactionsCard: env.$('#monthly-transactions-card'),
+      dailyCard: env.$('#monthly-daily-card'),
+      byTagCard: env.$('#monthly-by-tag-card'),
+      line: activeByType(env, 'line')[0],
+      doughnut: activeByType(env, 'doughnut')[0],
+      calls: env.fetchLog.length,
+    };
+
+    env.click(env.$('#page-next'));
+    await env.waitFor(() => transactionsTableRows(env).length === 10, { label: 'monthly page 2' });
+
+    expect(filterCard(env)).toBe(before.filterCard);
+    expect(env.$('#monthly-transactions-card')).toBe(before.transactionsCard);
+    expect(env.$('#monthly-daily-card')).toBe(before.dailyCard);
+    expect(env.$('#monthly-by-tag-card')).toBe(before.byTagCard);
+    expect(env.$('#monthly-transactions-body').textContent.replace(/\s+/g, ' ')).toContain('51–60 of 60');
+    expect(before.line.destroyed).toBe(false);
+    expect(before.line.updateCount).toBe(0);
+    expect(before.doughnut.destroyed).toBe(false);
+    expect(before.doughnut.updateCount).toBe(0);
+    expect(activeByType(env, 'line')).toEqual([before.line]);
+    expect(activeByType(env, 'doughnut')).toEqual([before.doughnut]);
+    expect(env.fetchLog.length).toBe(before.calls);
+  });
+
+  test('Back/hashchange applies a previous filter state in place and navigating away unmounts reports', async () => {
+    const db = openDatabase(':memory:');
+    const tagA = await seedTag(db, 'alpha');
+    const tagB = await seedTag(db, 'beta');
+    const txA = await seedTransaction(db, {
+      occurredOn: YEAR + '-12-05',
+      title: 'A',
+      amountMinor: -1000,
+    });
+    await assignTag(db, txA, tagA, 'manual');
+    const txB = await seedTransaction(db, {
+      occurredOn: YEAR + '-12-06',
+      title: 'B',
+      amountMinor: -2000,
+    });
+    await assignTag(db, txB, tagB, 'manual');
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(
+      () => env.$('#monthly-bar') && activeByType(env, 'bar').length === 1 && activeByType(env, 'doughnut').length === 1,
+      { label: 'initial report' }
+    );
+    const cardBefore = filterCard(env);
+    const bar = activeByType(env, 'bar')[0];
+    const doughnut = activeByType(env, 'doughnut')[0];
+
+    env.check(env.$('input[data-tag-id="' + tagA + '"]'), true);
+    await env.waitFor(
+      () => env.window.location.hash === '#/reports/' + YEAR + '?tags=' + tagA,
+      { label: 'first filter state' }
+    );
+    env.check(env.$('input[data-tag-id="' + tagB + '"]'), true);
+    await env.waitFor(
+      () => env.window.location.hash === '#/reports/' + YEAR + '?tags=' + tagA + ',' + tagB,
+      { label: 'second filter state' }
+    );
+    expect(bar.updateCount).toBe(2);
+    expect(doughnut.updateCount).toBe(2);
+
+    await env.goto('#/reports/' + YEAR + '?tags=' + tagA);
+    await env.waitFor(
+      () =>
+        env.$('input[data-tag-id="' + tagA + '"]').checked &&
+        !env.$('input[data-tag-id="' + tagB + '"]').checked &&
+        activeByType(env, 'bar')[0] === bar,
+      { label: 'previous filter state applied in place' }
+    );
+    expect(filterCard(env)).toBe(cardBefore);
+    expect(bar.destroyed).toBe(false);
+    expect(doughnut.destroyed).toBe(false);
+    expect(bar.updateCount).toBeGreaterThan(2);
+
+    await env.goto('#/transactions');
+    await env.waitFor(() => env.$('#bulk-delete-button'), { label: 'transactions view' });
+    expect(env.$('.app-card.app-filter-card')).toBeNull();
+    expect(env.$('#reports-content')).toBeNull();
+    expect(bar.destroyed).toBe(true);
+    expect(doughnut.destroyed).toBe(true);
+  });
+
+  test('changed totals, tag total and rebuilt legend pulse and the class clears', async () => {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'groceries');
+    const tagged = await seedTransaction(db, {
+      occurredOn: YEAR + '-12-05',
+      title: 'REWE',
+      amountMinor: -4210,
+    });
+    await assignTag(db, tagged, tag, 'manual');
+    await seedTransaction(db, { occurredOn: YEAR + '-12-06', title: 'Cash', amountMinor: -1000 });
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$('#monthly-bar') && env.$('#tag-legend'), { label: 'yearly report' });
+
+    env.check(env.$('input[data-tag-id="' + tag + '"]'), true);
+    await env.waitFor(() => env.window.location.hash.includes('tags='), { label: 'filter applied' });
+
+    expect(env.$$('.display-6.app-value-pulse').length).toBeGreaterThan(0);
+    const tagTotalValue = env.$('#tag-total .app-tag-total-value');
+    expect(tagTotalValue.textContent.trim()).toBe('42,10 €');
+    expect(tagTotalValue.classList.contains('app-value-pulse')).toBe(true);
+    expect(env.$('#tag-legend').classList.contains('app-value-pulse')).toBe(true);
+
+    await env.settle(260);
+    expect(env.$('#tag-total .app-tag-total-value').classList.contains('app-value-pulse')).toBe(false);
+    expect(env.$('#tag-legend').classList.contains('app-value-pulse')).toBe(false);
+    expect(env.$$('.display-6.app-value-pulse').length).toBe(0);
+  });
+
+  test('structural swaps add .app-region-enter to #reports-content and same-structure updates do not', async () => {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, {
+      occurredOn: YEAR + '-03-05',
+      title: 'REWE',
+      amountMinor: -4210,
+    });
+    await assignTag(db, tx, tag, 'manual');
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$('#monthly-bar') && env.$('#reports-content'), { label: 'yearly report' });
+    const contentBefore = env.$('#reports-content');
+    expect(contentBefore.classList.contains('app-region-enter')).toBe(false);
+
+    env.check(env.$('input[data-tag-id="' + tag + '"]'), true);
+    await env.waitFor(() => env.window.location.hash.includes('tags='), { label: 'filter applied' });
+    expect(env.$('#reports-content')).toBe(contentBefore);
+    expect(contentBefore.classList.contains('app-region-enter')).toBe(false);
+
+    env.change(env.$('#report-month'), '3');
+    await env.waitFor(() => contextText(env) === 'March ' + YEAR, { label: 'monthly view' });
+    const contentAfter = env.$('#reports-content');
+    expect(contentAfter).not.toBe(contentBefore);
+    expect(contentAfter.classList.contains('app-region-enter')).toBe(true);
+  });
+});
+
+describe('016 report live updates — self-animating cards', () => {
+  function activeByType(env, type) {
+    return activeCharts(env).filter((c) => c.type === type);
+  }
+
+  async function seedSixMonths(db) {
+    for (let month = 7; month <= 12; month++) {
+      await seedTransaction(db, {
+        occurredOn: YEAR + '-' + String(month).padStart(2, '0') + '-05',
+        title: 'E' + month,
+        amountMinor: -1000 * (month - 6),
+      });
+      await seedTransaction(db, {
+        occurredOn: YEAR + '-' + String(month).padStart(2, '0') + '-06',
+        title: 'I' + month,
+        amountMinor: 500 * (month - 6),
+      });
+    }
+  }
+
+  test('series and range toggles update only the bar chart instance in place', async () => {
+    const db = openDatabase(':memory:');
+    await seedSixMonths(db);
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(
+      () => env.$('#monthly-bar') && activeByType(env, 'bar').length === 1 && activeByType(env, 'doughnut').length === 1,
+      { label: 'yearly charts' }
+    );
+    const spendingCard = env.$('#monthly-spending-card');
+    const byTagCard = env.$('#by-tag-card');
+    const bar = activeByType(env, 'bar')[0];
+    const doughnut = activeByType(env, 'doughnut')[0];
+    const callsBefore = env.fetchLog.length;
+
+    env.click(env.$('#series-toggle [data-series="income"]'));
+    expect(bar.destroyed).toBe(false);
+    expect(bar.updateCount).toBe(1);
+    expect(activeByType(env, 'bar')[0]).toBe(bar);
+    expect(bar.data.datasets[0].label).toBe('Income');
+    expect(bar.data.datasets[0].backgroundColor).toBe('#1f9d7a');
+    expect(bar.data.labels).toEqual(['July', 'August', 'September', 'October', 'November', 'December']);
+    expect(bar.data.datasets[0].data).toEqual([500, 1000, 1500, 2000, 2500, 3000]);
+    expect(doughnut.destroyed).toBe(false);
+    expect(doughnut.updateCount).toBe(0);
+    expect(activeByType(env, 'doughnut')[0]).toBe(doughnut);
+    expect(env.$('#monthly-spending-card')).toBe(spendingCard);
+    expect(env.$('#by-tag-card')).toBe(byTagCard);
+    expect(env.fetchLog.length).toBe(callsBefore);
+
+    env.click(env.$('#range-menu [data-range="3"]'));
+    expect(bar.destroyed).toBe(false);
+    expect(bar.updateCount).toBe(2);
+    expect(activeByType(env, 'bar')[0]).toBe(bar);
+    expect(env.$('#range-toggle').textContent.trim()).toBe('Last 3 months');
+    expect(bar.data.labels).toEqual(['October', 'November', 'December']);
+    expect(bar.data.datasets[0].data).toEqual([2000, 2500, 3000]);
+    expect(doughnut.destroyed).toBe(false);
+    expect(doughnut.updateCount).toBe(0);
+    expect(env.fetchLog.length).toBe(callsBefore);
+  });
+
+  test('by-tag series toggle updates only the doughnut instance, legend and total on yearly and monthly views', async () => {
+    const db = openDatabase(':memory:');
+    const tagA = await seedTag(db, 'alpha', '#112233');
+    const tagB = await seedTag(db, 'beta', '#445566');
+    const txA = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'A expense', amountMinor: -1000 });
+    await assignTag(db, txA, tagA, 'manual');
+    const txA2 = await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'A income', amountMinor: 2000 });
+    await assignTag(db, txA2, tagA, 'manual');
+    const txB = await seedTransaction(db, { occurredOn: YEAR + '-03-07', title: 'B expense', amountMinor: -500 });
+    await assignTag(db, txB, tagB, 'manual');
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(
+      () => env.$('#by-tag-card #tag-legend button') && activeByType(env, 'bar').length === 1 && activeByType(env, 'doughnut').length === 1,
+      { label: 'yearly by-tag charts' }
+    );
+    const spendingCard = env.$('#monthly-spending-card');
+    const bar = activeByType(env, 'bar')[0];
+    const doughnut = activeByType(env, 'doughnut')[0];
+    const callsBefore = env.fetchLog.length;
+
+    env.click(env.$('#by-tag-card [data-tag-series="income"]'));
+    expect(doughnut.destroyed).toBe(false);
+    expect(doughnut.updateCount).toBe(1);
+    expect(activeByType(env, 'doughnut')[0]).toBe(doughnut);
+    expect(doughnut.data.labels).toEqual(['alpha', 'beta']);
+    expect(doughnut.data.datasets[0].data).toEqual([2000, 0]);
+    expect(doughnut.data.datasets[0].backgroundColor).toEqual(['#112233', '#445566']);
+    expect(bar.destroyed).toBe(false);
+    expect(bar.updateCount).toBe(0);
+    expect(activeByType(env, 'bar')[0]).toBe(bar);
+    expect(env.$('#monthly-spending-card')).toBe(spendingCard);
+    expect(env.$('#by-tag-card [data-tag-series="income"]').classList.contains('active')).toBe(true);
+    expect(env.$('#tag-total .app-tag-total-label').textContent.trim()).toBe('Total Income');
+    expect(env.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('20,00 €');
+    const incomeLegend = env.$$('#by-tag-card #tag-legend button[data-filter-tag]').map((b) => b.textContent);
+    expect(incomeLegend.some((t) => t.includes('alpha') && t.includes('20,00 €'))).toBe(true);
+    expect(incomeLegend.some((t) => t.includes('beta') && t.includes('0,00 €'))).toBe(true);
+    expect(env.fetchLog.length).toBe(callsBefore);
+
+    env.click(env.$('#by-tag-card [data-tag-series="net"]'));
+    expect(doughnut.destroyed).toBe(false);
+    expect(doughnut.updateCount).toBe(2);
+    expect(doughnut.data.datasets[0].data).toEqual([1000, 500]);
+    expect(env.$('#tag-total .app-tag-total-label').textContent.trim()).toBe('Total Net');
+    expect(env.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('+5,00 €');
+    expect(bar.updateCount).toBe(0);
+    expect(env.fetchLog.length).toBe(callsBefore);
+
+    const monthlyEnv = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
+    await monthlyEnv.waitFor(
+      () =>
+        monthlyEnv.$('#monthly-by-tag-card #tag-legend button') &&
+        activeByType(monthlyEnv, 'line').length === 1 &&
+        activeByType(monthlyEnv, 'doughnut').length === 1,
+      { label: 'monthly by-tag charts' }
+    );
+    const dailyCard = monthlyEnv.$('#monthly-daily-card');
+    const byTagCard = monthlyEnv.$('#monthly-by-tag-card');
+    const line = activeByType(monthlyEnv, 'line')[0];
+    const monthlyDoughnut = activeByType(monthlyEnv, 'doughnut')[0];
+    const monthlyCalls = monthlyEnv.fetchLog.length;
+
+    monthlyEnv.click(monthlyEnv.$('#monthly-by-tag-card [data-tag-series="income"]'));
+    expect(monthlyDoughnut.destroyed).toBe(false);
+    expect(monthlyDoughnut.updateCount).toBe(1);
+    expect(monthlyDoughnut.data.datasets[0].data).toEqual([2000, 0]);
+    expect(line.destroyed).toBe(false);
+    expect(line.updateCount).toBe(0);
+    expect(monthlyEnv.$('#monthly-daily-card')).toBe(dailyCard);
+    expect(monthlyEnv.$('#monthly-by-tag-card')).toBe(byTagCard);
+    expect(monthlyEnv.$('#tag-total .app-tag-total-label').textContent.trim()).toBe('Total Income');
+    expect(monthlyEnv.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('20,00 €');
+    expect(monthlyEnv.$('#monthly-by-tag-card [data-tag-series="income"]').classList.contains('active')).toBe(true);
+    const monthlyLegend = monthlyEnv.$$('#monthly-by-tag-card #tag-legend button[data-filter-tag]').map((b) => b.textContent);
+    expect(monthlyLegend.some((t) => t.includes('alpha') && t.includes('20,00 €'))).toBe(true);
+    expect(monthlyEnv.fetchLog.length).toBe(monthlyCalls);
+  });
+
+  test('zero series destroy only their own chart, show the empty message in the persistent wrapper and recreate on return', async () => {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'expense-only');
+    const tx = await seedTransaction(db, {
+      occurredOn: YEAR + '-03-05',
+      title: 'Only expense',
+      amountMinor: -1000,
+    });
+    await assignTag(db, tx, tag, 'manual');
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(
+      () => activeByType(env, 'bar').length === 1 && activeByType(env, 'doughnut').length === 1,
+      { label: 'yearly charts' }
+    );
+    const wrapper = env.$('#by-tag-card .report-chart');
+    const bar = activeByType(env, 'bar')[0];
+    const oldDoughnut = activeByType(env, 'doughnut')[0];
+    const callsBefore = env.fetchLog.length;
+
+    env.click(env.$('#by-tag-card [data-tag-series="income"]'));
+    await env.waitFor(() => env.$('#tag-series-empty'), { label: 'tag series empty' });
+    expect(env.$('#tag-doughnut')).toBeNull();
+    expect(env.$('#by-tag-card .report-chart')).toBe(wrapper);
+    expect(wrapper.querySelector('#tag-series-empty')).toBeTruthy();
+    expect(env.$('#tag-series-empty').textContent.trim()).toBe('No Income by tag.');
+    expect(oldDoughnut.destroyed).toBe(true);
+    expect(activeByType(env, 'doughnut').length).toBe(0);
+    expect(bar.destroyed).toBe(false);
+    expect(bar.updateCount).toBe(0);
+    expect(env.fetchLog.length).toBe(callsBefore);
+
+    env.click(env.$('#by-tag-card [data-tag-series="expense"]'));
+    await env.waitFor(() => env.$('#tag-doughnut'), { label: 'doughnut recreated' });
+    expect(env.$('#tag-series-empty')).toBeNull();
+    expect(env.$('#by-tag-card .report-chart')).toBe(wrapper);
+    const recreatedDoughnut = activeByType(env, 'doughnut')[0];
+    expect(recreatedDoughnut).toBeTruthy();
+    expect(recreatedDoughnut).not.toBe(oldDoughnut);
+    expect(recreatedDoughnut.destroyed).toBe(false);
+    expect(bar.updateCount).toBe(0);
+    expect(env.fetchLog.length).toBe(callsBefore);
+
+    const monthlyEnv = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
+    await monthlyEnv.waitFor(
+      () => activeByType(monthlyEnv, 'line').length === 1 && activeByType(monthlyEnv, 'doughnut').length === 1,
+      { label: 'monthly charts' }
+    );
+    const dailyWrapper = monthlyEnv.$('#monthly-daily-card .report-chart');
+    const line = activeByType(monthlyEnv, 'line')[0];
+    const doughnut = activeByType(monthlyEnv, 'doughnut')[0];
+    const monthlyCalls = monthlyEnv.fetchLog.length;
+
+    monthlyEnv.click(monthlyEnv.$('#daily-series-toggle [data-daily-series="income"]'));
+    await monthlyEnv.waitFor(() => monthlyEnv.$('#daily-series-empty'), { label: 'daily series empty' });
+    expect(monthlyEnv.$('#daily-line')).toBeNull();
+    expect(monthlyEnv.$('#monthly-daily-card .report-chart')).toBe(dailyWrapper);
+    expect(dailyWrapper.querySelector('#daily-series-empty')).toBeTruthy();
+    expect(monthlyEnv.$('#daily-series-empty').textContent.trim()).toBe('No Income by day.');
+    expect(line.destroyed).toBe(true);
+    expect(activeByType(monthlyEnv, 'line').length).toBe(0);
+    expect(doughnut.destroyed).toBe(false);
+    expect(doughnut.updateCount).toBe(0);
+    expect(monthlyEnv.fetchLog.length).toBe(monthlyCalls);
+
+    monthlyEnv.click(monthlyEnv.$('#daily-series-toggle [data-daily-series="expense"]'));
+    await monthlyEnv.waitFor(() => monthlyEnv.$('#daily-line'), { label: 'daily line recreated' });
+    expect(monthlyEnv.$('#daily-series-empty')).toBeNull();
+    expect(monthlyEnv.$('#monthly-daily-card .report-chart')).toBe(dailyWrapper);
+    const recreatedLine = activeByType(monthlyEnv, 'line')[0];
+    expect(recreatedLine).toBeTruthy();
+    expect(recreatedLine).not.toBe(line);
+    expect(recreatedLine.destroyed).toBe(false);
+    expect(doughnut.updateCount).toBe(0);
+    expect(monthlyEnv.fetchLog.length).toBe(monthlyCalls);
+  });
+
+  test('charts include the 350 ms easeOutQuart animation and 0 ms under reduced motion', async () => {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, {
+      occurredOn: YEAR + '-03-05',
+      title: 'REWE',
+      amountMinor: -4210,
+    });
+    await assignTag(db, tx, tag, 'manual');
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(
+      () => env.$('#monthly-bar') && activeByType(env, 'bar').length === 1 && activeByType(env, 'doughnut').length === 1,
+      { label: 'yearly charts' }
+    );
+    const bar = activeByType(env, 'bar')[0];
+    const doughnut = activeByType(env, 'doughnut')[0];
+    expect(bar.options.animation.duration).toBe(350);
+    expect(bar.options.animation.easing).toBe('easeOutQuart');
+    expect(doughnut.options.animation.duration).toBe(350);
+    expect(doughnut.options.animation.easing).toBe('easeOutQuart');
+
+    env.window.matchMedia = function (query) {
+      return {
+        matches: String(query).indexOf('prefers-reduced-motion') !== -1,
+        media: String(query),
+        onchange: null,
+        addListener: function () {},
+        removeListener: function () {},
+        addEventListener: function () {},
+        removeEventListener: function () {},
+        dispatchEvent: function () {
+          return false;
+        },
+      };
+    };
+
+    env.click(env.$('#series-toggle [data-series="income"]'));
+    expect(bar.options.animation.duration).toBe(0);
+    expect(bar.options.animation.easing).toBe('easeOutQuart');
+
+    env.change(env.$('#report-month'), '3');
+    await env.waitFor(() => contextText(env) === 'March ' + YEAR, { label: 'monthly view' });
+    const line = activeByType(env, 'line')[0];
+    const monthlyDoughnut = activeByType(env, 'doughnut')[0];
+    expect(line).toBeTruthy();
+    expect(monthlyDoughnut).toBeTruthy();
+    expect(line.options.animation.duration).toBe(0);
+    expect(line.options.animation.easing).toBe('easeOutQuart');
+    expect(monthlyDoughnut.options.animation.duration).toBe(0);
+    expect(monthlyDoughnut.options.animation.easing).toBe('easeOutQuart');
   });
 });

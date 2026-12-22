@@ -28,6 +28,7 @@
   --buu-radius-control: 999px;
   --buu-radius-field: 12px;
   --buu-control-height: 2.375rem;
+  --buu-motion-fast: 180ms;
   --buu-sidebar-width: 248px;
   --buu-rail-width: 64px;
   --buu-shadow-card: 0 1px 2px rgba(16,24,40,.04), 0 10px 30px rgba(16,24,40,.05);
@@ -695,6 +696,41 @@ code {
   flex-direction: column;
   gap: 1.25rem;
   min-width: 0;
+}
+
+.app-report-content {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.app-value-pulse {
+  animation: app-value-pulse var(--buu-motion-fast) ease-out;
+}
+
+@keyframes app-value-pulse {
+  from {
+    opacity: 0.45;
+    transform: translateY(1px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.app-region-enter {
+  animation: app-region-enter 150ms ease-out;
+}
+
+@keyframes app-region-enter {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .app-import {
@@ -1462,6 +1498,10 @@ ul.app-stepper .nav-link.active .badge {
     gap: 0.9rem;
   }
 
+  .app-report-content {
+    gap: 0.9rem;
+  }
+
   .app-card {
     padding: 1rem;
   }
@@ -1496,5 +1536,10 @@ ul.app-stepper .nav-link.active .badge {
   .card,
   .app-card {
     transition: none !important;
+  }
+
+  .app-value-pulse,
+  .app-region-enter {
+    animation: none !important;
   }
 }

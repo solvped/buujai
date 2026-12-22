@@ -154,11 +154,15 @@ function createChartStub() {
     this.data = config.data;
     this.options = config.options;
     this.destroyed = false;
+    this.updateCount = 0;
     Chart.instances.push(this);
   }
   Chart.instances = [];
   Chart.prototype.destroy = function () {
     this.destroyed = true;
+  };
+  Chart.prototype.update = function () {
+    this.updateCount++;
   };
   return Chart;
 }

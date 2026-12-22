@@ -462,7 +462,6 @@ define(
         hash = target;
       }
       syncWatcher(hash);
-      if (hash === lastRendered) return;
 
       if (!isImportHash(hash) && importView.hasStagedBatch()) {
         importView.confirmDiscard(
@@ -476,6 +475,22 @@ define(
         );
         return;
       }
+
+      if (session.getState().authenticated && vault.isReady()) {
+        var updatedRoute = matchRoute(hash);
+        if (
+          updatedRoute &&
+          current === updatedRoute.view &&
+          typeof current.update === 'function'
+        ) {
+          current.update(hash);
+          lastRendered = hash;
+          renderChrome(hash);
+          return;
+        }
+      }
+
+      if (hash === lastRendered) return;
 
       var seq = ++renderSeq;
 
