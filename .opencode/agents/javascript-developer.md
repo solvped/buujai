@@ -16,6 +16,14 @@ permissions:
   - action: edit
     resource: "docs/**"
     effect: deny
+  # Must come after `edit * -> allow`: do not let the developer modify OpenCode
+  # config or agent definitions (they hot-reload and are self-escalation).
+  - action: edit
+    resource: "*opencode.jsonc"
+    effect: deny
+  - action: edit
+    resource: "*.opencode/**"
+    effect: deny
   - action: shell
     resource: "*"
     effect: allow
@@ -39,6 +47,15 @@ permissions:
   # No ad-hoc network fetches from the shell.
   - action: shell
     resource: "curl *"
+    effect: deny
+  # Best-effort guard: shell must not touch OpenCode config/agent definitions.
+  # (Placed after the broad shell allow so it wins; dynamic filenames can still
+  # evade pattern matching — this is a guardrail, not a sandbox.)
+  - action: shell
+    resource: "*opencode.jsonc*"
+    effect: deny
+  - action: shell
+    resource: "*.opencode*"
     effect: deny
   # Stay inside the project. Shell checks its external working directory and
   # scanner-inferred directories here, so this blocks commands that reach
@@ -113,21 +130,41 @@ the API/REST conventions you must follow. Read the relevant spec in
    criterion, a `tests/browser/*.ui.test.js` test using the happy-dom harness
    (`tests/browser/env.js`, `amd.js`, `fixtures.js`). See `AGENTS.md`
    §Browser acceptance testing for the harness API and happy-dom quirks.
-5. Verify: run `bun test` (includes the browser suite; use
-   `bun run test:browser` while iterating). Start the server
-   (`bun src/server/index.js`) and exercise any flow the suite cannot reach.
-6. Report what you did, which spec criteria are covered by which tests, any
+5. Verify: run the narrowest relevant test file first
+   (`bun test tests/browser/<feature>.ui.test.js`), then run `bun test` before
+   handoff. For `[e2e]` criteria or CSS/layout/chart/download/unlock changes,
+   run `bun run e2e -- --only=<id>` (install the browser once with
+   `bun run e2e:install`), then `bun run e2e` if the spec adds/changes `[e2e]`
+   criteria. Do **not** run `bun run start` or bare `bun src/server/index.js`
+   (that uses the user's real database); manual flows use `bun run dev`
+   (`tmp/dev.sqlite`), and automated tests use in-memory SQLite only. Do not
+   use an interactive browser or browser MCP — encode exploratory flows as a
+   scripted scenario in `tests/e2e/scenarios/`.
+6. Report what you did, which spec criteria are covered by which tests (including
+   the e2e scenario ids and the `tmp/e2e-results/<runId>/` summary path), any
    deviation from the spec (and why), and any `[browser-manual]` criterion left
-   for the user to check.
+   for the user to check. If the e2e browser could not be installed here, report
+   the affected `[e2e]` criteria as unverified with the exact commands.
 
 ## Browser acceptance testing
 
-The environment has no real browser, so UI criteria tagged `[browser]` are
-verified by the happy-dom harness under `tests/browser/`
-(`bun run test:browser`). It boots the real AMD modules, Handlebars templates,
-router and views against the real Bun REST handler and an in-memory database.
-Only happy-dom, the Bootstrap `Modal`/`Toast` widgets, and Chart.js are test
-doubles.
+**Primary UI tier:** criteria tagged `[browser]` are verified by the happy-dom
+harness under `tests/browser/` (`bun run test:browser`). It boots the real AMD
+modules, Handlebars templates, router and views against the real Bun REST
+handler and an in-memory database. Only happy-dom, the Bootstrap
+`Modal`/`Toast` widgets, and Chart.js are test doubles. This is the fast,
+token-cheap loop — use it for every `[browser]` criterion.
+
+**Real-browser tier (`[e2e]`):** criteria tagged `[e2e]` are verified by the
+project-local Playwright suite under `tests/e2e/` (`bun run e2e`; see `AGENTS.md`
+§Real-browser e2e (015) and `docs/requirements/015`). It starts its own server on
+an ephemeral loopback port with a fresh in-memory DB per scenario (no running
+`dev` server, never the real database), runs headless Firefox, asserts
+real CSS/layout, real Chart.js canvas pixels, downloads, unlock and the
+no-external-request rule, and writes `tmp/e2e-results/<runId>/` summaries and
+failure screenshots. Run only the ids you need with
+`bun run e2e -- --only=<id[,id...]>`. Never paste screenshots or DOM snapshots
+into the conversation, and never use an interactive browser MCP.
 
 - Reuse `createEnv({ hash, db })` from `tests/browser/env.js`; start at the route
   under test. Reuse the same `db` to simulate a page reload.
@@ -149,11 +186,14 @@ doubles.
 
 - The change satisfies the spec's acceptance criteria.
 - Every `[browser]` acceptance criterion in the spec is covered by a passing
-  `tests/browser/*.ui.test.js` test; any `[browser-manual]` criteria are listed
-  for the user.
+  `tests/browser/*.ui.test.js` test; every `[e2e]` criterion is covered by a
+  passing scenario in `tests/e2e/scenarios/` (or reported unverified with the
+  exact commands if the browser could not be installed); any `[browser-manual]`
+  criteria are listed for the user.
 - Specs are left untouched; any needed spec change is flagged, not made.
 - No new dependency without justification; frontend network access is only via
   `api`.
-- `bun test` passes (including `tests/browser`).
+- `bun test` passes (including `tests/browser`); `bun run e2e` passes when the
+  spec contains `[e2e]` criteria.
 - Code is pure JS matching the surrounding style, with JSDoc on exported
   functions.

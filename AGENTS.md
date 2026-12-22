@@ -42,9 +42,15 @@ and reports spending month-by-month across a year.
     offline-capable with no build step and no npm dependency. It is imported only
     by `src/client/js/components/chart.js`.
 - The Bun server also serves the static frontend.
-- **Test-only tooling:** `happy-dom` is the single dev dependency, used by the
-  browser acceptance harness in `tests/browser/` (not shipped to the browser; no
-  build step). See §Browser acceptance testing.
+- **Test-only tooling:** two dev dependencies, neither shipped to the browser
+  and neither needing a build step. `happy-dom` backs the browser acceptance
+  harness in `tests/browser/`; `playwright` (the library, not `@playwright/test`)
+  backs the project-local real-browser e2e suite in `tests/e2e/` — justification:
+  `[e2e]` criteria (real CSS layout, real Chart.js canvas pixels, real browser
+  downloads, real WebCrypto unlock) cannot be verified in happy-dom, and a
+  scripted in-repo suite replaces the removed Playwright MCP. Browser binaries
+  live in `tmp/pw-browsers/` via `bun run e2e:install`. See §Browser acceptance
+  testing, §Real-browser e2e (015) and `docs/requirements/015`.
 
 ## Repository layout
 
@@ -71,8 +77,10 @@ and reports spending month-by-month across a year.
 ├── docs/
 │   └── requirements/    # architect specs
 ├── tests/               # bun test files (*.test.js)
-│   └── bench/           # benchmark runner (*.bench.js) + lib helpers (013)
-└── tmp/                 # git-ignored ephemeral artifacts (013)
+│   ├── bench/           # benchmark runner (*.bench.js) + lib helpers (013)
+│   └── e2e/             # real-browser runner (run.e2e.js) + scenarios (*.e2e.js) (015)
+└── tmp/                 # git-ignored ephemeral artifacts (013, 015):
+                         #   bench-results/, e2e-results/, pw-browsers/, dev.sqlite
 ```
 
 ## The single API surface (frontend <-> backend contract)
@@ -149,6 +157,8 @@ Rules:
 - Prefer Bun built-ins and the standard library over dependencies.
 - Write tests with `bun test` for services (CSV parsing, tagging, report math),
   REST routes (`tests/*.route.test.js`), and UI behaviour (`tests/browser/`).
+  Real-browser checks use the project-local Playwright suite (`tests/e2e/`,
+  `bun run e2e`; see §Real-browser e2e (015)).
 - **UI design system (see `docs/style-guide.md` and
   `docs/requirements/006-ui-refresh.md`).** Visual styling is centralised in
   `src/client/css/app.css` via the `--buu-*` design tokens; templates combine
@@ -274,8 +284,9 @@ Rules:
 
 ## Browser acceptance testing
 
-The developer environment has no real browser. UI acceptance criteria are
-therefore verified by a DOM harness that runs under `bun test`:
+The primary UI acceptance harness is a DOM harness that runs under `bun test`
+(no real browser, self-contained, fast). Real-browser checks (`[e2e]`) are a
+separate, small project-local Playwright suite (§Real-browser e2e (015)):
 
 - **Harness** (`tests/browser/`):
   - `env.js` boots the real app (AMD modules, Handlebars templates, router and
@@ -316,17 +327,96 @@ therefore verified by a DOM harness that runs under `bun test`:
   - `[api]` — REST handler integration tests (`tests/*.route.test.js`).
   - `[browser]` — UI behaviour verified by the happy-dom suite: DOM state,
     events, toasts, hash routing, and chart lifecycle via the Chart stub.
-  - `[browser-manual]` — only a human in a real browser can verify it (visual
-    layout/CSS, real canvas rendering, accessibility tooling). Keep these to a
-    minimum and include an explicit checklist for the user.
+  - `[e2e]` — automated real-browser check run by `bun run e2e` (the runner in
+    `tests/e2e/run.e2e.js`, scenarios in `tests/e2e/scenarios/*.e2e.js`, which
+    `bun test` does not collect): real CSS/layout assertions, real Chart.js
+    canvas pixels, real browser downloads, real WebCrypto unlock, console/page
+    errors and the no-external-request rule. Every `[browser]`-observable
+    behaviour still belongs to `[browser]`; `[e2e]` is only for what happy-dom
+    cannot observe. See `docs/requirements/015`.
+  - `[browser-manual]` — only a human in a real browser can verify it
+    (subjective visual polish, real accessibility tooling). Keep these to a
+    minimum and include an explicit checklist for the user. Do not use it for
+    anything scriptable as `[e2e]`.
   - `[bench]` — automated benchmark assertion run by `bun run bench` (the
     runner in `tests/bench/*.bench.js`, which `bun test` does not collect).
     Used for timing/budget/scaling gates and benchmark-harness invariants; see
     §Performance benchmarks and `docs/requirements/013`.
 - **Coverage rule:** the developer adds or updates a
-  `tests/browser/*.ui.test.js` test for every `[browser]` criterion. Anything
-  that cannot be automated is reported as `[browser-manual]` with a manual
-  checklist — never silently dropped.
+  `tests/browser/*.ui.test.js` test for every `[browser]` criterion and the
+  matching `tests/e2e/scenarios/*.e2e.js` scenario for every `[e2e]`
+  criterion. Anything that cannot be automated is reported as
+  `[browser-manual]` with a manual checklist — never silently dropped.
+
+## Real-browser e2e (015)
+
+A small project-local Playwright suite for what happy-dom cannot verify. It
+does **not** replace `tests/browser/` and has no `@playwright/test` runner,
+config file or HTML reporter — same pattern as the `013` bench runner.
+
+- **Files:** `tests/e2e/run.e2e.js` (CLI entry, `bun run e2e`), `tests/e2e/lib/`
+  (`args.js`, `server.js`, `seed.js`, `browser.js`, `artifacts.js`, `poll.js`),
+  `tests/e2e/scenarios/*.e2e.js` (one exported `{ id, title, run(ctx) }` per
+  file). `*.e2e.js` is ignored by `bun test`; `tests/e2eHarness.test.js` in the
+  normal suite tests the args/server/discovery/artifact helpers in-process.
+- **Self-contained:** the runner starts its own `Bun.serve` on `127.0.0.1`
+  with port `0` and a fresh **in-memory** SQLite DB per scenario, opens a fresh
+  browser context per scenario (headless Firefox by default; `--browser=chromium`
+  optional), and never needs `bun run dev` or the user's database.
+- **Seed helpers:** reuse `tests/helpers/auth.js`, `tests/browser/crypto-fixtures.js`
+  (real client crypto, `FIXED_SECRET_KEY`, real password hashing for login) and
+  the plain-database forms of `tests/browser/fixtures.js` helpers. Cookies are
+  added to the Playwright context; the trusted-device record is injected via
+  `context.addInitScript` using `clientCrypto.TRUSTED_DEVICE_STORAGE_KEY`.
+- **Automatic invariants per scenario:** any `pageerror` fails; any
+  `console.error` fails except `Failed to load resource` (judged by the response
+  rule) or an explicitly allowed pattern; any request to a non-`baseURL`
+  `http(s)` origin fails (offline/no-CDN); any `/api/*` response `>= 400` fails
+  unless allowed via `ctx.allowStatus`, any static response `>= 400` or `/api/*`
+  `>= 500` always fails.
+- **Artifacts:** `tmp/e2e-results/<runId>/` (`YYYYMMDDTHHMMSSZ` UTC, plus a
+  `latest` pointer) with `summary.json`, `summary.md`, optional `screens/` and
+  `<id>-failure.png`. Summaries, stdout/stderr and failure messages must never
+  contain the Secret Key, password, session token/cookie, vault ciphertext,
+  seeded plaintext titles or recovery-kit contents; screenshots are local PNG
+  files referenced by path only (never base64-embedded or fed back to the
+  agent). Output is one line per scenario plus failures and the summary path.
+- **CLI:** `bun run e2e` (all), `-- --only=<id[,id...]>`, `--list`,
+  `--browser=firefox|chromium`, `--headed`, `--timeout=<ms>`,
+  `--no-artifacts`. Exit `0` all pass, `1` scenario failure, `2` usage or
+  missing-browser error (prints the `bun run e2e:install` hint).
+- **Browsers:** `bun run e2e:install` downloads Firefox into the git-ignored
+  `tmp/pw-browsers/` (`PLAYWRIGHT_BROWSERS_PATH`), keeping browser binaries
+  inside the workspace.
+- **Changing scenarios/lib is a spec change** (`docs/requirements/015`); adding
+  an `[e2e]` scenario in a feature spec is the normal way to extend the suite.
+
+## Agent testing workflow (015)
+
+- **Default loop is `bun test` with the narrowest scope:** run the test file
+  you changed first (`bun test tests/browser/import.ui.test.js`), read the
+  failing assertion, fix, re-run. Run the full `bun test` once before handoff.
+- **Use `bun run e2e -- --only=<id>` before handoff** when the change touches
+  CSS/layout, Chart.js, downloads, login/unlock or any `[e2e]` criterion; full
+  `bun run e2e` when the spec adds/changes `[e2e]` criteria.
+- **No interactive browser / no browser MCP.** Agents do not click around in a
+  live browser and no Playwright MCP is configured. If an exploratory browser
+  flow is needed, encode it as a scenario in `tests/e2e/scenarios/` (or a
+  happy-dom test when happy-dom suffices) and run it scripted. Never paste
+  screenshots or full DOM snapshots into the conversation; rely on assertion
+  messages and inspect saved artifacts only when needed.
+- **Never use the user's database for testing.** `bun run start` (and bare
+  `bun src/server/index.js`, default `BUUJAI_DB=buujai.sqlite`) is the user's
+  real data and must not be used by agents for testing. Manual server checks
+  use `bun run dev`, which is backed by the disposable `tmp/dev.sqlite`;
+  automated checks (`bun test`, `bun run e2e`, `bun run bench`) use in-memory
+  SQLite only. Do not pass `BUUJAI_DB=buujai.sqlite` to anything.
+- **Agents do not need the user to start a server** for `bun test`,
+  `bun run e2e` or `bun run bench` — all three are self-contained.
+- **If the e2e browser is unavailable** (Playwright/browser not installed and
+  cannot be installed here): report `[e2e]` criteria as unverified with the
+  exact commands for the user (`bun run e2e:install && bun run e2e`); never
+  claim they passed.
 
 ## Performance benchmarks (013)
 
@@ -383,8 +473,20 @@ test suite (no browser, no happy-dom, no real sockets, no new dependency):
 
 ## Commands
 
-- `bun src/server/index.js` or `bun run dev` — start the server.
-- `bun test` — run the test suite.
+- `bun run dev` — start the server with the **disposable** dev database
+  `tmp/dev.sqlite` (`bun run dev:reset` deletes it after stopping the server).
+- `bun run start` (or bare `bun src/server/index.js`) — start the server with
+  the user's real database `buujai.sqlite` (default `BUUJAI_DB`). The user runs
+  this; agents and tests must never point anything at it. `PORT` overrides the
+  default `3000`. `dev`/`start` log the database target on startup.
+- `bun test` — run the test suite (unit, route, happy-dom browser suites; no
+  server, no browser, in-memory SQLite). Scope with `bun test <file>`.
+- `bun run test:browser` — happy-dom browser suite only.
+- `bun run e2e` — project-local Playwright real-browser acceptance suite
+  (`-- --only=<id[,id...]>`, `--list`, `--browser=firefox|chromium`,
+  `--headed`, `--timeout=<ms>`, `--no-artifacts`; artifacts in
+  `tmp/e2e-results/<runId>/`; see `015`). `bun run e2e:install` downloads
+  Firefox into `tmp/pw-browsers/` once.
 - `bun run bench` — run encryption performance benchmarks (default all
   profiles; `bun run bench -- --profile=year|heavy|extreme|scaling|smoke`,
   `--only=<ids>`, `--list`, `--no-gate`, `--budget-scale=<n>`; see `013`).

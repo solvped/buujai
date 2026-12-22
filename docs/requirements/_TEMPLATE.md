@@ -86,13 +86,18 @@ frontend `api.*` method name must map 1:1 to the endpoint.
 ## Acceptance criteria
 
 Tag every criterion with its verification tier: `[unit]`, `[api]`, `[browser]`,
-or `[browser-manual]` (see `AGENTS.md` §Browser acceptance testing). Keep
-`[browser-manual]` for genuinely visual/real-browser checks only and list them
-in a short human checklist.
+`[e2e]`, `[browser-manual]` or `[bench]` (see `AGENTS.md` §Browser acceptance
+testing, §Real-browser e2e (015) and §Performance benchmarks (013)). Use
+`[e2e]` only for real-browser checks happy-dom cannot make (real CSS/layout,
+real canvas pixels, real downloads/WebCrypto, offline/no-external-request) and
+keep `[browser-manual]` for genuinely human judgement only; list those in a
+short checklist.
 
 - [ ] `[api]` Given <context>, when <action>, then <observable result>.
 - [ ] `[browser]` Given <context>, when <action>, then <observable DOM/state
       result> (covered by `tests/browser/<feature>.ui.test.js`).
+- [ ] `[e2e]` Given <context>, when <action>, then <observable real-browser
+      result> (covered by scenario `<id>` in `tests/e2e/scenarios/`).
 - [ ] `[browser-manual]` Given <context>, when <action>, then <visual result a
       human must confirm>.
 

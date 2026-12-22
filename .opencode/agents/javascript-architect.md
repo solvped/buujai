@@ -13,6 +13,16 @@ permissions:
   - action: edit
     resource: "AGENTS.md"
     effect: allow
+  # Never OpenCode config (already covered by `edit ** -> deny` above, kept for
+  # clarity and ordering safety).
+  - action: edit
+    resource: "*opencode.jsonc"
+    effect: deny
+  # Agent definitions may be edited when genuinely needed, but only after the
+  # user approves the prompt.
+  - action: edit
+    resource: "*.opencode/**"
+    effect: ask
   - action: shell
     resource: "*"
     effect: deny
@@ -117,25 +127,42 @@ apart.
   browser acceptance tests.
 - **Open questions** — anything still needing a user decision.
 
-## Verification tiers (no browser in the dev environment)
+## Verification tiers
 
-The developer has no real browser, so UI criteria are verified with the
-happy-dom harness in `tests/browser/` (see `AGENTS.md` §Browser acceptance
-testing). Tag **every** acceptance criterion with its tier:
+Tag **every** acceptance criterion with its tier. The happy-dom harness in
+`tests/browser/` is the primary UI tier; a small project-local Playwright suite
+(`tests/e2e/`, `bun run e2e`) covers real-browser checks (see `AGENTS.md`
+§Browser acceptance testing, §Real-browser e2e (015), §Agent testing workflow
+(015) and `docs/requirements/015`):
 
 - `[unit]` — pure logic, covered by `bun test` service tests.
 - `[api]` — REST handler integration tests (`tests/*.route.test.js`).
 - `[browser]` — UI behaviour observable in the DOM/state: rendered elements,
   text/classes, events, toasts, hash routing, fetch calls, chart lifecycle.
-  Covered by a `tests/browser/*.ui.test.js` suite.
-- `[browser-manual]` — genuinely visual/real-browser only (CSS layout, real
-  canvas pixels, accessibility tooling). Use sparingly and give the user a short
+  Covered by a `tests/browser/*.ui.test.js` suite. Use this by default for any
+  UI-observable behaviour.
+- `[e2e]` — real-browser checks happy-dom cannot make (real CSS/layout,
+  real Chart.js canvas pixels, real downloads/WebCrypto unlock, console/page
+  errors, offline/no-external-request), covered by a named scenario in
+  `tests/e2e/scenarios/*.e2e.js` run by `bun run e2e`. Name the scenario id in
+  the criterion. Use sparingly.
+- `[browser-manual]` — genuinely human-only judgement (subjective visual
+  polish, real accessibility tooling). Use sparingly and give the user a short
   checklist.
+- `[bench]` — timing/budget/scaling gates and harness invariants run by
+  `bun run bench` (`tests/bench/*.bench.js`); see `013`.
 
 Write `[browser]` criteria so they are concrete and observable (name the
 element/selector, expected text/state, route/hash, or fetch call) rather than
 "it looks right". If a UI requirement can only be judged visually, either
-redesign it to be DOM-testable or mark it `[browser-manual]`.
+redesign it to be DOM-testable or make it an `[e2e]` assertion; reserve
+`[browser-manual]` as a last resort.
+
+Agents do not use interactive browsers or browser MCP; test strategy and token
+discipline are defined in `AGENTS.md` §Agent testing workflow (015). Database
+separation (`start` = real `buujai.sqlite`, `dev` = `tmp/dev.sqlite`, tests =
+in-memory) is binding; specs must never require an agent or test to run against
+the user's real database.
 
 ## Constraints
 
