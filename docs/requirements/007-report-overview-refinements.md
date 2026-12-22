@@ -20,6 +20,14 @@
 > `§Revision 007.3` makes tag/untagged legend filters toggle off on second
 > click, hides the Months card for empty years, and unifies report control
 > heights/styles (including a dark `Last N months` pill).
+> Revised by: `016-report-live-updates.md` — filter/year/month/tag/legend/
+> series/range/pagination interactions no longer remount or replace the whole
+> view; the filter card and an open Tags dropdown persist; only
+> `#reports-content` is replaced on structural (view/empty) changes; each card
+> updates only itself and animates its chart in place via Chart.js `update()`
+> (the destroy-and-recreate behavior in the flows/events/acceptance clauses
+> below is superseded). Report math, figures, filters and DOM hooks stay
+> unchanged.
 
 ## Summary & motivation
 

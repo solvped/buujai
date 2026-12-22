@@ -50,6 +50,7 @@ variables reliably).
 | Pill/control radius | `--buu-radius-control` | `999px` |
 | Input radius | `--buu-radius-field` | `12px` |
 | Unified pill/control height | `--buu-control-height` | `2.375rem` |
+| Fast UI animation | `--buu-motion-fast` | `180ms` |
 | Sidebar / rail width | `--buu-sidebar-width` / `--buu-rail-width` | `248px` / `64px` |
 | Card / popover shadow | `--buu-shadow-card` / `--buu-shadow-pop` | see `app.css` |
 | Font stack | `--buu-font-sans` | system UI stack |
@@ -164,6 +165,19 @@ for destructive actions and errors.
   years hide the Months card (only filter, totals, empty state); tag/untagged
   legend buttons toggle the filter off on a second click and show an active
   state.
+- **Live report updates (`016`):** the filter card is persistent while the
+  report view is mounted; filter/year/month/tag/legend/series/range/pagination
+  changes update regions in place without remounting, replacing the full view,
+  showing a spinner/skeleton or scrolling to top. The Tags dropdown uses
+  `data-bs-auto-close="outside"` and stays open while checking filters. Content
+  lives inside `#reports-content.app-report-content` (gap `1.25rem`, mobile
+  `.9rem`); only that wrapper is replaced on structural changes
+  (yearly↔monthly, empty↔non-empty). Each chart card updates only its own
+  chart instance via `chart.js` update-or-create (350 ms animation, 0 under
+  `prefers-reduced-motion`); changed values/regions get `.app-value-pulse`
+  (`--buu-motion-fast`, 180 ms) and structural content gets `.app-region-enter`
+  (150 ms fade), both disabled under reduced motion. Existing DOM hooks stay
+  stable.
 
 ### Redaction page (formerly Privacy)
 
@@ -338,8 +352,13 @@ their existing `.alert`s until migrated.
   untagged `#9aa1ac`, other `#d1d5db`, grid `#eceef2`, tick `#7c8492`.
 - Every chart sits in an `.app-card` with a title and the equivalent table on
   the page; the canvas wrapper has `role="img"` and an `aria-label`.
-- Destroy the previous chart before creating a new one; `maintainAspectRatio:
-  false` inside a fixed-height wrapper.
+- **Update-or-create lifecycle (`016`):** when `bar`/`line`/`doughnut` is called
+  for a canvas that already has an instance of the same type, mutate the
+  instance's data/options in place and call `update()` so the chart animates
+  from its previous state (350 ms `easeOutQuart`; duration 0 under reduced
+  motion). Destroy only when the chart is hidden/empty, its canvas is replaced
+  or the view unmounts. `maintainAspectRatio: false` inside a fixed-height
+  wrapper. Never leak or reuse a destroyed canvas context.
 
 ## 6. Auth screens
 

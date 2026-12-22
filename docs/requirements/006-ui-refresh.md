@@ -29,6 +29,13 @@
 > hero-only on login and absent on setup; Privacy page drops info admonition
 > and device card; `#device-card` is replaced by Settings' sessions list and
 > recovery-kit card.
+> Also revised by `016-report-live-updates.md` — report updates become in-place
+> and animated: persistent filter card/open Tags dropdown, `#reports-content`
+> structural swaps only, per-card Chart.js `update()` animations (350 ms, 0
+> under reduced motion), `.app-value-pulse`/`.app-region-enter` transitions and
+> `--buu-motion-fast`; the destroy-before-create chart clause in §006.5 /
+> `docs/style-guide.md` is superseded for an in-place update of a matching
+> canvas/type.
 
 ## Summary & motivation
 
@@ -479,7 +486,10 @@ column and the white `.auth-panel` fills the viewport (see §006.8).
   `borderWidth: 2`, bottom legend with `usePointStyle: true`, `boxWidth: 8`,
   label colour `--buu-ink-soft` (`#4b5260`), padding 16, same dark tooltip.
 - Accessibility wrapper/aria labels and destroy-before-create lifecycle are
-  unchanged.
+  unchanged, **superseded for in-place updates by `016-report-live-updates.md`**
+  (matching canvas/type instances are updated with Chart.js `update()` and
+  animate; destroy only when the chart is hidden/replaced or the view
+  unmounts).
 
 ### 006.6 Transactions, Tags, Rules views
 

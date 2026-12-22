@@ -147,7 +147,9 @@ Rules:
 ## Conventions
 
 - Backend code uses native ESM (`import` / `export`). Frontend code uses AMD
-  (`define([...], function () {})`) via RequireJS.
+  (`define([...], function () {})`) via RequireJS. A view may optionally export
+  `update(hash)` alongside `mount`/`unmount`; the router calls it for
+  same-view hash changes instead of remounting (see `016`).
 - Keep modules small and single-purpose. One resource per route file, one
   concern per service file.
 - Validate all input at the API boundary; never trust client payloads. Return
@@ -170,8 +172,9 @@ Rules:
   the shell. Keep all existing DOM ids and `data-*` hooks stable — they are the
   browser-test contract. Follow `docs/style-guide.md` for cards, card-header
   actions, table row actions, filters, buttons, and new-view checklists.
-- **Lists, pagination & report layout (see `007-report-overview-refinements.md`
-  and `008-list-pagination-and-actions.md`).** Paginated lists use
+- **Lists, pagination & report layout (see `007-report-overview-refinements.md`,
+  `008-list-pagination-and-actions.md` and `016-report-live-updates.md`).**
+  Paginated lists use
   `templates/partials/pagination.hbs` (`#page-prev` / `#page-next`,
   `pageStart–pageEnd of total`, 50 rows per page; footer hidden when `total` is
   0). Transactions paginate server-side via the existing `limit`/`offset` API;
@@ -193,7 +196,17 @@ Rules:
   empty year hides the Months card; report pill/segmented controls share
   `--buu-control-height`; monthly transaction rows reuse the same Edit / Edit
   tags / Delete row actions as the transactions list via
-  `js/components/transaction-actions.js`.
+  `js/components/transaction-actions.js`. **Report live updates (`016`):**
+  filter/year/month/tag/legend/series/range/pagination changes update in place
+  — the filter card, open Tags dropdown (`data-bs-auto-close="outside"`),
+  `#reports-modals` and scroll position persist; only `#reports-content` is
+  replaced on structural (view/empty) changes; each card updates only itself
+  and animates chart changes via Chart.js `update()` (in-place update-or-create
+  in `chart.js`; 350 ms animation, 0 under reduced motion), with short
+  `.app-value-pulse`/`.app-region-enter` transitions and no filter spinner or
+  skeleton. In-view interactions use `history.pushState`; `views/reports.js`
+  exposes an optional `update(hash)` method and the router delegates same-view
+  hash changes to it instead of remounting.
 - **Zero-knowledge encryption, redaction & upgrades (see
   `010-zero-knowledge-encryption.md`, which supersedes the vault/lock/API
   clauses of `009`).** **All user data is encrypted in the browser before it

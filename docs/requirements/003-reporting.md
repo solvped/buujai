@@ -18,6 +18,13 @@
 > computed in the browser over decrypted records instead of SQL over server
 > tables; `/api/reports*` is removed. Output shapes, filters, figures and
 > sorting follow this spec (ties: `occurredOn DESC, createdAt DESC, id DESC`).
+> Revised by: `016-report-live-updates.md` — report filter/series changes and
+> pagination update in place without remounting/replacing the whole view;
+> existing Chart.js instances are updated via `update()` and animate between
+> states (destroy-before-create is superseded for a matching canvas/type);
+> filter changes use `history.pushState` + the router's same-view `update(hash)`
+> delegation while preserving Back/Forward. Report math and data shapes are
+> unchanged.
 
 ## Summary & motivation
 
