@@ -12,6 +12,11 @@
 > (secondary) then `Forget device` (danger outline) on every row, with the
 > current row also labelled `Forget device` (still local-only, `#forget-device-button`);
 > login hero copy/layout updated.
+> Revised by: `022-trusted-device-key-storage.md` — the "trusted-device record"
+> is now the v2 device store (`localStorage['buujai.trustedDevice.v2']` marker +
+> non-extractable DEK `CryptoKey` in IndexedDB); remote forget / forgotten
+> sessions clear both; wording says "stored device key". Read `022` as
+> authoritative where it differs.
 
 ## Summary & motivation
 

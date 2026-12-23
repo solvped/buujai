@@ -10,6 +10,36 @@
 > `019-fly-io-deployment.md` — refines the `Origin` check to use the effective
 > external origin when behind a trusted TLS-terminating proxy and resolves the
 > `Secure`-detection deployment assumption.
+>
+> **Revised by `021-security-hardening.md`** — minimum account password becomes
+> **15 Unicode code points** (NIST SP 800-63B-4 single-factor; max 200; code
+> points; no trim/composition) with a common/context blocklist
+> (`422 PASSWORD_BLOCKED`) and guidance; existing shorter passwords still log in
+> (login/verify/delete/reset do not enforce the minimum). Failed password
+> attempts on login/reset/verify/account endpoints are rate-limited
+> (`429 TOO_MANY_ATTEMPTS` + `Retry-After`, checked before Argon2); Argon2id uses
+> `memoryCost: 19456, timeCost: 2` through a 2-slot hash queue. Request bodies
+> are capped and must be `application/json` (16 KiB default); unknown errors
+> return generic `500` messages. Forwarded-header trust is gated behind
+> `BUUJAI_TRUST_PROXY=1`; `Sec-Fetch-Site` is checked; every response carries
+> CSP/security headers. `DELETE /api/vault` is replaced by public password-
+> confirmed `POST /api/vault/reset`; failed post-login unlock logs out; the
+> session cookie name/flags are unchanged (no `__Host-` rename). Read `021` as
+> authoritative where it differs.
+>
+> **Superseded in part by `023-passkeys.md`** — `POST /api/session/setup`
+> (password account) and password login/verify stay for `authMode: 'password'`
+> accounts (including fresh setups); a passkey is **opt-in from Account
+> Settings** (`POST /api/passkeys/register/options|verify`), and once registered
+> (`password_hash=''`) the account authenticates via WebAuthn passwordless
+> endpoints (`/api/session/passkey/options|verify`,
+> `/api/session/recovery/login`); password login/verify then return `409
+> PASSKEY_REQUIRED`. `GET /api/session` gains
+> `authMode: null|'password'|'passkey'`; password/delete/vault-reset flows
+> become mode-discriminated and sensitive passkey actions use step-up grants.
+> `021` also adds persistent password lockout (5 failures → 5 min) for password
+> accounts (migration 7) and `023` adds passkeys as migration 8. Read `023` as
+> authoritative where it differs.
 
 ## Summary & motivation
 

@@ -7,6 +7,22 @@
 > Updates: `004-auth.md` §Session transport (effective origin behind a trusted
 > proxy; resolves the `Secure`-detection open question) and `AGENTS.md`
 > (deployment conventions).
+> Revised by: `021-security-hardening.md` — forwarded headers (`X-Forwarded-*`/
+> `Host`) are trusted only when `fly.toml` sets `BUUJAI_TRUST_PROXY = "1"`;
+> every response gains security headers (CSP with `'unsafe-eval'`, nosniff,
+> frame/referrer/permissions/COOP/CORP, HSTS over HTTPS); `Sec-Fetch-Site` is
+> checked on state-changing requests; `/api/migration/export` is limited to
+> sessions created in the last 15 minutes. Fly volume snapshots retained 14 days
+> can still contain pre-migration plaintext tables if taken while
+> `data_migration='pending'` — documented residual privacy risk (see
+> `docs/security-review.md` SEC-09). Read `021` as authoritative where it
+> differs.
+> Revised by: `023-passkeys.md` — WebAuthn RP ID defaults to the effective
+> origin hostname (`BUUJAI_RP_ID` optional override) and the expected origin is
+> the effective request origin; production must stay on its HTTPS public origin
+> (`force_https = true`), and changing domain/RP ID invalidates registered
+> passkeys. No Fly config change is required beyond `021`'s
+> `BUUJAI_TRUST_PROXY = "1"`.
 
 ## Summary & motivation
 

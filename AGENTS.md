@@ -94,16 +94,27 @@ with RequireJS. There is no other place that talks to the network.
 ```js
 require(['api'], function (api) {
   api.session.get()
-  api.session.setup({ email, password, userAgent })
-  api.session.login({ email, password, userAgent })
+  api.session.setup({ email, password, userAgent })         // password account setup (unchanged; passkeys opt-in in Settings)
+  api.session.passkeyOptions()                              // passkey login (023)
+  api.session.passkeyVerify({ challengeId, response })
+  api.session.recoveryLogin({ code })                       // recovery-code login (023)
+  api.session.login({ email, password, userAgent })         // legacy password accounts only
   api.session.logout()
-  api.session.verify({ password })
+  api.session.verify({ password })                          // legacy password accounts only
+  api.passkeys.list()
+  api.passkeys.registerOptions(payload)                     // { currentPassword } legacy | { stepUpToken } passkey
+  api.passkeys.registerVerify({ challengeId, response, name })
+  api.passkeys.delete({ id, stepUpToken })
+  api.passkeys.regenerateRecoveryCodes({ stepUpToken })
+  api.passkeys.stepUpOptions()
+  api.passkeys.stepUpVerify({ challengeId, response })
   api.sessions.list()
   api.sessions.delete({ id })
   api.sessions.forget({ id })
   api.vault.get()
   api.vault.save({ version: 3, alg: 'AES-GCM', kdf: '2SKD-PBKDF2-SHA-256+HKDF-SHA-256', iterations, salt, iv, ciphertext })
-  api.vault.reset()
+  api.vault.reset({ email, password })                      // legacy password accounts only
+  api.vault.resetPasskey({ stepUpToken })                   // passkey accounts (authenticated)
   api.records.list({ limit, cursor })
   api.records.get({ id })
   api.records.put({ id, iv, ciphertext })
@@ -113,8 +124,10 @@ require(['api'], function (api) {
   api.migration.finalize()
   api.session.activity()
   api.account.setIdleTimeout({ minutes })
-  api.account.changePassword({ currentPassword, newPassword, vault })
-  api.account.delete({ password })
+  api.account.changePassword({ currentPassword, newPassword, vault }) // legacy password accounts
+  api.account.changePassword({ vault, stepUpToken })                  // passkey accounts (no password sent)
+  api.account.delete({ password })                          // legacy
+  api.account.delete({ stepUpToken })                       // passkey
   // ...
 })
 ```
@@ -149,7 +162,7 @@ Rules:
   `{ "error": { "code": "TAG_IN_USE", "message": "...", "details": { "ruleIds": [7, 9] } } }`.
   `code` and `message` are always present; `details` is never required for a
   client to handle the error correctly.
-- Use standard status codes: 200, 201, 204, 400, 401, 404, 409, 413, 422, 500.
+- Use standard status codes: 200, 201, 204, 400, 401, 403, 404, 409, 413, 415, 422, 429, 500.
 
 ## Conventions
 
@@ -160,7 +173,75 @@ Rules:
 - Keep modules small and single-purpose. One resource per route file, one
   concern per service file.
 - Validate all input at the API boundary; never trust client payloads. Return
-  `422` for invalid payloads and `400` for malformed requests.
+  `422` for invalid payloads and `400` for malformed requests. JSON bodies are
+  streamed with a per-route byte cap (16 KiB default, 1.5 MiB for record PUT,
+  10 MiB for record batch), must be `Content-Type: application/json`, and must
+  be plain objects; oversized → `413`, wrong type → `415`. Unknown errors
+  return a generic `500 INTERNAL_ERROR` (never `err.message`).
+- **Security hardening (`021`).** Every response (API and static) carries the
+  security headers from `src/server/lib/headers.js`: CSP
+  (`default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self'
+  'unsafe-inline'; … frame-ancestors 'none'; base-uri 'none'; form-action
+  'self'` — `'unsafe-eval'` is required by runtime Handlebars compilation),
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP/CORP, and HSTS on
+  HTTPS. `index.html` has **no inline `<script>`** (`boot-theme.js` /
+  `boot-require.js`). Password policy is NIST SP 800-63B-4 single-factor:
+  **15–200 Unicode code points**, no trim/composition, blocklist
+  (`src/server/services/password-blocklist.js` → `422 PASSWORD_BLOCKED` with
+  reason), guidance text; existing shorter passwords still log in. Failed
+  password attempts for existing accounts trigger a **persistent 5-failure /
+  5-minute lockout** (`users.failed_login_attempts`, `users.locked_until`;
+  migration 7 `auth-lockout`; survives restarts/Fly auto-stop; success/expiry
+  resets; checked before Argon2) plus an in-process per-client limiter
+  (20 failures / 15 min per `Fly-Client-IP`/last XFF/direct);
+  `429 TOO_MANY_ATTEMPTS` + `Retry-After`; Argon2id uses
+  `memoryCost: 19456, timeCost: 2` through a 2-slot hash queue. Forwarded
+  headers are trusted **only** when `BUUJAI_TRUST_PROXY=1` (set in `fly.toml`);
+  `Origin` and `Sec-Fetch-Site` checks apply to state-changing methods.
+  Encrypted records have a total quota (`MAX_TOTAL_RECORDS = 250000`,
+  `MAX_TOTAL_CIPHERTEXT_CHARS = 268435456`, testable via
+  `createFetchHandler` options → `413 STORAGE_QUOTA_EXCEEDED`).
+  `GET /api/migration/export` requires a session created within the last 15
+  minutes (`403 MIGRATION_EXPORT_EXPIRED`). `DELETE /api/vault` was replaced by
+  the public password-confirmed `POST /api/vault/reset` (`api.vault.reset({
+  email, password })`), and a failed post-login vault unlock logs out
+  best-effort (corrupt/unsupported cards keep the session). Cookie name/flags
+  are unchanged (`buujai_session`). See `021-security-hardening.md`.
+- **Passkey passwordless auth (`023`, opt-in from Settings).** `GET
+  /api/session.authMode` is `null | 'password' | 'passkey'`. **Initial setup
+  stays password-based** (`POST /api/session/setup`, unchanged); a passkey is
+  opt-in from Account Settings (`POST /api/passkeys/register/options`
+  `{ currentPassword }` for password accounts, or `{ stepUpToken }` for
+  passkey accounts, then `register/verify`). Passkey accounts (any
+  `webauthn_credentials` row; `users.password_hash = ''`) authenticate via
+  WebAuthn (`/api/session/passkey/options|verify`, `/api/session/recovery/login`)
+  with `userVerification: 'required'`, ES256/RS256, single-use 5-minute
+  challenges, RP ID from `BUUJAI_RP_ID` or the effective request origin host,
+  origin exact match, counter checks; pure JS CBOR/COSE verification in
+  `src/server/services/webauthn.js` (no dependency). The **first** passkey
+  registration clears `password_hash`, revokes other sessions and returns 10
+  recovery codes. **The vault password is never sent to the server for passkey
+  accounts** — it is a local vault passphrase feeding the unchanged 2SKD KEK;
+  on a remembered browser (`022` v2 non-extractable DEK key only, never the
+  password/Secret Key) a passkey login unlocks directly, while on a new browser
+  the login view shows `#vault-unlock-form` (password + Secret Key, local) or
+  `#vault-create-form` (after reset). Password login/verify refuse passkey
+  accounts (`409 PASSKEY_REQUIRED`); password accounts keep all `004`/`021`
+  flows until opt-in. Multiple named passkeys (`/api/passkeys`), 10 one-time
+  hashed recovery codes shown/downloaded once in the mandatory
+  `#recovery-codes-modal` (regenerate invalidates old codes; last passkey
+  cannot be removed), and step-up confirmation (5-minute single-use
+  `stepUpToken` from `/api/passkeys/step-up/*`, or a fresh recovery-code
+  session within 10 minutes) for passkey-account password change, delete
+  account, vault reset (`/api/vault/reset/passkey`), passkey removal and
+  recovery-code regeneration; delete-data uses client-side passkey step-up.
+  Schema: migration 8 `passkeys` (`webauthn_credentials`,
+  `webauthn_challenges`, `recovery_codes`, `users.webauthn_user_handle`,
+  `sessions.recovery_login`; after migration 7 `auth-lockout`). Password policy
+  data moves to `src/client/js/util/password-policy.json` shared by
+  `util/password-policy.js` and the server blocklist. See
+  `023-passkeys.md`.
 - No new runtime dependency may be added without a one-line justification in the
   relevant requirements spec or PR/commit message.
 - Prefer Bun built-ins and the standard library over dependencies.
@@ -256,20 +337,38 @@ Rules:
   HKDF-SHA-256 + XOR, email-bound) → Account-Unlock-Key analog (KEK) →
   unwraps a random 256-bit **DEK** stored only as an opaque wrapped envelope
   in `data_vault`; records use the DEK with per-record IV and AAD =
-  `buujai-record-v1:<id>`. The Secret Key is shown once in a mandatory
-  recovery-kit modal and never sent to the server; **download must be clicked
-  before Continue is enabled** and wording is **Remember this device**
-  (`#recovery-kit-remember`, `#login-remember-device`). Recovery-kit downloads
-  are generated locally from the in-memory Secret Key (no server call, no
-  localStorage read). `localStorage['buujai.trustedDevice.v1']` optionally
-  stores the Secret Key + device-wrapped DEK (with vault fingerprint) so reloads
-  on that device stay unlocked while the session is valid; **Forget this
-  device** opens a warning confirmation modal before removing it. No password,
-  raw DEK, plaintext data or CSV is ever written to browser storage;
-  logout/session expiry clears memory.
+  `buujai-record-v1:<id>`. The Secret Key is shown/downloaded **once** in the
+  mandatory recovery-kit modal at setup/migration and never sent to the server;
+  **download must be clicked before Continue is enabled** and wording is
+  **Remember this device** (`#recovery-kit-remember`,
+  `#login-remember-device`). Recovery-kit downloads are generated locally
+  (no server call, no localStorage read). **Settings has no recovery-kit card,
+  download button or re-download prompt** (`022` removes `#recovery-kit-card` /
+  `#download-recovery-kit-button`; a lost Secret Key is not recoverable).
+  **Trusted device v2 (`022`)**: `localStorage['buujai.trustedDevice.v2']`
+  stores only `{ version: 2, vaultFingerprint }`; the DEK is persisted as a
+  **non-extractable WebCrypto `CryptoKey`** in IndexedDB (`buujai-device` /
+  `keys` / `'vault'`, via `components/device-key-store.js`). No Secret Key,
+  device key, wrapped DEK or raw DEK is stored at rest; legacy
+  `buujai.trustedDevice.v1` records are migrated once then deleted.
+  **Forget this device** opens a warning confirmation modal before clearing the
+  marker + IndexedDB key. Password change requires the current password + the
+  Secret Key to rewrap the existing DEK (`crypto.rewrapVaultEnvelope`): the
+  Secret Key is reused from memory when available (no field), otherwise
+  `#change-password-secret-group`/`#change-password-secret-key` is shown and
+  required (after a reload/device unlock; `#change-password-secret-in-memory`
+  note when reused). The stored CryptoKey stays the same and the marker
+  fingerprint updates. No password, raw DEK, plaintext data or CSV is ever
+  written to browser storage; logout/session expiry clears memory. See
+  `021`/`022`.
   **There is no separate vault lock/unlock UX**: no locked/corrupt Privacy or
   Import gates, no `#vault-password-modal`, no unlock buttons; login/setup (or
-  trusted-device reload) is what decrypts. **Auth pages (`011`)**: login shows
+  trusted-device reload) is what decrypts. For **passkey accounts (`023`)**,
+  passkey login authenticates the server session and the vault is then either
+  unlocked by the remembered device key, or (new browser) by the local
+  `#vault-unlock-form` password + Secret Key step, or created via
+  `#vault-create-form` when no vault exists; the server never receives the
+  password. **Auth pages (`011`)**: login shows
   the zero-knowledge shield+text only in the left `.auth-hero`
   (`#auth-hero-zk`); no security banner in the auth card; `#/setup` shows no
   zero-knowledge block. **Privacy is renamed Redaction** (`011`): sidebar nav
@@ -286,8 +385,10 @@ Rules:
   browser clears its trusted-device record on next contact); the current row's
   `Forget device` keeps `#forget-device-button`/`data-action="forget-device"`
   (local-only warning `#forget-device-modal`, disabled without a trusted-device
-  record). `#recovery-kit-card` with `#download-recovery-kit-button`;
-  `#device-status` for remembered/not-remembered browser). While authenticated
+  record). Settings card order is `#sessions-card`, `#account-settings-card`,
+  `#appearance-card`, `#password-card`, `#danger-zone-card` (no
+  `#recovery-kit-card` since `022`); `#device-status` for
+  remembered/not-remembered browser). While authenticated
   the client refreshes `GET /api/session` on focus/visibility and every 60 s to
   react to remote revocation/forget; a forgotten session clears the local
   trusted-device record. Auth hero `.auth-hero-zk` is the zero-knowledge
@@ -336,9 +437,12 @@ Rules:
   probe, `POST /api/session/activity` and user-driven API calls are activity)
   with a 60-second client warning modal. Settings has `#account-settings-card`,
   `#appearance-card`, `#password-card`, `#danger-zone-card` (delete data by
-  category / delete account, password-confirmed); password change re-wraps the
-  DEK with the new password + same Secret Key and revokes other sessions; no
-  forgot-password/email flow exists.
+  category / delete account, password-confirmed); password change uses the
+  in-memory Secret Key when present and otherwise requires
+  `#change-password-secret-key` (`022`), validates the 15–200 code-point policy
+  (`021`), re-wraps the DEK with the new password + same Secret Key and revokes
+  other sessions; no forgot-password/email flow exists and the recovery kit is
+  not re-downloadable from Settings.
 - **Database & format upgrades (see `010-zero-knowledge-encryption.md`
   §Upgrade paths).** Every server schema change is an append-only numbered
   migration in `src/server/db/migrations.js` recorded in `schema_migrations`
@@ -371,11 +475,17 @@ separate, small project-local Playwright suite (§Real-browser e2e (015)):
     `createEnv({ hash, db })` gives each test an isolated app; reuse `db` to
     simulate a page reload.
   - `amd.js` is a minimal AMD loader that evaluates `src/client/js` and compiles
-    the real `.hbs` files from disk (no build step). `chart` and `bootstrap`
-    are replaced via injected module values.
-  - `fixtures.js` seeds a v3 vault + trusted-device `localStorage` record +
-    encrypted records (helpers `seedTag`, `seedRule`, `seedTransaction`,
-    `assignTag`, `seedVault`, legacy-table/legacy-v2-vault helpers), plus
+    the real `.hbs` files from disk (no build step). `chart`, `bootstrap` and
+    `components/device-key-store` (a fake IndexedDB/profile-key store holding
+    real `CryptoKey` objects) are replaced via injected module values; the
+    harness also installs a real-crypto fake WebAuthn authenticator on
+    `navigator.credentials` (`tests/browser/webauthn-fixtures.js`, P-256 keys,
+    correct clientData/authData/CBOR, UV/UP/counter/cancel switches).
+  - `fixtures.js` seeds a v3 vault + **v2 device store** (marker in
+    `localStorage` + non-extractable DEK CryptoKey in the fake store; legacy v1
+    helpers remain for migration tests) + encrypted records (helpers `seedTag`,
+    `seedRule`, `seedTransaction`, `assignTag`, `seedVault`, legacy-table/
+    legacy-v2-vault helpers, plus passkey/legacy account seed helpers), plus
     `uploadCsv` and `selectedOptionValue`. Tests seed encrypted records via the
     real client crypto/record codecs; no server plaintext tables exist after
     `010`.
@@ -383,10 +493,14 @@ separate, small project-local Playwright suite (§Real-browser e2e (015)):
     `account-settings.ui.test.js`, `idle.ui.test.js`, `privacy.ui.test.js`,
     `import.ui.test.js`, `tagging.ui.test.js`, `reports.ui.test.js`,
     `transactions.ui.test.js`, `pagination.ui.test.js`, `auth.ui.test.js`,
-    `ui-refresh.ui.test.js`, `network.ui.test.js`.
+    `passkeys.ui.test.js`, `security.ui.test.js`, `ui-refresh.ui.test.js`,
+    `network.ui.test.js`.
   - Fixtures/assertions must assert the zero-knowledge invariant: request
     bodies and DB rows never contain plaintext titles/tags/patterns/filenames/
-    CSV or the Secret Key.
+    CSV or the Secret Key; `localStorage` holds only the non-secret v2 marker
+    (plus theme/activity) and never Secret Key/device key/wrapped DEK; passkey
+    account flows never send passwords/Secret Keys (legacy password requests
+    only for `authMode: 'password'`).
 - **Run:** `bun test` (everything) or `bun run test:browser` (browser suite
   only).
 - **happy-dom quirks to know:**
@@ -435,6 +549,9 @@ config file or HTML reporter — same pattern as the `013` bench runner.
   `tests/e2e/scenarios/*.e2e.js` (one exported `{ id, title, run(ctx) }` per
   file). `*.e2e.js` is ignored by `bun test`; `tests/e2eHarness.test.js` in the
   normal suite tests the args/server/discovery/artifact helpers in-process.
+  A scenario may export `browsers: ['chromium']` (`023`); when the active
+  `--browser` is not listed it is reported `SKIP` (not failed) and counted as
+  skipped in summaries (default scenarios run on all browsers).
 - **Self-contained:** the runner starts its own `Bun.serve` on `127.0.0.1`
   with port `0` and a fresh **in-memory** SQLite DB per scenario, opens a fresh
   browser context per scenario (headless Firefox by default; `--browser=chromium`
@@ -442,8 +559,16 @@ config file or HTML reporter — same pattern as the `013` bench runner.
 - **Seed helpers:** reuse `tests/helpers/auth.js`, `tests/browser/crypto-fixtures.js`
   (real client crypto, `FIXED_SECRET_KEY`, real password hashing for login) and
   the plain-database forms of `tests/browser/fixtures.js` helpers. Cookies are
-  added to the Playwright context; the trusted-device record is injected via
-  `context.addInitScript` using `clientCrypto.TRUSTED_DEVICE_STORAGE_KEY`.
+  added to the Playwright context; the v2 device key is seeded **awaited**
+  before `ctx.open()`: evaluate on a same-origin non-scripting static resource
+  (e.g. `/css/app.css`) to open IndexedDB `buujai-device`/`keys`, import the
+  fixture's raw DEK bytes as a non-extractable `CryptoKey` and put the record,
+  then write the `buujai.trustedDevice.v2` marker — only when no marker/legacy
+  record exists (never use async `addInitScript` for IndexedDB; it races app
+  boot and re-seeds after forget). Raw test DEK/Secret Key bytes must never
+  appear in summaries or artifacts. Passkey e2e scenarios (`023`) use Chromium
+  with a CDP WebAuthn virtual authenticator and declare `browsers:
+  ['chromium']`; Firefox stays the default for the other scenarios.
 - **Automatic invariants per scenario:** any `pageerror` fails; any
   `console.error` fails except `Failed to load resource` (judged by the response
   rule) or an explicitly allowed pattern; any request to a non-`baseURL`
@@ -461,9 +586,11 @@ config file or HTML reporter — same pattern as the `013` bench runner.
   `--browser=firefox|chromium`, `--headed`, `--timeout=<ms>`,
   `--no-artifacts`. Exit `0` all pass, `1` scenario failure, `2` usage or
   missing-browser error (prints the `bun run e2e:install` hint).
-- **Browsers:** `bun run e2e:install` downloads Firefox into the git-ignored
-  `tmp/pw-browsers/` (`PLAYWRIGHT_BROWSERS_PATH`), keeping browser binaries
-  inside the workspace.
+- **Browsers:** `bun run e2e:install` downloads Firefox and Chromium into the
+  git-ignored `tmp/pw-browsers/` (`PLAYWRIGHT_BROWSERS_PATH`), keeping browser
+  binaries inside the workspace; `--browser=chromium` runs Chromium (required
+  for the `023` passkey virtual-authenticator scenarios; non-Chromium scenarios
+  skip those).
 - **Changing scenarios/lib is a spec change** (`docs/requirements/015`); adding
   an `[e2e]` scenario in a feature spec is the normal way to extend the suite.
 
@@ -563,11 +690,19 @@ in production while local dev/tests are unaffected.
 - **Single Machine only** — the SQLite file lives on one Machine's volume; never
   `fly scale count` > 1, never add autoscaling/processes, deploy with
   `fly deploy --ha=false`. `tests/deployConfig.test.js` guards the config.
-- **Trusted proxy origin (`004` + `019`):** `checkOrigin` compares `Origin`
-  against the effective origin built from `X-Forwarded-Proto` first token,
-  `X-Forwarded-Host`, `Host`, then the request URL (`src/server/lib/origin.js`).
-  `isHttpsRequest` already uses `X-Forwarded-Proto` for the cookie `Secure`
-  flag. Do not deploy behind a proxy that omits `X-Forwarded-Proto: https`.
+- **Trusted proxy origin (`004` + `019` + `021`):** `fly.toml` sets
+  `BUUJAI_TRUST_PROXY = "1"`. Only when that env / handler option is enabled
+  does `checkOrigin` / `isHttpsRequest` trust `X-Forwarded-Proto` first token,
+  `X-Forwarded-Host` and `Host` (`src/server/lib/origin.js`); otherwise the
+  request URL origin is used and forwarded headers are ignored. `Sec-Fetch-Site`
+  must be `same-origin` or `none` when present on state-changing requests.
+  Security headers (CSP etc.; HSTS only over HTTPS) are attached to every
+  response. Do not deploy behind a proxy that omits `X-Forwarded-Proto: https`.
+  **Passkeys (`023`):** WebAuthn RP ID defaults to the effective origin
+  hostname (`BUUJAI_RP_ID` overrides) and the expected origin is the effective
+  request origin, so the app must be reached at its HTTPS public origin
+  (`force_https = true`); changing domain/RP ID invalidates registered
+  passkeys.
 - **Volume guard:** `fly.toml` sets `BUUJAI_REQUIRE_DATA_VOLUME=1`; startup
   then requires `dirname(BUUJAI_DB)` (`/data`) to be a real mount point and
   fails with `DATA_VOLUME_NOT_MOUNTED` otherwise, preventing silent ephemeral
@@ -607,8 +742,9 @@ in production while local dev/tests are unaffected.
 - `bun run e2e` — project-local Playwright real-browser acceptance suite
   (`-- --only=<id[,id...]>`, `--list`, `--browser=firefox|chromium`,
   `--headed`, `--timeout=<ms>`, `--no-artifacts`; artifacts in
-  `tmp/e2e-results/<runId>/`; see `015`). `bun run e2e:install` downloads
-  Firefox into `tmp/pw-browsers/` once.
+  `tmp/e2e-results/<runId>/`; see `015`/`023`). `bun run e2e:install` downloads
+  Firefox and Chromium into `tmp/pw-browsers/` once; Chromium is required for
+  the passkey scenarios (others run on Firefox default).
 - `bun run bench` — run encryption performance benchmarks (default all
   profiles; `bun run bench -- --profile=year|heavy|extreme|scaling|smoke`,
   `--only=<ids>`, `--list`, `--no-gate`, `--budget-scale=<n>`; see `013`).

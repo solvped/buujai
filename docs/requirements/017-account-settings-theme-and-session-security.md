@@ -22,6 +22,32 @@
 > - `012` — background session sync polling does not count as user activity.
 > - `006`/`docs/style-guide.md` — light/dark themes from the same design tokens.
 >
+> **Revised by `021-security-hardening.md` and
+> `022-trusted-device-key-storage.md`** — password validation is 15–200 Unicode
+> code points with a common/context blocklist (`422 PASSWORD_BLOCKED`) and
+> guidance; password change in `#password-card` requires the current password
+> plus the Secret Key (reused from memory when available; otherwise
+> `#change-password-secret-key` is required after a reload/device unlock),
+> rewrapping the DEK via `crypto.rewrapVaultEnvelope`; the Settings
+> recovery-kit card/download (`#recovery-kit-card` /
+> `#download-recovery-kit-button`) is removed — the mandatory setup/migration
+> modal is the only delivery and lost Secret Keys are not recoverable; the
+> delete-data confirmation
+> `POST /api/session/verify` is rate-limited and delete-account/password-change
+> failures share the re-auth limit; vault reset is the password-confirmed
+> `POST /api/vault/reset` (not `DELETE /api/vault`); Settings wording for
+> stored device key updated; failed post-login unlock logs out best-effort.
+> Read `021`/`022` as authoritative where they differ.
+>
+> **Revised by `023-passkeys.md`** — Settings gains a `#passkeys-card`
+> (opt-in passkeys list/add/remove, recovery-code status/regenerate); password
+> accounts keep all existing password-confirmed flows until opt-in; for passkey
+> accounts password change sends `{ vault, stepUpToken }` (no passwords; local
+> rewrap + passkey step-up), delete-account/delete-data/vault-reset modals hide
+> password fields and use passkey step-up, and password policy is validated
+> locally via `util/password-policy.js`. Read `023` as authoritative where it
+> differs.
+>
 > Decisions confirmed with the user:
 > - Inactivity limit: any click/key/scroll/navigation or API call resets the
 >   timer; a 60-second warning with **Stay signed in** precedes sign-out; the

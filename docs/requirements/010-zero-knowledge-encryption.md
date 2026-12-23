@@ -33,6 +33,37 @@
 > (browser user agents, current-browser indicator, per-row sign out, Forget
 > this device with warning confirmation) and the recovery-kit download. Read
 > `011` as authoritative where they differ.
+>
+> **Superseded in part by `022-trusted-device-key-storage.md` (and `021`)** —
+> the trusted-device record is now v2: `localStorage['buujai.trustedDevice.v2']`
+> stores only `{ version: 2, vaultFingerprint }`, and the DEK is persisted as a
+> **non-extractable AES-GCM `CryptoKey` in IndexedDB** (`buujai-device`/`keys`)
+> via `components/device-key-store.js`; the Secret Key, device key and wrapped
+> DEK are never stored at rest; `buujai.trustedDevice.v1` records are migrated
+> once then deleted; `getRawDekBytes`/the raw-DEK WeakMap is removed. Password
+> change requires the current password plus the Secret Key (from memory when
+> present; `#change-password-secret-key` only after a reload/device unlock) and
+> rewraps via `crypto.rewrapVaultEnvelope`; the Settings recovery-kit card,
+> download button and re-download prompt are removed (the mandatory
+> setup/migration modal is the only delivery; a lost Secret Key is not
+> recoverable). `021` additionally replaces
+> `DELETE /api/vault` with password-confirmed `POST /api/vault/reset`, adds CSP /
+> security headers and bounds `/api/migration/export` to a 15-minute fresh
+> login. Read `022` as authoritative for trusted-device storage and `021` for
+> server hardening.
+>
+> **Superseded in part by `023-passkeys.md`** — passkeys are an **opt-in** from
+> Account Settings (initial password setup and password accounts are
+> unchanged). For passkey accounts the server session is authenticated by
+> WebAuthn and the login password is never sent to the server; the vault key
+> hierarchy (`2SKD(password, Secret Key, email)` → KEK → DEK) is unchanged and
+> the password is a local vault passphrase. On a remembered browser (`022`
+> non-extractable DEK key only) passkey login unlocks directly; on a new browser
+> the login view adds a local vault-unlock step (password + Secret Key) or
+> vault-create step after passkey authentication (no separate locked state;
+> corrupt/unsupported cards unchanged). Password accounts keep the old
+> login/unlock flow until opt-in. Read `023` as authoritative for passkey
+> login/vault flows.
 
 ## Summary & motivation
 

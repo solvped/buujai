@@ -1,4 +1,14 @@
-# 015 — Agent testing workflow & project-local browser e2e
+# 015 — Agent testing workflow
+
+> **Revised by `023-passkeys.md`** — e2e scenarios may declare
+> `browsers: ['chromium']`; the runner reports them `SKIP` (with a skipped
+> count in summaries) when the active browser is not listed; `bun run e2e:install`
+> installs Firefox and Chromium; passkey scenarios use Chromium CDP virtual
+> authenticators (passkey scenarios create a password account via the unchanged
+> setup and opt in from Settings); happy-dom injects a real-crypto fake WebAuthn
+> authenticator (`tests/browser/webauthn-fixtures.js`) on
+> `navigator.credentials`; `auth-setup-recovery-kit` stays on password setup and
+> Firefox. & project-local browser e2e
 
 > Status: implemented
 > Owner: javascript-architect

@@ -27,6 +27,33 @@
 > danger outline; label `Forget device` on the current row too, keeping
 > `#forget-device-button` local-only), and the login hero zero-knowledge block
 > uses the new single-line title + description copy.
+>
+> **Revised by `021-security-hardening.md` and
+> `022-trusted-device-key-storage.md`** — trusted-device storage is v2
+> (non-extractable DEK `CryptoKey` in IndexedDB + non-secret
+> `localStorage['buujai.trustedDevice.v2']` marker; no stored Secret Key/device
+> key/wrapped DEK; v1 records migrated then deleted); "Forget device" and
+> session-forget wording now refers to the stored device key; Settings device
+> status text is unchanged; password change uses the in-memory Secret Key or
+> shows `#change-password-secret-key` when not in memory; the Settings
+> recovery-kit card/download (`#recovery-kit-card` /
+> `#download-recovery-kit-button`) is removed — the mandatory setup/migration
+> recovery-kit modal is the only delivery and lost Secret Keys are not
+> recoverable. Read `022` as authoritative for trusted-device storage and
+> wording, and `021` for password/rate-limit/security-header/reset-session
+> changes.
+>
+> **Revised by `023-passkeys.md`** — Settings gains a `#passkeys-card` (after
+> `#sessions-card`) listing multiple named passkeys with Add/Remove and
+> recovery-code status/regenerate controls; a passkey is opt-in there for
+> password accounts (initial password setup unchanged), and the first
+> registration shows the mandatory `#recovery-codes-modal`; login page becomes
+> auth-mode aware (`#login-passkey-button` / `#login-recovery-link` for passkey
+> accounts, existing password form otherwise); passkey accounts add
+> `#vault-unlock-form` / `#vault-create-form` states after passkey login and a
+> recovery-codes modal for first registration/regeneration; mode-aware
+> password/delete/reset modals use passkey step-up. Read `023` as authoritative
+> where it differs.
 
 ## Summary & motivation
 
