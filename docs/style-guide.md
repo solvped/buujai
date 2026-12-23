@@ -376,6 +376,14 @@ their existing `.alert`s until migrated.
 
 - All modals use `.modal-dialog.modal-dialog-centered`; global modal styling
   supplies radius/shadow, no divider lines.
+- **Modal autofocus (`020`):** every modal with editable fields opens with
+  focus on its primary field. Views/components call
+  `modalFocus.show(modal, modalEl)` (from `js/components/modal-focus.js`)
+  instead of `modal.show()`: `[data-autofocus]` wins, otherwise the first
+  usable text/select/textarea field in DOM order, otherwise the first usable
+  checkbox/radio; hidden/disabled fields are skipped and field-less modals are
+  a no-op (`components/idle.js` keeps its `#idle-stay-button` focus). No CSS
+  change is needed; the standard `:focus-visible` ring applies.
 - Account menu and filter menus use Bootstrap dropdowns with `data-bs-toggle="dropdown"`.
 - Success and other transactional feedback uses `util/toast.js` (`.toast-body`)
   — see §Admonition cards. Page-level load errors use `.alert.alert-danger` in

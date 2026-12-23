@@ -10,6 +10,8 @@
 > `016-report-live-updates.md`, `017-account-settings-theme-and-session-security.md`
 > (when present, its theme tokens/dark palette apply to new CSS), `AGENTS.md`,
 > `docs/style-guide.md`.
+> Related: `020-modal-autofocus.md` — modals (including the tag form and the
+> transaction edit date field) focus their primary field on open.
 > Revises (read `018` as authoritative where it differs):
 > - `002` — rule ordering is changed by **Move up / Move down** (not drag,
 >   not a visible priority field); priority is always a non-negative internal

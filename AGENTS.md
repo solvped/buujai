@@ -191,7 +191,13 @@ Rules:
   `js/components/date-picker.js`, `#edit-occurred-on` text input with
   app-styled month/year selects, day grid, Today/Clear; selected day =
   `--buu-accent`/`--buu-on-accent`, today = neutral `--buu-surface-subtle` —
-  never native `<input type="date">`/browser blue).
+  never native `<input type="date">`/browser blue). **Modal autofocus (`020`):**
+  every modal with editable fields focuses its primary field on open via
+  `components/modal-focus.js#show(modal, modalEl)` (call it instead of
+  `modal.show()`, except `components/idle.js` which keeps its
+  `#idle-stay-button` focus) — explicit `[data-autofocus]` wins, otherwise the
+  first usable text/select/textarea field in DOM order, otherwise the first
+  usable checkbox/radio; modals with no fields are a no-op.
 - **Lists, pagination & report layout (see `007-report-overview-refinements.md`,
   `008-list-pagination-and-actions.md` and `016-report-live-updates.md`).**
   Paginated lists use
