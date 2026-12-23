@@ -1,0 +1,134 @@
+import { describe, expect, test } from 'bun:test';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+
+function read(rel) {
+  return readFileSync(join(ROOT, rel), 'utf8');
+}
+
+function walk(dir) {
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walk(full));
+    else out.push(full);
+  }
+  return out;
+}
+
+describe('Dockerfile', () => {
+  const dockerfile = read('Dockerfile');
+
+  test('starts from oven/bun:1 and copies package.json and src', () => {
+    expect(dockerfile).toMatch(/^FROM oven\/bun:1\s*$/m);
+    expect(dockerfile).toMatch(/^COPY package\.json \.\/\s*$/m);
+    expect(dockerfile).toMatch(/^COPY src \.\/src\s*$/m);
+  });
+
+  test('sets env, exposes 3000 and runs the server', () => {
+    expect(dockerfile).toMatch(/^ENV BUUJAI_DB=\/data\/buujai\.sqlite\s*$/m);
+    expect(dockerfile).toMatch(/^ENV PORT=3000\s*$/m);
+    expect(dockerfile).toMatch(/^EXPOSE 3000\s*$/m);
+    expect(dockerfile).toMatch(/^CMD \["bun", "src\/server\/index\.js"\]\s*$/m);
+  });
+
+  test('contains no package-install command', () => {
+    expect(dockerfile).not.toMatch(/\b(?:bun|npm|yarn|pnpm)\s+(?:install|add|ci)\b/i);
+  });
+});
+
+describe('.dockerignore', () => {
+  const lines = read('.dockerignore').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+
+  test('excludes dev-only, test, database and bench assets', () => {
+    for (const entry of [
+      'node_modules',
+      'tests',
+      'docs',
+      'AGENTS.md',
+      'tmp',
+      '*.sqlite*',
+      '*.csv',
+      '.git',
+      '.opencode',
+      '.idea',
+      '.playwright-mcp',
+      'bun.lock',
+      'src/client/bench.html',
+      'src/client/css/bench.css',
+      'src/client/js/bench',
+    ]) {
+      expect(lines).toContain(entry);
+    }
+  });
+});
+
+describe('fly.toml', () => {
+  const fly = read('fly.toml');
+
+  test('configures app, region and environment', () => {
+    expect(fly).toMatch(/^app = "buujai"/m);
+    expect(fly).toMatch(/^primary_region = "iad"/m);
+    expect(fly).toMatch(/^\s*BUUJAI_DB = "\/data\/buujai\.sqlite"\s*$/m);
+    expect(fly).toMatch(/^\s*PORT = "3000"\s*$/m);
+    expect(fly).toMatch(/^\s*BUUJAI_REQUIRE_DATA_VOLUME = "1"\s*$/m);
+  });
+
+  test('configures one small shared-cpu-1x VM', () => {
+    expect((fly.match(/^\[\[vm\]\]\s*$/m) || []).length).toBe(1);
+    expect(fly).toMatch(/^\s*size = "shared-cpu-1x"\s*$/m);
+    expect(fly).toMatch(/^\s*memory = "256mb"\s*$/m);
+  });
+
+  test('configures the HTTPS HTTP service with auto stop/start and concurrency limits', () => {
+    expect(fly).toMatch(/^\s*internal_port = 3000\s*$/m);
+    expect(fly).toMatch(/^\s*force_https = true\s*$/m);
+    expect(fly).toMatch(/^\s*auto_stop_machines = "stop"\s*$/m);
+    expect(fly).toMatch(/^\s*auto_start_machines = true\s*$/m);
+    expect(fly).toMatch(/^\s*min_machines_running = 0\s*$/m);
+    expect(fly).toMatch(/^\s*type = "requests"\s*$/m);
+    expect(fly).toMatch(/^\s*soft_limit = 200\s*$/m);
+    expect(fly).toMatch(/^\s*hard_limit = 250\s*$/m);
+  });
+
+  test('defines exactly one GET /api/session health check', () => {
+    expect((fly.match(/^\s*\[\[http_service\.checks\]\]\s*$/gm) || []).length).toBe(1);
+    expect(fly).toMatch(/^\s*method = "GET"\s*$/m);
+    expect(fly).toMatch(/^\s*path = "\/api\/session"\s*$/m);
+    expect(fly).toMatch(/^\s*interval = "30s"\s*$/m);
+  });
+
+  test('configures the persistent volume with scheduled snapshots', () => {
+    expect(fly).toMatch(/^\s*source = "buujai_data"\s*$/m);
+    expect(fly).toMatch(/^\s*destination = "\/data"\s*$/m);
+    expect(fly).toMatch(/^\s*initial_size = "1GB"\s*$/m);
+    expect(fly).toMatch(/^\s*scheduled_snapshots = true\s*$/m);
+    expect(fly).toMatch(/^\s*snapshot_retention = 14\s*$/m);
+  });
+
+  test('does not configure multiple Machines or processes', () => {
+    expect(fly).not.toMatch(/\[processes\]/);
+    const scale = fly.match(/\[scale\]([\s\S]*?)(?=\n\[|$)/);
+    if (scale) {
+      const count = scale[1].match(/^\s*count\s*=\s*(\d+)/m);
+      expect(count ? Number(count[1]) : 1).toBeLessThanOrEqual(1);
+    }
+    expect(fly).not.toMatch(/^\s*count\s*=\s*(?:[2-9]|[1-9]\d+)\s*$/m);
+  });
+});
+
+describe('app shell does not depend on bench modules', () => {
+  test('no file outside src/client/js/bench requires js/bench/', () => {
+    const clientDir = join(ROOT, 'src/client');
+    const files = walk(join(clientDir, 'js'))
+      .filter((file) => !file.includes(`${join('js', 'bench')}`))
+      .concat([join(clientDir, 'index.html')]);
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      expect(source).not.toMatch(/['"](?:\.\.?\/|\/)?(?:js\/)?bench\//);
+    }
+  });
+});

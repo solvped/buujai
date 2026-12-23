@@ -59,6 +59,9 @@ and reports spending month-by-month across a year.
 ├── opencode.jsonc
 ├── AGENTS.md
 ├── package.json
+├── Dockerfile           # Fly.io production image (019)
+├── .dockerignore        # excludes dev-only bench assets/db/tests (019)
+├── fly.toml             # Fly.io app config: single Machine + /data volume (019)
 ├── src/
 │   ├── server/          # Bun backend (ESM)
 │   │   ├── index.js     # entry: Bun.serve + router (session/vault/records/migration)
@@ -196,8 +199,9 @@ Rules:
   `components/modal-focus.js#show(modal, modalEl)` (call it instead of
   `modal.show()`, except `components/idle.js` which keeps its
   `#idle-stay-button` focus) — explicit `[data-autofocus]` wins, otherwise the
-  first usable text/select/textarea field in DOM order, otherwise the first
-  usable checkbox/radio; modals with no fields are a no-op.
+  first usable text/select/textarea field in DOM order; checkbox/radio-only
+  modals (transaction tags editor, recovery kit) and field-less modals are a
+  no-op.
 - **Lists, pagination & report layout (see `007-report-overview-refinements.md`,
   `008-list-pagination-and-actions.md` and `016-report-live-updates.md`).**
   Paginated lists use
@@ -543,6 +547,41 @@ test suite (no browser, no happy-dom, no real sockets, no new dependency):
 - Changing profiles, data shape or scenarios is a spec change
   (`docs/requirements/013-encryption-performance-benchmarks.md`).
 
+## Deployment (019)
+
+Production runs on the **Fly.io Free plan** as one `shared-cpu-1x` 256 MB
+Machine (region `iad`, Ashburn VA — Fly's surviving US East region; app name
+`buujai` unless taken) built from the repo `Dockerfile`, with one 1 GB Fly
+Volume mounted at
+`/data` and `BUUJAI_DB=/data/buujai.sqlite` (`PORT=3000`, `force_https = true`,
+auto stop/start, `GET /api/session` health check, daily volume snapshots kept
+14 days). No build step and no runtime dependencies in the image (`bun install`
+is not run). `.dockerignore` excludes dev-only benchmark assets
+(`src/client/bench.html`, `css/bench.css`, `js/bench/`) so `/bench.html` 404s
+in production while local dev/tests are unaffected.
+
+- **Single Machine only** — the SQLite file lives on one Machine's volume; never
+  `fly scale count` > 1, never add autoscaling/processes, deploy with
+  `fly deploy --ha=false`. `tests/deployConfig.test.js` guards the config.
+- **Trusted proxy origin (`004` + `019`):** `checkOrigin` compares `Origin`
+  against the effective origin built from `X-Forwarded-Proto` first token,
+  `X-Forwarded-Host`, `Host`, then the request URL (`src/server/lib/origin.js`).
+  `isHttpsRequest` already uses `X-Forwarded-Proto` for the cookie `Secure`
+  flag. Do not deploy behind a proxy that omits `X-Forwarded-Proto: https`.
+- **Volume guard:** `fly.toml` sets `BUUJAI_REQUIRE_DATA_VOLUME=1`; startup
+  then requires `dirname(BUUJAI_DB)` (`/data`) to be a real mount point and
+  fails with `DATA_VOLUME_NOT_MOUNTED` otherwise, preventing silent ephemeral
+  storage. Local dev/tests/e2e/bench do not set the variable.
+- **Cost:** Free plan includes $5/month usage with a card; overage moves to
+  Developer and bills the whole month — no hard cap exists. Keep provisioning
+  fixed (one small Machine, one volume, concurrency limits, auto-stop) and set
+  the user's spend alert with `fly billing alert set 5`. See `019`.
+- **Agents never deploy or touch production.** Do not run `flyctl`, `fly
+  deploy`, `fly ssh`, or any command against the Fly app/volume/production
+  database; only the user runs the deploy/runbook and the live
+  `[browser-manual]` checklist in `019`. All agent testing stays on in-memory
+  SQLite, `tmp/dev.sqlite`, or the self-contained e2e/bench servers.
+
 ## Process: architect -> developer
 
 1. The **javascript-architect** agent writes or updates a spec in
@@ -573,3 +612,10 @@ test suite (no browser, no happy-dom, no real sockets, no new dependency):
 - `bun run bench` — run encryption performance benchmarks (default all
   profiles; `bun run bench -- --profile=year|heavy|extreme|scaling|smoke`,
   `--only=<ids>`, `--list`, `--no-gate`, `--budget-scale=<n>`; see `013`).
+- **Deployment (user-run, not agents):** `fly apps create buujai` (rename if
+  taken), `fly deploy --ha=false` (first deploy creates the `buujai_data`
+  volume from `[[mounts]]` in `iad`; `fly volumes create buujai_data --region
+  iad --size 1` is optional), `fly billing alert set 5` — see
+  `docs/requirements/019-fly-io-deployment.md` for the full runbook. The
+  production app/volume/DB at `/data/buujai.sqlite` must never be touched by
+  agents or tests.

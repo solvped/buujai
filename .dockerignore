@@ -1,0 +1,16 @@
+.git
+.opencode
+.idea
+.playwright-mcp
+node_modules
+tmp
+tests
+docs
+AGENTS.md
+bun.lock
+*.sqlite*
+*.csv
+opencode.jsonc
+src/client/bench.html
+src/client/css/bench.css
+src/client/js/bench

@@ -6,7 +6,10 @@
 > (all endpoints defined there become authenticated)
 > Related: `006-ui-refresh.md` — supersedes the visual shell/auth styling in
 > §UI spec (split auth layout; `#nav-user-email`/`#logout-button` move to
-> `partials/app-topbar.hbs`; ids and flows stay)
+> `partials/app-topbar.hbs`; ids and flows stay).
+> `019-fly-io-deployment.md` — refines the `Origin` check to use the effective
+> external origin when behind a trusted TLS-terminating proxy and resolves the
+> `Secure`-detection deployment assumption.
 
 ## Summary & motivation
 
@@ -173,9 +176,13 @@ Base path `/api`. Success `{ "data": ... }`; error
   `expires_at > now (UTC)`.
 - `SameSite=Lax` blocks cross-site cookies on state-changing requests; as
   defence in depth, any `POST`, `PUT`, or `DELETE` under `/api/*` **whose
-  `Origin` header is present** must match the request's own origin
-  (`new URL(request.url).origin`), else `403 FORBIDDEN_ORIGIN`. Requests
-  without an `Origin` header (curl, tests, same-origin GETs) are not rejected.
+  `Origin` header is present** must match the request's **effective origin**,
+  else `403 FORBIDDEN_ORIGIN`. The effective origin is built from the first
+  `X-Forwarded-Proto` (`http`/`https` only) and `X-Forwarded-Host`/`Host`
+  headers when present, falling back to `new URL(request.url).origin`
+  (`019` §API contract defines the exact precedence and normalization).
+  Requests without an `Origin` header (curl, tests, same-origin GETs) are not
+  rejected.
 - `PUT`/`DELETE` with an `Origin` mismatch is rejected the same way; `GET`
   requests are not origin-checked.
 
@@ -389,7 +396,9 @@ the app-shell topbar (`partials/app-topbar.hbs`), not the sidebar.
 - **Unknown `/api/*` path while authenticated** → `404` (existing behaviour).
 - **Static assets while unauthenticated** → `200` (login screen must load).
 - **`Origin` mismatch on `POST`/`PUT`/`DELETE /api/*`** → `403
-  FORBIDDEN_ORIGIN`; matching or absent `Origin` → allowed.
+  FORBIDDEN_ORIGIN`; matching effective origin (including forwarded
+  `X-Forwarded-Proto`/`X-Forwarded-Host` behind a trusted proxy, `019`) or
+  absent `Origin` → allowed.
 - **`next` is `/login`, `/setup`, an absolute URL, or protocol-relative
   (`//host/…`)**, with or without a leading `#` → ignored, redirect to `#/`.
 - **Password shorter than 8 / longer than 200** → `422 INVALID_PASSWORD`.
@@ -483,7 +492,8 @@ the app-shell topbar (`partials/app-topbar.hbs`), not the sidebar.
       public).
 - [ ] `[api]` Given a valid cookie, when `POST /api/tag-rules` with
       `Origin: https://evil.example`, then `403 FORBIDDEN_ORIGIN`; with the
-      request's own origin, then it succeeds normally.
+      request's effective origin (own origin, or the forwarded origin behind a
+      trusted proxy — see `019`), then it succeeds normally.
 - [ ] `[api]` Given a fresh database with no account, when `POST
       /api/session/setup` runs, then existing `transactions` rows have
       `user_id` set to the new account id.
@@ -657,9 +667,11 @@ Status: ready.
   out of scope.
 - **Session TTL.** 30 days, fixed (no sliding renewal). Should using the app
   slide the expiry forward (e.g. renew when < 7 days remain)?
-- **`Secure` detection.** Uses request URL scheme or `X-Forwarded-Proto`. If
-  the deployment always terminates TLS at a proxy without that header, the
-  `Secure` flag would never be set — confirm the deployment assumption.
+- **`Secure` detection.** Uses request URL scheme or `X-Forwarded-Proto`.
+  Resolved by `019`: the Fly.io deployment terminates TLS at Fly's proxy,
+  which sends `X-Forwarded-Proto: https`; `isHttpsRequest` reads it, so the
+  `Secure` flag is set in production. A proxy that omits the header would
+  suppress `Secure` — do not deploy behind one without it.
 - **`transactions.user_id` backfill.** On setup we fill nulls with the account
   id. If an import batch is ever discarded, the rows remain owned by the
   account — fine, but worth confirming no "undo" feature expects the column to

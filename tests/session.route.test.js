@@ -352,6 +352,94 @@ describe('the session gate', () => {
   });
 });
 
+describe('effective origin behind a trusted proxy (019)', () => {
+  function forwarded(fetch, url, method, payload, headers) {
+    const h = Object.assign({ 'x-forwarded-proto': 'https' }, headers || {});
+    if (payload !== undefined) h['content-type'] = 'application/json';
+    return fetch(
+      new Request(url, {
+        method,
+        headers: h,
+        body: payload === undefined ? undefined : JSON.stringify(payload),
+      })
+    );
+  }
+
+  const creds = { email: 'me@example.com', password: 'password123' };
+
+  test('allows setup through the proxy when Origin matches the forwarded HTTPS origin', async () => {
+    const { fetch } = setup();
+    const res = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+      origin: 'https://app.example',
+      'x-forwarded-host': 'app.example',
+    });
+    expect(res.status).toBe(201);
+    expect(res.headers.get('set-cookie')).toContain('Secure');
+  });
+
+  test('rejects an HTTP Origin on a forwarded HTTPS request', async () => {
+    const { fetch } = setup();
+    const res = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+      origin: 'http://app.example',
+      'x-forwarded-host': 'app.example',
+    });
+    expect(res.status).toBe(403);
+    expect((await body(res)).error.code).toBe('FORBIDDEN_ORIGIN');
+  });
+
+  test('rejects evil and null Origins, accepts default-port HTTPS Origin', async () => {
+    const { fetch } = setup();
+    const evil = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+      origin: 'https://evil.example',
+      'x-forwarded-host': 'app.example',
+    });
+    expect(evil.status).toBe(403);
+    expect((await body(evil)).error.code).toBe('FORBIDDEN_ORIGIN');
+
+    const nullOrigin = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+      origin: 'null',
+      'x-forwarded-host': 'app.example',
+    });
+    expect(nullOrigin.status).toBe(403);
+    expect((await body(nullOrigin)).error.code).toBe('FORBIDDEN_ORIGIN');
+
+    const defaultPort = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+      origin: 'https://app.example:443',
+      'x-forwarded-host': 'app.example',
+    });
+    expect(defaultPort.status).toBe(201);
+  });
+
+  test('allows a forwarded HTTPS request with no Origin header and direct localhost Origin', async () => {
+    const { fetch } = setup();
+    const noOrigin = await forwarded(fetch, 'http://app.example/api/session/login', 'POST', creds, {
+      'x-forwarded-host': 'app.example',
+    });
+    // No Origin => passes the origin check (409 SETUP_REQUIRED on a fresh db).
+    expect(noOrigin.status).toBe(409);
+    expect((await body(noOrigin)).error.code).toBe('SETUP_REQUIRED');
+
+    const { req } = setup();
+    const direct = await req('POST', '/api/session/setup', creds, { origin: 'http://localhost' });
+    expect(direct.status).toBe(201);
+  });
+
+  test('login through the proxy succeeds with the forwarded HTTPS Origin', async () => {
+    const { fetch } = setup();
+    const setupRes = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+      origin: 'https://app.example',
+      'x-forwarded-host': 'app.example',
+    });
+    expect(setupRes.status).toBe(201);
+    const loginRes = await forwarded(fetch, 'http://app.example/api/session/login', 'POST', creds, {
+      origin: 'https://app.example',
+      'x-forwarded-host': 'app.example',
+    });
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.headers.get('set-cookie')).toContain('Secure');
+  });
+});
+
 describe('017 session inactivity & activity endpoint', () => {
   test('setup/login/GET session expose idleTimeoutMinutes', async () => {
     const { db, req } = setup();

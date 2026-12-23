@@ -1,6 +1,9 @@
+import { dirname } from 'node:path';
 import { getDb } from './db/index.js';
 import { ApiError } from './lib/errors.js';
 import { fail } from './lib/http.js';
+import { effectiveRequestOrigin } from './lib/origin.js';
+import { assertDataVolumeMounted } from './lib/volume.js';
 import { parseSessionCookie, findSession, deleteExpiredSessions } from './services/auth.js';
 import * as session from './routes/session.js';
 import * as vault from './routes/vault.js';
@@ -97,7 +100,8 @@ function isPublicApiRoute(method, pathname) {
 
 /**
  * Same-origin CSRF check for state-changing API requests. Requests without an
- * `Origin` header are allowed.
+ * `Origin` header are allowed. The `Origin` header is normalized and compared
+ * against the effective request origin (which honours trusted proxy headers).
  * @param {Request} request
  * @param {URL} url
  * @returns {Response|null} a 403 response when rejected, else null
@@ -105,8 +109,16 @@ function isPublicApiRoute(method, pathname) {
 function checkOrigin(request, url) {
   if (request.method !== 'POST' && request.method !== 'PUT' && request.method !== 'DELETE') return null;
   const origin = request.headers.get('origin');
-  if (origin && origin !== url.origin) {
-    return fail('FORBIDDEN_ORIGIN', 'Origin is not allowed', 403);
+  if (origin) {
+    let normalized = null;
+    try {
+      normalized = new URL(origin).origin;
+    } catch {
+      normalized = null;
+    }
+    if (normalized !== effectiveRequestOrigin(request, url)) {
+      return fail('FORBIDDEN_ORIGIN', 'Origin is not allowed', 403);
+    }
   }
   return null;
 }
@@ -176,6 +188,9 @@ export function createFetchHandler(db) {
 
 if (import.meta.main) {
   const dbTarget = process.env.BUUJAI_DB || 'buujai.sqlite';
+  if (process.env.BUUJAI_REQUIRE_DATA_VOLUME === '1') {
+    assertDataVolumeMounted(dirname(dbTarget));
+  }
   const db = getDb();
   deleteExpiredSessions(db);
 
