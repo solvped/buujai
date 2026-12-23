@@ -165,6 +165,11 @@ describe('010 record codecs & validation', () => {
     expect(() => records.validateRecord('tag_rule', rulePayload({ match: 'regex', pattern: '[', flags: 'i' }))).toThrow();
     expect(() => records.validateRecord('tag_rule', rulePayload({ match: 'regex', pattern: 'x', flags: 'gi' }))).toThrow();
     expect(() => records.validateRecord('tag_rule', rulePayload({ priority: 1.5 }))).toThrow();
+    expect(() => records.validateRecord('tag_rule', rulePayload({ priority: -10001 }))).toThrow();
+    expect(records.validateRecord('tag_rule', rulePayload({ priority: -5 }))).toBe(true);
+    expect(records.validateRecord('tag_rule', rulePayload({ priority: 0 }))).toBe(true);
+    expect(records.validateRecord('tag_rule', rulePayload({ priority: 10100 }))).toBe(true);
+    expect(() => records.validateRecord('tag_rule', rulePayload({ priority: Number.MAX_SAFE_INTEGER + 1 }))).toThrow();
     expect(() => records.validateRecord('transaction', txPayload({ occurredOn: '2026-02-30' }))).toThrow();
     expect(() => records.validateRecord('transaction', txPayload({ title: '' }))).toThrow();
     expect(() => records.validateRecord('transaction', txPayload({ amountMinor: 1.5 }))).toThrow();

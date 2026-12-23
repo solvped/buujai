@@ -22,7 +22,7 @@
       <span class="app-tag-legend-text"><span class="app-tag-legend-name">Show fewer</span></span>
     </button>
   {{/if}}
-  {{#if legend.untagged.transactionCount}}
+  {{#if legend.untagged.show}}
     <button type="button" class="app-tag-legend-item{{#if legend.untagged.active}} active{{/if}}" data-filter-untagged="true" aria-label="Filter untagged transactions" aria-pressed="{{#if legend.untagged.active}}true{{else}}false{{/if}}">
       <span class="app-tag-legend-icon app-tag-legend-icon--untagged" aria-hidden="true"></span>
       <span class="app-tag-legend-text">

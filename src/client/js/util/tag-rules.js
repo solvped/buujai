@@ -13,8 +13,8 @@ define(function () {
   var ALLOWED_FLAGS = ['i', 'm', 's', 'u'];
   var MAX_PATTERN_LENGTH = 256;
   var MAX_TITLE_LENGTH = 512;
-  var MIN_PRIORITY = -10000;
-  var MAX_PRIORITY = 10000;
+  var MIN_PRIORITY = 0;
+  var MAX_PRIORITY = Number.MAX_SAFE_INTEGER;
   var PRIORITY_STEP = 100;
 
   function ruleError(code, message, status, details) {
@@ -130,7 +130,12 @@ define(function () {
   function nextPriority(rules) {
     var max = null;
     (rules || []).forEach(function (rule) {
-      if (rule.priority !== undefined && rule.priority !== null) {
+      if (
+        rule.priority !== undefined &&
+        rule.priority !== null &&
+        Number.isSafeInteger(rule.priority) &&
+        rule.priority >= MIN_PRIORITY
+      ) {
         if (max === null || rule.priority > max) max = rule.priority;
       }
     });
@@ -210,7 +215,7 @@ define(function () {
           : current
             ? ruleCaseSensitive(current)
             : false;
-    var rawPriority = input.priority !== undefined ? input.priority : current ? current.priority : undefined;
+    var hasInputPriority = input.priority !== undefined && input.priority !== null;
     var rawEnabled =
       input.enabled !== undefined
         ? input.enabled
@@ -250,16 +255,18 @@ define(function () {
       }
     }
 
-    var priority = rawPriority;
-    if (priority === undefined || priority === null) {
+    var priority;
+    if (hasInputPriority) {
+      priority = input.priority;
+    } else if (current && Number.isSafeInteger(current.priority) && current.priority >= MIN_PRIORITY) {
+      priority = current.priority;
+    } else if (current && Number.isSafeInteger(current.priority) && current.priority < MIN_PRIORITY) {
+      priority = 0;
+    } else {
       priority = nextPriority(ctx.rules || []);
     }
-    if (!Number.isInteger(priority) || priority < MIN_PRIORITY || priority > MAX_PRIORITY) {
-      throw ruleError(
-        'INVALID_PRIORITY',
-        'priority must be an integer in [' + MIN_PRIORITY + ', ' + MAX_PRIORITY + ']',
-        422
-      );
+    if (!Number.isSafeInteger(priority) || priority < MIN_PRIORITY) {
+      throw ruleError('INVALID_PRIORITY', 'priority must be a non-negative integer', 422);
     }
 
     if (tagId === undefined || tagId === null || typeof tagId !== 'string' || tagId === '') {

@@ -7,6 +7,18 @@ function toastTexts(env) {
   return env.$$('.toast-body').map((el) => el.textContent.trim());
 }
 
+function recordWrites(env) {
+  return env.fetchLog.filter(
+    (f) =>
+      (f.method === 'PUT' && f.url.startsWith('/api/records/')) ||
+      (f.method === 'POST' && f.url === '/api/records/batch')
+  );
+}
+
+function pressEnter(env, el) {
+  el.dispatchEvent(new env.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+}
+
 describe('002 tagging rules — UI acceptance', () => {
   test('typing a rule pattern shows a debounced local simulate preview with no network calls', async () => {
     const db = openDatabase(':memory:');
@@ -268,13 +280,362 @@ describe('002 tagging rules — UI acceptance', () => {
     const modalText = env.$('#tag-delete-confirm').closest('.modal').textContent.replace(/\s+/g, ' ');
     expect(modalText).toContain('used by 1 rule(s)');
     expect(modalText).toContain('#' + ruleId);
+    expect(env.$('#tag-delete-confirm').textContent.trim()).toBe('Delete and its rules');
     const store = storeFor(env);
+    const writesBefore = recordWrites(env).length;
     expect(store.getAll('tag')).toHaveLength(1);
     expect(env.$('tr[data-tag-id="' + tagId + '"]')).toBeTruthy();
+    expect(recordWrites(env).length).toBe(writesBefore);
 
     env.click(env.$('#tag-delete-confirm'));
     await env.waitFor(() => env.$('tr[data-tag-id="' + tagId + '"]') === null, { label: 'tag row removed' });
     expect(store.getAll('tag')).toHaveLength(0);
     expect(store.getAll('tag_rule')).toHaveLength(0);
+  });
+
+  test('deleting a tag with two rules lists both rule ids, confirms once and removes tag, rules and assignments', async () => {
+    const db = openDatabase(':memory:');
+    const tagId = await seedTag(db, 'groceries');
+    const ruleA = await seedRule(db, { tagId, pattern: 'REWE' });
+    const ruleB = await seedRule(db, { tagId, pattern: 'Markt' });
+    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
+    await assignTag(db, txId, tagId, 'rule');
+    const env = await createEnv({ hash: '#/tags', db });
+    await env.waitFor(() => env.$('tr[data-tag-id="' + tagId + '"]'), { label: 'tags list' });
+    env.click(env.$('tr[data-tag-id="' + tagId + '"] [data-action=delete]'));
+    await env.waitFor(() => env.$('#tag-delete-confirm'), { label: 'tag delete modal' });
+    const modal = env.$('#tag-delete-confirm').closest('.modal');
+    expect(modal.textContent).toContain('used by 2 rule(s)');
+    expect(modal.textContent).toContain('#' + ruleA);
+    expect(modal.textContent).toContain('#' + ruleB);
+    expect(env.$('#tag-delete-confirm').textContent.trim()).toBe('Delete and its rules');
+    env.click(env.$('#tag-delete-confirm'));
+    await env.waitFor(() => env.$('tr[data-tag-id="' + tagId + '"]') === null, { label: 'tag row removed' });
+    const store = storeFor(env);
+    expect(store.getAll('tag')).toHaveLength(0);
+    expect(store.getAll('tag_rule')).toHaveLength(0);
+    expect(store.getAll('transaction')[0].tags).toEqual([]);
+  });
+
+  test('deleting a tag with no rules always opens the delete modal with no-rules copy; cancel writes nothing and confirm deletes assignments', async () => {
+    const db = openDatabase(':memory:');
+    const tagId = await seedTag(db, 'unused');
+    const txId = await seedTransaction(db, { title: 'Shop', occurredOn: '2026-03-01' });
+    await assignTag(db, txId, tagId, 'manual');
+    const env = await createEnv({ hash: '#/tags', db });
+    await env.waitFor(() => env.$('tr[data-tag-id="' + tagId + '"]'), { label: 'tags list' });
+    const store = storeFor(env);
+    const writesBefore = recordWrites(env).length;
+    env.click(env.$('tr[data-tag-id="' + tagId + '"] [data-action=delete]'));
+    await env.waitFor(() => env.$('#tag-delete-confirm'), { label: 'tag delete modal' });
+    const modal = env.$('#tag-delete-confirm').closest('.modal');
+    expect(modal.querySelector('.alert-warning')).toBeNull();
+    expect(modal.textContent.replace(/\s+/g, ' ')).toContain('This cannot be undone.');
+    expect(modal.textContent).toContain('Any transactions tagged with it will lose this tag.');
+    expect(env.$('#tag-delete-confirm').textContent.trim()).toBe('Delete');
+    expect(recordWrites(env).length).toBe(writesBefore);
+    expect(store.getAll('tag')).toHaveLength(1);
+
+    env.click(modal.querySelector('.modal-footer .btn-secondary'));
+    await env.waitFor(() => env.$('#tag-delete-confirm') === null, { label: 'tag delete canceled' });
+    expect(recordWrites(env).length).toBe(writesBefore);
+    expect(store.getAll('tag')).toHaveLength(1);
+    expect(env.$('tr[data-tag-id="' + tagId + '"]')).toBeTruthy();
+
+    env.click(env.$('tr[data-tag-id="' + tagId + '"] [data-action=delete]'));
+    await env.waitFor(() => env.$('#tag-delete-confirm'), { label: 'tag delete modal again' });
+    env.click(env.$('#tag-delete-confirm'));
+    await env.waitFor(() => env.$('tr[data-tag-id="' + tagId + '"]') === null, { label: 'tag row removed' });
+    expect(store.getAll('tag')).toHaveLength(0);
+    expect(store.getAll('transaction')[0].tags).toEqual([]);
+  });
+
+  test('tag delete error shows inline in #tag-delete-alert and keeps the modal and tag', async () => {
+    const db = openDatabase(':memory:');
+    const tagId = await seedTag(db, 'groceries');
+    const env = await createEnv({ hash: '#/tags', db });
+    await env.waitFor(() => env.$('tr[data-tag-id="' + tagId + '"]'), { label: 'tags list' });
+    const api = env.loader.load('api');
+    const originalBatch = api.records.batch;
+    api.records.batch = function () {
+      return Promise.reject({ code: 'SAVE_FAILED', message: 'Could not delete tag' });
+    };
+    try {
+      env.click(env.$('tr[data-tag-id="' + tagId + '"] [data-action=delete]'));
+      await env.waitFor(() => env.$('#tag-delete-confirm'), { label: 'tag delete modal' });
+      env.click(env.$('#tag-delete-confirm'));
+      await env.waitFor(
+        () => env.$('#tag-delete-alert').textContent.includes('Could not delete tag'),
+        { label: 'inline tag delete error' }
+      );
+      expect(env.$('#tag-delete-confirm').disabled).toBe(false);
+      expect(env.$('#tag-delete-confirm').textContent.trim()).toBe('Delete');
+      expect(storeFor(env).getAll('tag')).toHaveLength(1);
+      expect(env.$('tr[data-tag-id="' + tagId + '"]')).toBeTruthy();
+    } finally {
+      api.records.batch = originalBatch;
+    }
+  });
+
+  test('tag form Enter saves a valid new tag, duplicate/empty keep the modal open, and edit Enter saves', async () => {
+    const db = openDatabase(':memory:');
+    const existing = await seedTag(db, 'groceries');
+    const env = await createEnv({ hash: '#/tags', db });
+    await env.waitFor(() => env.$('tr[data-tag-id="' + existing + '"]'), { label: 'tags list' });
+
+    env.click(env.$('#new-tag'));
+    await env.waitFor(() => env.$('#tag-save'), { label: 'new tag modal' });
+    const writesBefore = recordWrites(env).length;
+    pressEnter(env, env.$('#tag-name'));
+    await env.waitFor(() => env.$('#tag-form-alert').textContent.includes('name is required'), {
+      label: 'empty name alert',
+    });
+    expect(env.$('#tag-save')).toBeTruthy();
+    expect(recordWrites(env).length).toBe(writesBefore);
+
+    env.type(env.$('#tag-name'), 'GROCERIES');
+    pressEnter(env, env.$('#tag-name'));
+    await env.waitFor(() => env.$('#tag-form-alert').textContent.includes('already exists'), {
+      label: 'duplicate name alert',
+    });
+    expect(env.$('#tag-save')).toBeTruthy();
+    expect(recordWrites(env).length).toBe(writesBefore);
+    expect(storeFor(env).getAll('tag')).toHaveLength(1);
+
+    env.type(env.$('#tag-name'), 'entered-tag');
+    pressEnter(env, env.$('#tag-name'));
+    await env.waitFor(() => env.$$('tr[data-tag-id]').some((row) => row.textContent.includes('entered-tag')), {
+      label: 'entered tag saved',
+    });
+    await env.waitFor(() => env.$('#tag-save') === null, { label: 'new tag modal closed' });
+    expect(recordWrites(env).length).toBe(writesBefore + 1);
+    const savedTag = storeFor(env)
+      .getAll('tag')
+      .find((tag) => tag.name === 'entered-tag');
+    expect(savedTag).toBeTruthy();
+    for (const call of recordWrites(env)) {
+      expect(call.body).not.toContain('entered-tag');
+    }
+
+    env.click(env.$('tr[data-tag-id="' + existing + '"] [data-action=edit]'));
+    await env.waitFor(() => env.$('#tag-save'), { label: 'edit tag modal' });
+    env.type(env.$('#tag-name'), 'renamed');
+    pressEnter(env, env.$('#tag-name'));
+    await env.waitFor(() => env.$$('tr[data-tag-id]').some((row) => row.textContent.includes('renamed')), {
+      label: 'edited tag saved',
+    });
+    await env.waitFor(() => env.$('#tag-save') === null, { label: 'edit tag modal closed' });
+    expect(storeFor(env).get(existing).name).toBe('renamed');
+  });
+
+  test('rules table has no drag/priority UI, Move up/down action groups and disabled global first/last', async () => {
+    const db = openDatabase(':memory:');
+    const tagId = await seedTag(db, 'groceries');
+    const first = await seedRule(db, { tagId, pattern: 'One' });
+    const second = await seedRule(db, { tagId, pattern: 'Two' });
+    const env = await createEnv({ hash: '#/rules', db });
+    await env.waitFor(() => env.$$('#rules-table tr[data-rule-id]').length === 2, { label: 'rules rows' });
+    const headers = Array.from(env.$$('#rules-table thead th')).map((th) => th.textContent.trim());
+    expect(headers).toEqual(['Tag', 'Match', 'Pattern', 'Enabled', 'Actions']);
+    for (const row of env.$$('#rules-table tr[data-rule-id]')) {
+      expect(row.getAttribute('draggable')).toBeNull();
+      expect(row.children.length).toBe(5);
+      const buttons = Array.from(row.querySelectorAll('.btn-group.btn-group-sm button'));
+      expect(buttons.map((b) => b.textContent.trim())).toEqual(['Move up', 'Move down', 'Edit', 'Delete']);
+      expect(buttons.map((b) => b.getAttribute('data-action'))).toEqual(['up', 'down', 'edit', 'delete']);
+      expect(buttons[0].classList.contains('btn-outline-secondary')).toBe(true);
+      expect(buttons[1].classList.contains('btn-outline-secondary')).toBe(true);
+      expect(buttons[2].classList.contains('btn-outline-secondary')).toBe(true);
+      expect(buttons[3].classList.contains('btn-outline-danger')).toBe(true);
+    }
+    const rows = env.$$('#rules-table tr[data-rule-id]');
+    expect(rows[0].getAttribute('data-rule-id')).toBe(first);
+    expect(rows[0].querySelector('[data-action="up"]').disabled).toBe(true);
+    expect(rows[0].querySelector('[data-action="down"]').disabled).toBe(false);
+    expect(rows[1].getAttribute('data-rule-id')).toBe(second);
+    expect(rows[1].querySelector('[data-action="up"]').disabled).toBe(false);
+    expect(rows[1].querySelector('[data-action="down"]').disabled).toBe(true);
+
+    const singleDb = openDatabase(':memory:');
+    const singleTag = await seedTag(singleDb, 'groceries');
+    await seedRule(singleDb, { tagId: singleTag, pattern: 'Only' });
+    const singleEnv = await createEnv({ hash: '#/rules', db: singleDb });
+    await singleEnv.waitFor(() => singleEnv.$('#rules-table tr[data-rule-id]'), { label: 'single rule row' });
+    expect(singleEnv.$('#rules-table [data-action="up"]').disabled).toBe(true);
+    expect(singleEnv.$('#rules-table [data-action="down"]').disabled).toBe(true);
+  });
+
+  test('Move down swaps two rules, writes one encrypted batch with no unrelated changes and no retagged toast', async () => {
+    const db = openDatabase(':memory:');
+    const tagId = await seedTag(db, 'groceries');
+    const first = await seedRule(db, { tagId, pattern: 'One' });
+    const second = await seedRule(db, { tagId, pattern: 'Two' });
+    const txId = await seedTransaction(db, { title: 'Shop', occurredOn: '2026-03-01' });
+    const env = await createEnv({ hash: '#/rules', db });
+    await env.waitFor(() => env.$$('#rules-table tr[data-rule-id]').length === 2, { label: 'rules rows' });
+    const store = storeFor(env);
+    const txSnapshot = JSON.stringify(store.getAll('transaction'));
+    const callsBefore = env.fetchLog.length;
+    env.click(env.$('tr[data-rule-id="' + first + '"] [data-action="down"]'));
+    await env.waitFor(
+      () => env.fetchLog.slice(callsBefore).some((f) => f.method === 'POST' && f.url === '/api/records/batch'),
+      { label: 'encrypted reorder batch' }
+    );
+    const batches = env.fetchLog
+      .slice(callsBefore)
+      .filter((f) => f.method === 'POST' && f.url === '/api/records/batch');
+    expect(batches).toHaveLength(1);
+    const payload = JSON.parse(batches[0].body);
+    expect(payload.puts).toHaveLength(2);
+    expect(payload.deletes).toEqual([]);
+    expect(batches[0].body).not.toContain('One');
+    expect(batches[0].body).not.toContain('Two');
+    expect(env.fetchLog.slice(callsBefore).some((f) => f.url.includes('/api/tag-rules'))).toBe(false);
+    await env.waitFor(
+      () => env.$('#rules-table tr[data-rule-id]') && env.$('#rules-table tr[data-rule-id]').getAttribute('data-rule-id') === second,
+      { label: 'rows swapped in DOM' }
+    );
+    const rules = store.getAll('tag_rule').sort((a, b) => a.priority - b.priority);
+    expect(rules.map((r) => r.id)).toEqual([second, first]);
+    expect(rules.map((r) => r.priority)).toEqual([100, 200]);
+    expect(JSON.stringify(store.getAll('transaction'))).toBe(txSnapshot);
+    expect(toastTexts(env).some((t) => /retagged/.test(t))).toBe(false);
+    void txId;
+  });
+
+  test('rule New/Edit modals have no priority field, simulation works and saving appends after existing rules', async () => {
+    const db = openDatabase(':memory:');
+    const tagId = await seedTag(db, 'groceries');
+    const existing = await seedRule(db, { tagId, pattern: 'Existing' });
+    await seedTransaction(db, { title: 'REWE Shop', occurredOn: '2026-03-01' });
+    const env = await createEnv({ hash: '#/rules', db });
+    await env.waitFor(() => env.$('tr[data-rule-id="' + existing + '"]'), { label: 'existing rule row' });
+    env.click(env.$('#new-rule'));
+    await env.waitFor(() => env.$('#rule-save'), { label: 'new rule modal' });
+    expect(env.$('#rule-priority')).toBeNull();
+    env.change(env.$('#rule-tag'), tagId);
+    env.type(env.$('#rule-pattern'), 'REWE');
+    await env.waitFor(
+      () => env.$('#rule-simulate') && /Would affect\s+1\s+transaction/.test(env.$('#rule-simulate').textContent.replace(/\s+/g, ' ')),
+      { label: 'simulate works without priority field', timeout: 2000 }
+    );
+    env.click(env.$('#rule-save'));
+    await env.waitFor(
+      () => toastTexts(env).some((t) => /1 transaction\(s\) retagged/.test(t)),
+      { label: 'new rule saved and re-applied' }
+    );
+    const newRules = storeFor(env)
+      .getAll('tag_rule')
+      .sort((a, b) => a.priority - b.priority);
+    expect(newRules).toHaveLength(2);
+    expect(newRules[0].id).toBe(existing);
+    expect(newRules[0].priority).toBe(100);
+    expect(newRules[1].priority).toBe(200);
+    expect(newRules[1].pattern).toBe('REWE');
+
+    await env.waitFor(() => env.$('tr[data-rule-id="' + existing + '"]'), { label: 'rule row refreshed' });
+    env.click(env.$('tr[data-rule-id="' + existing + '"] [data-action="edit"]'));
+    await env.waitFor(() => env.$('#rule-save'), { label: 'edit rule modal' });
+    expect(env.$('#rule-priority')).toBeNull();
+    env.type(env.$('#rule-pattern'), 'Changed');
+    await env.waitFor(
+      () => env.$('#rule-simulate') && !env.$('#rule-simulate').textContent.includes('something went wrong'),
+      { label: 'edit simulation runs' }
+    );
+    env.click(env.$('#rule-save'));
+    await env.waitFor(() => env.$('#rule-save') === null, { label: 'edit rule modal closed' });
+    const updated = storeFor(env).get(existing);
+    expect(updated.pattern).toBe('Changed');
+    expect(updated.priority).toBe(100);
+  });
+
+  test('rule delete opens a confirmation modal, cancel writes nothing, confirm deletes and toasts reapply', async () => {
+    const db = openDatabase(':memory:');
+    const tagId = await seedTag(db, 'groceries');
+    const ruleId = await seedRule(db, { tagId, pattern: 'REWE' });
+    const txId = await seedTransaction(db, { title: 'REWE Shop', occurredOn: '2026-03-01' });
+    await assignTag(db, txId, tagId, 'rule');
+    const env = await createEnv({ hash: '#/rules', db });
+    await env.waitFor(() => env.$('tr[data-rule-id="' + ruleId + '"]'), { label: 'rule row' });
+    const writesBefore = recordWrites(env).length;
+    env.click(env.$('tr[data-rule-id="' + ruleId + '"] [data-action="delete"]'));
+    await env.waitFor(() => env.$('#rule-delete-modal'), { label: 'rule delete modal' });
+    const modal = env.$('#rule-delete-modal');
+    expect(modal.querySelector('.modal-title').textContent.trim()).toBe('Delete rule');
+    expect(modal.textContent.replace(/\s+/g, ' ')).toContain('Delete this rule? This cannot be undone.');
+    expect(modal.querySelector('.app-tag').textContent).toContain('groceries');
+    expect(modal.querySelectorAll('code')[0].textContent).toBe('contains');
+    expect(modal.querySelectorAll('code')[1].textContent).toBe('REWE');
+    expect(recordWrites(env).length).toBe(writesBefore);
+    env.click(env.$('#rule-delete-cancel'));
+    await env.waitFor(() => env.$('#rule-delete-modal') === null, { label: 'rule delete canceled' });
+    expect(recordWrites(env).length).toBe(writesBefore);
+    expect(storeFor(env).getAll('tag_rule')).toHaveLength(1);
+    expect(env.$('tr[data-rule-id="' + ruleId + '"]')).toBeTruthy();
+
+    const api = env.loader.load('api');
+    const originalBatch = api.records.batch;
+    let release = null;
+    let holdFirst = true;
+    api.records.batch = function (payload) {
+      if (holdFirst) {
+        holdFirst = false;
+        return new Promise((resolve, reject) => {
+          release = () => originalBatch(payload).then(resolve, reject);
+        });
+      }
+      return originalBatch(payload);
+    };
+    try {
+      env.click(env.$('tr[data-rule-id="' + ruleId + '"] [data-action="delete"]'));
+      await env.waitFor(() => env.$('#rule-delete-confirm'), { label: 'rule delete modal again' });
+      env.click(env.$('#rule-delete-confirm'));
+      expect(env.$('#rule-delete-confirm').disabled).toBe(true);
+      expect(env.$('#rule-delete-confirm').querySelector('.spinner-border')).toBeTruthy();
+      await env.waitFor(() => typeof release === 'function', { label: 'batch request started' });
+      release();
+      await env.waitFor(() => env.$('#rule-delete-modal') === null, { label: 'rule delete modal closed' });
+      await env.waitFor(() => env.$('tr[data-rule-id="' + ruleId + '"]') === null, { label: 'rule row removed' });
+      await env.waitFor(
+        () => toastTexts(env).some((t) => /1 transaction\(s\) retagged/.test(t)),
+        { label: 'reapply toast after rule delete' }
+      );
+      const store = storeFor(env);
+      expect(store.getAll('tag_rule')).toHaveLength(0);
+      expect(store.getAll('transaction')[0].tags).toEqual([]);
+      const batch = recordWrites(env).pop();
+      expect(batch.url).toBe('/api/records/batch');
+      expect(batch.body).not.toContain('REWE');
+    } finally {
+      api.records.batch = originalBatch;
+    }
+  });
+
+  test('rule delete failure shows the error in #rule-delete-alert and keeps the modal and rule intact', async () => {
+    const db = openDatabase(':memory:');
+    const tagId = await seedTag(db, 'groceries');
+    const ruleId = await seedRule(db, { tagId, pattern: 'REWE' });
+    const env = await createEnv({ hash: '#/rules', db });
+    await env.waitFor(() => env.$('tr[data-rule-id="' + ruleId + '"]'), { label: 'rule row' });
+    const api = env.loader.load('api');
+    const originalBatch = api.records.batch;
+    api.records.batch = function () {
+      return Promise.reject({ code: 'SAVE_FAILED', message: 'Delete blew up' });
+    };
+    try {
+      env.click(env.$('tr[data-rule-id="' + ruleId + '"] [data-action="delete"]'));
+      await env.waitFor(() => env.$('#rule-delete-confirm'), { label: 'rule delete modal' });
+      env.click(env.$('#rule-delete-confirm'));
+      await env.waitFor(
+        () => env.$('#rule-delete-alert').textContent.includes('Delete blew up'),
+        { label: 'inline rule delete error' }
+      );
+      expect(env.$('#rule-delete-modal')).toBeTruthy();
+      expect(env.$('#rule-delete-confirm').disabled).toBe(false);
+      expect(storeFor(env).getAll('tag_rule')).toHaveLength(1);
+      expect(env.$('tr[data-rule-id="' + ruleId + '"]')).toBeTruthy();
+    } finally {
+      api.records.batch = originalBatch;
+    }
   });
 });

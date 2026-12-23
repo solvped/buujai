@@ -377,6 +377,16 @@ define([
     return 'Expenses';
   }
 
+  /** @returns {'expense'|'income'} */
+  function currentTagSeries() {
+    return state.tagSeries === 'income' ? 'income' : 'expense';
+  }
+
+  /** @param {string} series @returns {string} */
+  function tagSeriesName(series) {
+    return series === 'income' ? 'Income' : 'Expenses';
+  }
+
   /**
    * Selected-series period total from a report `totals` object.
    * @param {object} totals
@@ -465,7 +475,7 @@ define([
 
   function legendModel(data) {
     return tagLegend.buildLegend(legendRows(data), data.untagged, {
-      series: state.tagSeries,
+      series: currentTagSeries(),
       currency: data.currency,
       expanded: state.tagsExpanded,
       filter: state.filter,
@@ -473,11 +483,8 @@ define([
   }
 
   function tagTotalDisplay(data) {
-    return tagLegend.formatValue(
-      seriesTotalValue(data.totals, state.tagSeries),
-      state.tagSeries,
-      data.currency
-    );
+    var series = currentTagSeries();
+    return tagLegend.formatValue(seriesTotalValue(data.totals, series), series, data.currency);
   }
 
   function transactionsModel(data) {
@@ -511,7 +518,8 @@ define([
 
   function yearlyViewModel(data) {
     var legend = legendModel(data);
-    var tagSeriesLabel = seriesLabel(state.tagSeries);
+    var tagSeries = currentTagSeries();
+    var tagSeriesLabel = tagSeriesName(tagSeries);
     return {
       filter: filterView(data.totals.transactionCount),
       contextLabel: contextLabel(data),
@@ -522,9 +530,8 @@ define([
       hasTagSeries: legend.total !== 0,
       tagSeriesLabel: tagSeriesLabel,
       tagTotalDisplay: tagTotalDisplay(data),
-      tagIsExpense: state.tagSeries === 'expense',
-      tagIsIncome: state.tagSeries === 'income',
-      tagIsNet: state.tagSeries === 'net',
+      tagIsExpense: tagSeries === 'expense',
+      tagIsIncome: tagSeries === 'income',
       year: data.year,
       isExpense: state.series === 'expense',
       isIncome: state.series === 'income',
@@ -544,7 +551,8 @@ define([
     var currency = data.currency;
     var monthLabel = money.formatMonthLabel(data.month);
     var legend = legendModel(data);
-    var tagSeriesLabel = seriesLabel(state.tagSeries);
+    var tagSeries = currentTagSeries();
+    var tagSeriesLabel = tagSeriesName(tagSeries);
     var dailyLabel = seriesLabel(state.dailySeries);
     var days = Array.isArray(data.days) ? data.days : [];
     var hasDailySeries =
@@ -572,9 +580,8 @@ define([
       hasTagSeries: legend.total !== 0,
       tagSeriesLabel: tagSeriesLabel,
       tagTotalDisplay: tagTotalDisplay(data),
-      tagIsExpense: state.tagSeries === 'expense',
-      tagIsIncome: state.tagSeries === 'income',
-      tagIsNet: state.tagSeries === 'net',
+      tagIsExpense: tagSeries === 'expense',
+      tagIsIncome: tagSeries === 'income',
       hasDailySeries: hasDailySeries,
       dailySeriesLabel: dailyLabel,
       dailyIsExpense: state.dailySeries === 'expense',
@@ -822,7 +829,7 @@ define([
     var totalEl = el.querySelector('#tag-total');
     if (!totalEl) return;
     var series = state.tagSeries;
-    var label = 'Total ' + seriesLabel(series);
+    var label = 'Total ' + tagSeriesName(series);
     var display = tagTotalDisplay(data);
     var labelEl = totalEl.querySelector('.app-tag-total-label');
     if (labelEl && labelEl.textContent !== label) labelEl.textContent = label;
@@ -1173,33 +1180,18 @@ define([
     var wrapper = card.querySelector('.report-chart');
     if (!wrapper) return;
 
-    var series = state.tagSeries;
-    var rows = legendRows(data);
-    var untagged = data.untagged;
-    var labels = [];
-    var values = [];
-    var colors = [];
-    rows.forEach(function (row) {
-      labels.push(row.name);
-      values.push(tagLegend.seriesValue(row, series));
-      colors.push(row.color || chart.getPalette().untagged);
-    });
-    var untaggedValue = tagLegend.seriesValue(untagged, series);
-    if (untagged && untaggedValue !== 0) {
-      labels.push('Untagged');
-      values.push(untaggedValue);
-      colors.push(chart.getPalette().untagged);
-    }
-    var total = values.reduce(function (sum, value) {
-      return sum + value;
-    }, 0);
-    var label = seriesLabel(series);
+    var legend = legendModel(data);
+    var slices = Array.isArray(legend.slices) ? legend.slices : [];
+    var label = tagSeriesName(currentTagSeries());
     var contextText = state.month
       ? money.formatMonthLabel(data.month) + ' ' + data.year
       : String(data.year);
     wrapper.setAttribute('aria-label', label + ' by tag for ' + contextText);
+    var total = slices.reduce(function (sum, slice) {
+      return sum + slice.value;
+    }, 0);
 
-    if (!values.length || total === 0) {
+    if (!slices.length || total === 0) {
       var stale = wrapper.querySelector('#tag-doughnut');
       if (stale) {
         chart.destroy(stale);
@@ -1226,12 +1218,10 @@ define([
     var emptyEl = wrapper.querySelector('#tag-series-empty');
     if (emptyEl) emptyEl.parentNode.removeChild(emptyEl);
     chart.doughnut(canvas, {
-      labels: labels,
-      values: values,
-      colors: colors,
+      slices: slices,
       currency: data.currency,
       showLegend: false,
-      signed: series === 'net',
+      onClick: onDoughnutClick,
     });
     trackCanvas(canvas);
   }
@@ -1299,6 +1289,40 @@ define([
     navigate();
   }
 
+  function applyTagFilter(tagId) {
+    var current = state.filter;
+    var isActive = current.tags.length === 1 && current.tags[0] === tagId && !current.untagged;
+    state.filter = isActive
+      ? { tags: [], untagged: false }
+      : { tags: [tagId], untagged: false };
+    state.tagsExpanded = false;
+    state.page.offset = 0;
+    navigate();
+  }
+
+  function applyUntaggedFilter() {
+    var current = state.filter;
+    var isActive = current.untagged && current.tags.length === 0;
+    state.filter = isActive
+      ? { tags: [], untagged: false }
+      : { tags: [], untagged: true };
+    state.tagsExpanded = false;
+    state.page.offset = 0;
+    navigate();
+  }
+
+  function toggleTagsExpanded() {
+    state.tagsExpanded = !state.tagsExpanded;
+    rebuildLegendFromData();
+  }
+
+  function onDoughnutClick(meta) {
+    if (!meta) return;
+    if (meta.kind === 'tag') applyTagFilter(meta.tagId);
+    else if (meta.kind === 'untagged') applyUntaggedFilter();
+    else if (meta.kind === 'others') toggleTagsExpanded();
+  }
+
   function wireLegend() {
     if (!el) return;
     var legend = el.querySelector('#tag-legend');
@@ -1307,14 +1331,7 @@ define([
     Array.prototype.forEach.call(legend.querySelectorAll('[data-filter-tag]'), function (row) {
       var tagId = row.getAttribute('data-filter-tag');
       function apply() {
-        var current = state.filter;
-        var isActive = current.tags.length === 1 && current.tags[0] === tagId && !current.untagged;
-        state.filter = isActive
-          ? { tags: [], untagged: false }
-          : { tags: [tagId], untagged: false };
-        state.tagsExpanded = false;
-        state.page.offset = 0;
-        navigate();
+        applyTagFilter(tagId);
       }
       row.addEventListener('click', apply);
       row.addEventListener('keydown', function (event) {
@@ -1327,14 +1344,7 @@ define([
 
     Array.prototype.forEach.call(legend.querySelectorAll('[data-filter-untagged]'), function (row) {
       function apply() {
-        var current = state.filter;
-        var isActive = current.untagged && current.tags.length === 0;
-        state.filter = isActive
-          ? { tags: [], untagged: false }
-          : { tags: [], untagged: true };
-        state.tagsExpanded = false;
-        state.page.offset = 0;
-        navigate();
+        applyUntaggedFilter();
       }
       row.addEventListener('click', apply);
       row.addEventListener('keydown', function (event) {
@@ -1348,8 +1358,7 @@ define([
     Array.prototype.forEach.call(legend.querySelectorAll('[data-action="toggle-tags"]'), function (row) {
       function toggle(event) {
         if (event) event.preventDefault();
-        state.tagsExpanded = !state.tagsExpanded;
-        rebuildLegendFromData();
+        toggleTagsExpanded();
       }
       row.addEventListener('click', toggle);
       row.addEventListener('keydown', function (event) {
@@ -1413,7 +1422,7 @@ define([
     Array.prototype.forEach.call(el.querySelectorAll('#tag-series-toggle [data-tag-series]'), function (button) {
       button.addEventListener('click', function () {
         var series = button.getAttribute('data-tag-series');
-        if (series !== 'expense' && series !== 'income' && series !== 'net') return;
+        if (series !== 'expense' && series !== 'income') return;
         state.tagSeries = series;
         state.tagsExpanded = false;
         updateByTagCardInPlace();

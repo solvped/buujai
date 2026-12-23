@@ -87,6 +87,49 @@ describe('006 UI refresh — design tokens & offline assets', () => {
     expect(css).toMatch(/@media\s*\(max-width:\s*767\.98px\)[\s\S]*?\.app-content\s*\{[^}]*gap\s*:\s*0\.9rem/);
   });
 
+  test('018 hero zero-knowledge title is single-line block with description below', () => {
+    const css = read('css/app.css');
+    const title = /\.auth-hero-zk-title\s*\{([^}]*)\}/.exec(css);
+    expect(title).toBeTruthy();
+    expect(title[1]).toMatch(/display\s*:\s*block/);
+    expect(title[1]).toMatch(/white-space\s*:\s*nowrap/);
+    const body = /\.auth-hero-zk-body\s*\{([^}]*)\}/.exec(css);
+    expect(body).toBeTruthy();
+    expect(body[1]).toMatch(/min-width\s*:\s*0/);
+    const text = /\.auth-hero-zk-text\s*\{([^}]*)\}/.exec(css);
+    expect(text).toBeTruthy();
+    expect(text[1]).toMatch(/display\s*:\s*block/);
+  });
+
+  test('018 date picker CSS uses tokens for selected/today/select/panel with no native blue', () => {
+    const css = read('css/app.css');
+    const panelHidden = /\.app-date-panel\[hidden\]\s*\{([^}]*)\}/.exec(css);
+    expect(panelHidden).toBeTruthy();
+    expect(panelHidden[1]).toMatch(/display\s*:\s*none/);
+    const selected = /\.app-date-day\.selected\s*\{([^}]*)\}/.exec(css);
+    expect(selected).toBeTruthy();
+    expect(selected[1]).toMatch(/background-color\s*:\s*var\(--buu-accent\)/);
+    expect(selected[1]).toMatch(/color\s*:\s*var\(--buu-on-accent,\s*#ffffff\)/);
+    const today = /\.app-date-day\.today\s*\{([^}]*)\}/.exec(css);
+    expect(today).toBeTruthy();
+    expect(today[1]).toMatch(/background-color\s*:\s*var\(--buu-surface-subtle\)/);
+    expect(today[1]).toMatch(/var\(--buu-border-strong\)/);
+    const select = /\.app-date-select\s*\{([^}]*)\}/.exec(css);
+    expect(select).toBeTruthy();
+    expect(select[1]).toMatch(/var\(--buu-surface-subtle\)/);
+    expect(select[1]).toMatch(/var\(--buu-ink\)/);
+    expect(select[1]).toMatch(/var\(--buu-border\)/);
+    expect(select[1]).not.toMatch(/#0d6efd|blue/i);
+    expect(css).not.toMatch(/\.app-date-day[^{]*\{[^}]*(#0d6efd|\bblue\b)/i);
+  });
+
+  test('no template contains a native date input', () => {
+    for (const file of listTemplates(path.join(CLIENT, 'templates'))) {
+      const source = fs.readFileSync(file, 'utf8');
+      expect(source, path.relative(ROOT, file)).not.toMatch(/<input[^>]+type=["']date["']/i);
+    }
+  });
+
   test('012 hero zero-knowledge icon is explicitly constrained (2rem desktop / 1.75rem compact)', () => {
     const css = read('css/app.css');
     const zk = /\.auth-hero-zk\s*\{([^}]*)\}/.exec(css);

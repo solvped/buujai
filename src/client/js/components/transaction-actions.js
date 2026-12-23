@@ -7,12 +7,14 @@ define([
   '../components/account-settings',
   '../util/transactions',
   '../util/money',
+  '../util/calendar',
   '../util/toast',
   './tag-chips',
+  './date-picker',
   'bootstrap',
   'hbs!templates/transaction-edit-modal',
   'hbs!templates/transaction-delete-modal',
-], function (store, accountSettings, transactionsUtil, money, toast, tagChips, bootstrap, editTpl, deleteTpl) {
+], function (store, accountSettings, transactionsUtil, money, calendar, toast, tagChips, datePicker, bootstrap, editTpl, deleteTpl) {
   'use strict';
 
   /** @param {unknown} value @returns {string} */
@@ -79,6 +81,10 @@ define([
         showEditError(errorEl, 'Date is required');
         return;
       }
+      if (!calendar.parseIsoDate(dateValue.trim())) {
+        showEditError(errorEl, 'Enter a valid date (YYYY-MM-DD)');
+        return;
+      }
       editBusy = true;
       var submit = modalEl.querySelector('#edit-submit');
       addSpinner(submit);
@@ -137,7 +143,9 @@ define([
       if (titleInput) titleInput.value = transaction.title;
       if (amountInput) amountInput.value = amountText;
       var modal = new bootstrap.Modal(modalEl);
+      var picker = datePicker.attach(modalEl);
       modalEl.addEventListener('hidden.bs.modal', function () {
+        if (picker) picker.destroy();
         if (container.firstElementChild === modalEl) container.innerHTML = '';
       });
       var cancel = modalEl.querySelector('#edit-cancel');

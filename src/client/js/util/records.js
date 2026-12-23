@@ -145,12 +145,8 @@ define(['./redaction'], function (redaction) {
     if (typeof payload.caseSensitive !== 'boolean') {
       throw invalid('INVALID_RECORD', 'caseSensitive must be a boolean');
     }
-    if (
-      !Number.isInteger(payload.priority) ||
-      payload.priority < -10000 ||
-      payload.priority > 10000
-    ) {
-      throw invalid('INVALID_PRIORITY', 'priority must be an integer in [-10000, 10000]');
+    if (!Number.isSafeInteger(payload.priority) || payload.priority < -10000) {
+      throw invalid('INVALID_PRIORITY', 'priority must be a safe integer >= -10000');
     }
     if (typeof payload.enabled !== 'boolean') {
       throw invalid('INVALID_RECORD', 'enabled must be a boolean');

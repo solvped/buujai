@@ -7,14 +7,16 @@
       </div>
       <div class="modal-body">
         <div id="tag-form-alert"></div>
-        <div class="mb-3">
-          <label class="form-label" for="tag-name">Name</label>
-          <input class="form-control" id="tag-name" value="{{name}}" />
-        </div>
-        <div class="mb-3">
-          <label class="form-label" for="tag-color">Colour</label>
-          <input type="color" class="form-control form-control-color" id="tag-color" value="{{color}}" />
-        </div>
+        <form id="tag-form" novalidate>
+          <div class="mb-3">
+            <label class="form-label" for="tag-name">Name</label>
+            <input class="form-control" id="tag-name" value="{{name}}" />
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="tag-color">Colour</label>
+            <input type="color" class="form-control form-control-color" id="tag-color" value="{{color}}" />
+          </div>
+        </form>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>

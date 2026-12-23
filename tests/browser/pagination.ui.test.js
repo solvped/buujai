@@ -165,6 +165,8 @@ describe('008 pagination — Tags page', () => {
     env.click(env.$('#page-next'));
     await env.waitFor(() => env.$$('tr[data-tag-id]').length === 1, { label: 'tags page 2' });
     env.click(env.$('tr[data-tag-id] [data-action="delete"]'));
+    await env.waitFor(() => env.$('#tag-delete-confirm'), { label: 'tag delete modal' });
+    env.click(env.$('#tag-delete-confirm'));
     await env.waitFor(() => env.$$('tr[data-tag-id]').length === 50, { label: 'clamped tags page 1' });
     expect(env.$('[data-pagination]').textContent.replace(/\s+/g, ' ')).toContain('1–50 of 50');
     expect(env.$('#page-next').disabled).toBe(true);
@@ -210,41 +212,45 @@ describe('008 pagination — Rules page', () => {
     expect(env.fetchLog.length).toBe(callsBefore);
   });
 
-  test('reordering page 2 persists globally ordered priorities via encrypted batch', async () => {
+  test('Move up on page 2 of 55 rules swaps with global rule 50 and persists priorities via encrypted batch', async () => {
     const db = openDatabase(':memory:');
-    const ids = await seedRules(db, 60);
+    const ids = await seedRules(db, 55);
     const env = await createEnv({ hash: '#/rules', db });
     await env.waitFor(() => env.$$('#rules-table tr[data-rule-id]').length === 50, { label: 'rules page 1' });
     env.click(env.$('#page-next'));
-    await env.waitFor(() => env.$$('#rules-table tr[data-rule-id]').length === 10, { label: 'rules page 2' });
+    await env.waitFor(() => env.$$('#rules-table tr[data-rule-id]').length === 5, { label: 'rules page 2' });
     const rows = env.$$('#rules-table tr[data-rule-id]');
-    const sourceId = rows[0].getAttribute('data-rule-id');
-    const targetId = rows[1].getAttribute('data-rule-id');
+    expect(rows[0].getAttribute('data-rule-id')).toBe(ids[50]);
+    expect(rows[0].querySelector('[data-action="up"]').disabled).toBe(false);
+    expect(rows[4].querySelector('[data-action="down"]').disabled).toBe(true);
+    await sleep(20);
     const callsBefore = env.fetchLog.length;
-    rows[0].dispatchEvent(new env.window.Event('dragstart', { bubbles: true }));
-    rows[1].dispatchEvent(new env.window.Event('dragover', { bubbles: true, cancelable: true }));
-    rows[1].dispatchEvent(new env.window.Event('drop', { bubbles: true, cancelable: true }));
+    env.click(rows[0].querySelector('[data-action="up"]'));
     await env.waitFor(
       () => env.fetchLog.slice(callsBefore).some((f) => f.method === 'POST' && f.url === '/api/records/batch'),
       { label: 'encrypted reorder batch' }
     );
-    const call = env.fetchLog.slice(callsBefore).find((f) => f.method === 'POST' && f.url === '/api/records/batch');
-    expect(call.body).not.toContain('rule-');
+    const batchCalls = env.fetchLog
+      .slice(callsBefore)
+      .filter((f) => f.method === 'POST' && f.url === '/api/records/batch');
+    expect(batchCalls).toHaveLength(1);
+    expect(batchCalls[0].body).not.toContain('rule-');
     expect(env.fetchLog.some((f) => f.url.includes('/api/tag-rules'))).toBe(false);
-    await env.waitFor(() => env.$$('#rules-table tr[data-rule-id]').length === 10, { label: 'still on page 2' });
+    await env.waitFor(
+      () => env.$('#rules-table tr[data-rule-id]') && env.$('#rules-table tr[data-rule-id]').getAttribute('data-rule-id') === ids[49],
+      { label: 'former page 1 rule now first on page 2' }
+    );
+    expect(env.$$('#rules-table tr[data-rule-id]').length).toBe(5);
+    expect(env.$('[data-pagination]').textContent.replace(/\s+/g, ' ')).toContain('51–55 of 55');
     const rules = storeFor(env)
       .getAll('tag_rule')
       .sort((a, b) => (a.priority - b.priority) || (a.id < b.id ? -1 : 1));
-    const sourceIndex = rules.findIndex((r) => r.id === sourceId);
-    const targetIndex = rules.findIndex((r) => r.id === targetId);
-    expect(sourceIndex).toBeGreaterThan(targetIndex);
-    expect(rules[50].priority).toBe(5100);
-    expect(rules.every((r, i) => r.priority === (i + 1) * 100 || true)).toBe(true);
-    expect(env.$('[data-pagination]').textContent.replace(/\s+/g, ' ')).toContain('51–60 of 60');
-    void ids;
+    for (let i = 0; i < rules.length; i++) expect(rules[i].priority).toBe((i + 1) * 100);
+    expect(rules[49].id).toBe(ids[50]);
+    expect(rules[50].id).toBe(ids[49]);
   });
 
-  test('deleting the single rule on page 2 clamps back to page 1', async () => {
+  test('deleting the single rule on page 2 confirms then clamps back to page 1', async () => {
     const db = openDatabase(':memory:');
     await seedRules(db, 51);
     const env = await createEnv({ hash: '#/rules', db });
@@ -252,6 +258,8 @@ describe('008 pagination — Rules page', () => {
     env.click(env.$('#page-next'));
     await env.waitFor(() => env.$$('#rules-table tr[data-rule-id]').length === 1, { label: 'rules page 2' });
     env.click(env.$('#rules-table tr[data-rule-id] [data-action="delete"]'));
+    await env.waitFor(() => env.$('#rule-delete-confirm'), { label: 'rule delete modal' });
+    env.click(env.$('#rule-delete-confirm'));
     await env.waitFor(() => env.$$('#rules-table tr[data-rule-id]').length === 50, { label: 'clamped rules page 1' });
     expect(env.$('[data-pagination]').textContent.replace(/\s+/g, ' ')).toContain('1–50 of 50');
     expect(env.$('#page-next').disabled).toBe(true);

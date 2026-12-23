@@ -74,27 +74,29 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
       expect(cells[2].textContent.trim()).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
     }
     expect(env.$('#sessions-card').textContent).toContain(
-      'Forget device signs that browser out and clears its stored Secret Key the next time it connects.'
+      "Sign out ends that session. Forget device clears that browser's stored Secret Key — immediately on this browser, or the next time another browser connects."
     );
+    for (const row of rows) {
+      const buttons = Array.from(row.querySelectorAll('.btn-group.btn-group-sm button'));
+      expect(buttons).toHaveLength(2);
+      expect(buttons.map((b) => b.textContent.trim())).toEqual(['Sign out', 'Forget device']);
+      expect(buttons[0].classList.contains('btn-outline-secondary')).toBe(true);
+      expect(buttons[1].classList.contains('btn-outline-danger')).toBe(true);
+      expect(buttons[0].closest('.btn-group')).toBe(buttons[1].closest('.btn-group'));
+      expect(row.querySelectorAll('.btn-group.btn-group-sm').length).toBe(1);
+    }
     const currentButtons = Array.from(currentRow.querySelectorAll('.btn-group.btn-group-sm button'));
-    expect(currentButtons.map((b) => b.id || b.getAttribute('data-action'))).toEqual([
-      'forget-device-button',
-      'signout',
-    ]);
-    expect(currentButtons[1].classList.contains('btn-outline-danger')).toBe(true);
+    expect(currentButtons.map((b) => b.getAttribute('data-action'))).toEqual(['signout', 'forget-device']);
+    expect(currentButtons[1].id).toBe('forget-device-button');
     const otherButtons = Array.from(otherRow.querySelectorAll('.btn-group.btn-group-sm button'));
     expect(otherButtons.map((b) => b.getAttribute('data-action'))).toEqual(['signout', 'forget-device-remote']);
-    expect(otherButtons.map((b) => b.textContent.trim())).toEqual(['Sign out', 'Forget device']);
-    expect(otherButtons[0].classList.contains('btn-outline-secondary')).toBe(true);
-    expect(otherButtons[1].classList.contains('btn-outline-danger')).toBe(true);
-    expect(otherButtons[0].closest('.btn-group')).toBe(otherButtons[1].closest('.btn-group'));
     const html = env.$('#settings-view').innerHTML;
     expect(html).not.toContain('token_hash');
     expect(html).not.toContain('tokenHash');
     expect(html).not.toContain(env.auth.token);
   });
 
-  test('remembered browser enables Forget this device and shows remembered status', async () => {
+  test('remembered browser enables Forget device and shows remembered status', async () => {
     const env = await createEnv({ hash: '#/settings' });
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'current session row' });
     expect(env.$('#forget-device-button').disabled).toBe(false);
@@ -161,7 +163,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     expect(await env.loader.load('components/encrypted-store').count()).toBe(0);
   }, 20000);
 
-  test('Forget this device requires warning confirmation modal before any storage change', async () => {
+  test('Forget device requires warning confirmation modal before any storage change', async () => {
     const db = await sessionDb();
     const env = await createEnv({ hash: '#/settings', db });
     await env.waitFor(() => env.$('#forget-device-button') && !env.$('#forget-device-button').disabled, {
@@ -171,6 +173,8 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     expect(env.window.localStorage.getItem(key)).toBeTruthy();
     env.click(env.$('#forget-device-button'));
     await env.waitFor(() => env.$('#forget-device-modal'), { label: 'forget warning modal' });
+    expect(env.$('#forget-device-modal .modal-title').textContent.trim()).toBe('Forget device?');
+    expect(env.$('#forget-device-confirm').textContent.trim()).toBe('Forget device');
     expect(env.window.localStorage.getItem(key)).toBeTruthy();
     expect(env.$('#forget-device-modal').textContent).toContain('Secret Key and encrypted data key');
     expect(env.$('#forget-device-modal').textContent).toContain('recovery kit');
@@ -335,7 +339,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     }
   }, 20000);
 
-  test('not-remembered browser disables Forget this device and shows recovery-kit status', async () => {
+  test('not-remembered browser disables Forget device and shows recovery-kit status', async () => {
     const db = openDatabase(':memory:');
     seedUser(db, { email: EMAIL, passwordHash: await hashPassword(PASSWORD) });
     const fixture = await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD });

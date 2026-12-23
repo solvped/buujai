@@ -1,6 +1,6 @@
 # 018 — UX refinements: confirmations, rule ordering, date picker & tag card
 
-> Status: draft
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `001-csv-import.md`, `002-tagging-rules.md`,
 > `003-reporting.md`, `005-transaction-editing.md`, `006-ui-refresh.md`,
@@ -327,7 +327,8 @@ against the existing encrypted store.
      toggle or pressing Enter/Space on it while open toggles it closed): if the
      input parses as a valid date use that month/year, else today's month/year.
      Render month options `Jan`…`Dec` (using
-     `money.formatMonthLabel`), year options around the displayed/current year
+     `money.formatMonthShortLabel`; `formatMonthLabel` is used only for day
+     `aria-label`s), year options around the displayed/current year
      (displayedYear/todayYear ±10, clamped 1900–2200, always including the
      selected year), the Monday-first day grid, selected day (`.selected`,
      `aria-pressed="true"`), and today (`.today`, `aria-current="date"`).

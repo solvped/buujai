@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createEnv } from './env.js';
-import { seedRule, seedTag, seedTransaction, storeFor } from './fixtures.js';
+import { seedRule, seedTag, seedTransaction, selectedOptionValue, storeFor } from './fixtures.js';
 
 function toastTexts(env) {
   return env.$$('.toast-body').map((el) => el.textContent.trim());
@@ -165,6 +165,7 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     expect(env.$('#delete-confirm-text').textContent.trim()).toBe(
       'Delete this transaction? This cannot be undone.'
     );
+    expect(env.fetchLog.filter((f) => f.method === 'DELETE').length).toBe(0);
 
     env.click(env.$('#delete-confirm-button'));
     await env.waitFor(
@@ -224,6 +225,9 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     expect(env.$('#delete-confirm-text').textContent.trim()).toBe(
       'Delete 2 transactions? This cannot be undone.'
     );
+    expect(
+      env.fetchLog.filter((f) => f.method === 'POST' && f.url === '/api/records/batch').length
+    ).toBe(0);
 
     env.click(env.$('#delete-confirm-button'));
     await env.waitFor(
@@ -272,5 +276,187 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
       () => env.$('#app').textContent.includes('No transactions yet. Import a CSV first.'),
       { label: 'empty state row' }
     );
+  });
+
+  test('edit modal uses a themed date field (no native date input) and opens a Monday-first picker', async () => {
+    const db = openDatabase(':memory:');
+    const id = await seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-01', amountMinor: -1000 });
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, id);
+    await openEdit(env, id);
+    expect(env.$('input[type="date"]')).toBeNull();
+    const input = env.$('#edit-occurred-on');
+    expect(input.getAttribute('type')).toBe('text');
+    expect(input.value).toBe('2026-03-01');
+    expect(env.$('#edit-occurred-on-toggle')).toBeTruthy();
+    const panel = env.$('#edit-occurred-on-panel');
+    expect(panel).toBeTruthy();
+    expect(panel.hidden).toBe(true);
+    expect(env.$('#edit-occurred-on-toggle').getAttribute('aria-expanded')).toBe('false');
+
+    const callsBefore = env.fetchLog.length;
+    env.click(env.$('#edit-occurred-on-toggle'));
+    await env.waitFor(() => panel.hidden === false, { label: 'date panel open' });
+    expect(env.$('#edit-occurred-on-toggle').getAttribute('aria-expanded')).toBe('true');
+    expect(env.fetchLog.length).toBe(callsBefore);
+
+    const monthSelect = env.$('#edit-occurred-on-month');
+    const yearSelect = env.$('#edit-occurred-on-year');
+    expect(monthSelect.querySelectorAll('option')).toHaveLength(12);
+    expect(Array.from(monthSelect.querySelectorAll('option')).map((o) => o.textContent.trim())).toEqual([
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ]);
+    expect(selectedOptionValue(monthSelect)).toBe('3');
+    expect(monthSelect.value).toBe('3');
+    expect(selectedOptionValue(yearSelect)).toBe('2026');
+    expect(yearSelect.value).toBe('2026');
+    expect(env.$$('#edit-occurred-on-grid .app-date-blank').length).toBe(6);
+    expect(env.$$('#edit-occurred-on-grid .app-date-day').length).toBe(31);
+    const selectedDay = env.$('#edit-occurred-on-grid .app-date-day[data-date="2026-03-01"]');
+    expect(selectedDay).toBeTruthy();
+    expect(selectedDay.classList.contains('selected')).toBe(true);
+    expect(selectedDay.getAttribute('aria-pressed')).toBe('true');
+    expect(selectedDay.getAttribute('aria-label')).toBe('1 March 2026');
+
+    const calendar = env.loader.load('util/calendar');
+    const today = calendar.parseIsoDate(calendar.todayIso());
+    env.change(yearSelect, String(today.year));
+    env.change(env.$('#edit-occurred-on-month'), String(today.month));
+    await env.waitFor(
+      () => env.$('#edit-occurred-on-grid .app-date-day.today[aria-current="date"]'),
+      { label: 'today cell marked' }
+    );
+    expect(env.$('#edit-occurred-on-grid .app-date-day.today').getAttribute('data-date')).toBe(
+      calendar.todayIso()
+    );
+    void input;
+  });
+
+  test('date picker navigation re-renders the grid without changing input, and clicking a day persists on Save', async () => {
+    const db = openDatabase(':memory:');
+    const id = await seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-01', amountMinor: -1000 });
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, id);
+    await openEdit(env, id);
+    env.click(env.$('#edit-occurred-on-toggle'));
+    await env.waitFor(() => env.$('#edit-occurred-on-panel').hidden === false, { label: 'panel open' });
+    const input = env.$('#edit-occurred-on');
+
+    env.change(env.$('#edit-occurred-on-month'), '2');
+    env.change(env.$('#edit-occurred-on-year'), '2028');
+    await env.waitFor(
+      () =>
+        env.$$('#edit-occurred-on-grid .app-date-day').length === 29 &&
+        env.$('#edit-occurred-on-grid .app-date-day[data-date="2028-02-29"]'),
+      { label: 'Feb 2028 has 29 days' }
+    );
+    expect(input.value).toBe('2026-03-01');
+    expect(selectedOptionValue(env.$('#edit-occurred-on-month'))).toBe('2');
+    expect(selectedOptionValue(env.$('#edit-occurred-on-year'))).toBe('2028');
+
+    env.click(env.$('#edit-occurred-on-next'));
+    await env.waitFor(
+      () => selectedOptionValue(env.$('#edit-occurred-on-month')) === '3' && env.$('#edit-occurred-on-grid .app-date-day[data-date="2028-03-01"]'),
+      { label: 'next month renders March 2028' }
+    );
+    expect(input.value).toBe('2026-03-01');
+
+    env.change(env.$('#edit-occurred-on-month'), '12');
+    env.change(env.$('#edit-occurred-on-year'), '2026');
+    env.click(env.$('#edit-occurred-on-next'));
+    await env.waitFor(
+      () => selectedOptionValue(env.$('#edit-occurred-on-month')) === '1' && selectedOptionValue(env.$('#edit-occurred-on-year')) === '2027',
+      { label: 'December next crosses to January 2027' }
+    );
+
+    env.change(env.$('#edit-occurred-on-year'), '2026');
+    env.change(env.$('#edit-occurred-on-month'), '3');
+    await env.waitFor(() => env.$('#edit-occurred-on-grid .app-date-day[data-date="2026-03-15"]'), {
+      label: 'March 2026 grid again',
+    });
+    env.click(env.$('#edit-occurred-on-grid .app-date-day[data-date="2026-03-15"]'));
+    await env.waitFor(() => env.$('#edit-occurred-on-panel').hidden === true, { label: 'panel closed after day click' });
+    expect(input.value).toBe('2026-03-15');
+    expect(env.$('#edit-occurred-on-toggle').getAttribute('aria-expanded')).toBe('false');
+    expect(env.document.activeElement).toBe(input);
+
+    const callsBefore = env.fetchLog.length;
+    env.click(env.$('#edit-submit'));
+    await env.waitFor(
+      () => env.fetchLog.slice(callsBefore).some((f) => f.method === 'PUT' && f.url === '/api/records/' + id),
+      { label: 'PUT after date change' }
+    );
+    await env.waitFor(() => env.$('#transaction-edit-modal') === null, { label: 'modal closed' });
+    expect(storeFor(env).get(id).occurredOn).toBe('2026-03-15');
+    const call = env.fetchLog.slice(callsBefore).find((f) => f.method === 'PUT' && f.url === '/api/records/' + id);
+    expect(call.body).not.toContain('2026-03-15');
+  });
+
+  test('date picker Clear requires Date, Today sets local today, typing invalid date shows format error and no write', async () => {
+    const db = openDatabase(':memory:');
+    const id = await seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-01', amountMinor: -1000 });
+    const env = await createEnv({ hash: '#/transactions', db });
+    const calendar = env.loader.load('util/calendar');
+    await waitRow(env, id);
+    await openEdit(env, id);
+    const input = env.$('#edit-occurred-on');
+    env.click(env.$('#edit-occurred-on-toggle'));
+    await env.waitFor(() => env.$('#edit-occurred-on-panel').hidden === false, { label: 'panel open' });
+    env.click(env.$('#edit-occurred-on-clear'));
+    await env.waitFor(() => env.$('#edit-occurred-on-panel').hidden === true, { label: 'panel closed after clear' });
+    expect(input.value).toBe('');
+    const putsBefore = env.fetchLog.filter((f) => f.method === 'PUT').length;
+    env.click(env.$('#edit-submit'));
+    await env.waitFor(() => env.$('#edit-error').textContent.includes('Date is required'), {
+      label: 'Date is required error',
+    });
+    expect(env.fetchLog.filter((f) => f.method === 'PUT').length).toBe(putsBefore);
+    expect(env.$('#transaction-edit-modal')).toBeTruthy();
+
+    env.click(env.$('#edit-occurred-on-toggle'));
+    await env.waitFor(() => env.$('#edit-occurred-on-panel').hidden === false, { label: 'panel open on today' });
+    const today = calendar.parseIsoDate(calendar.todayIso());
+    expect(selectedOptionValue(env.$('#edit-occurred-on-month'))).toBe(String(today.month));
+    expect(selectedOptionValue(env.$('#edit-occurred-on-year'))).toBe(String(today.year));
+    env.click(env.$('#edit-occurred-on-today'));
+    await env.waitFor(() => env.$('#edit-occurred-on-panel').hidden === true, { label: 'panel closed after today' });
+    expect(input.value).toBe(calendar.todayIso());
+
+    env.type(input, '2026-02-30');
+    env.click(env.$('#edit-submit'));
+    await env.waitFor(() => env.$('#edit-error').textContent.includes('Enter a valid date (YYYY-MM-DD)'), {
+      label: 'invalid date format error',
+    });
+    expect(env.fetchLog.filter((f) => f.method === 'PUT').length).toBe(putsBefore);
+    expect(env.$('#transaction-edit-modal')).toBeTruthy();
+
+    env.type(input, '2027-04-09');
+    env.click(env.$('#edit-occurred-on-toggle'));
+    await env.waitFor(() => env.$('#edit-occurred-on-panel').hidden === false, { label: 'panel open for typed date' });
+    expect(selectedOptionValue(env.$('#edit-occurred-on-month'))).toBe('4');
+    expect(selectedOptionValue(env.$('#edit-occurred-on-year'))).toBe('2027');
+    expect(
+      env.$('#edit-occurred-on-grid .app-date-day[data-date="2027-04-09"]').classList.contains('selected')
+    ).toBe(true);
+  });
+
+  test('date picker closes on Escape and outside click', async () => {
+    const db = openDatabase(':memory:');
+    const id = await seedTransaction(db, { title: 'Cafe', occurredOn: '2026-03-01', amountMinor: -1000 });
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, id);
+    await openEdit(env, id);
+    env.click(env.$('#edit-occurred-on-toggle'));
+    await env.waitFor(() => env.$('#edit-occurred-on-panel').hidden === false, { label: 'panel open' });
+    env.document.dispatchEvent(new env.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await env.waitFor(() => env.$('#edit-occurred-on-panel').hidden === true, { label: 'panel closed by Escape' });
+    expect(env.$('#edit-occurred-on-toggle').getAttribute('aria-expanded')).toBe('false');
+
+    env.click(env.$('#edit-occurred-on-toggle'));
+    await env.waitFor(() => env.$('#edit-occurred-on-panel').hidden === false, { label: 'panel open again' });
+    env.click(env.$('#edit-title'));
+    await env.waitFor(() => env.$('#edit-occurred-on-panel').hidden === true, {
+      label: 'panel closed by outside click',
+    });
   });
 });

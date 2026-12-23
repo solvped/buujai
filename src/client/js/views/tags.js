@@ -192,32 +192,93 @@ define([
         color: tag ? tag.color : DEFAULT_COLOR,
       },
       function (modalEl, modal) {
-        modalEl.querySelector('#tag-save').addEventListener('click', function () {
-          var alertBox = modalEl.querySelector('#tag-form-alert');
-          alertBox.innerHTML = '';
-          try {
-            var name = normalizeName(modalEl.querySelector('#tag-name').value);
-            var color = normalizeColor(modalEl.querySelector('#tag-color').value);
-            ensureNameFree(name, tag ? tag.id : null);
-            var now = new Date().toISOString();
-            var payload = tag
-              ? { id: tag.id, name: name, color: color, createdAt: tag.createdAt }
-              : { id: crypto.generateRecordId(), name: name, color: color, createdAt: now };
-            store
-              .save('tag', payload)
-              .then(function () {
-                modal.hide();
-                refresh();
-              })
-              .catch(function (err) {
-                alertBox.innerHTML =
-                  '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
-              });
-          } catch (err) {
-            alertBox.innerHTML =
-              '<div class="alert alert-danger py-2">' + escapeHtml(err.message) + '</div>';
+        var alertBox = modalEl.querySelector('#tag-form-alert');
+        var nameInput = modalEl.querySelector('#tag-name');
+        var colorInput = modalEl.querySelector('#tag-color');
+        var saveButton = modalEl.querySelector('#tag-save');
+        var form = modalEl.querySelector('#tag-form');
+        var saving = false;
+
+        function setBusy(busy) {
+          if (!saveButton) return;
+          if (busy) {
+            saveButton.disabled = true;
+            saveButton.innerHTML =
+              '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Save';
+          } else {
+            saveButton.disabled = false;
+            saveButton.textContent = 'Save';
           }
-        });
+        }
+
+        function showFormError(message) {
+          if (!alertBox) return;
+          alertBox.innerHTML =
+            '<div class="alert alert-danger py-2">' +
+            escapeHtml(message || 'Could not save tag') +
+            '</div>';
+        }
+
+        function save() {
+          if (saving) return;
+          if (alertBox) alertBox.innerHTML = '';
+          var name;
+          var color;
+          try {
+            name = normalizeName(nameInput ? nameInput.value : '');
+            color = normalizeColor(colorInput ? colorInput.value : '');
+            ensureNameFree(name, tag ? tag.id : null);
+          } catch (err) {
+            showFormError(err && err.message ? err.message : 'Invalid tag');
+            return;
+          }
+          var now = new Date().toISOString();
+          var payload = tag
+            ? { id: tag.id, name: name, color: color, createdAt: tag.createdAt }
+            : { id: crypto.generateRecordId(), name: name, color: color, createdAt: now };
+          saving = true;
+          setBusy(true);
+          var result;
+          try {
+            result = store.save('tag', payload);
+          } catch (err) {
+            saving = false;
+            setBusy(false);
+            showFormError(err && err.message ? err.message : 'Could not save tag');
+            return;
+          }
+          result
+            .then(function () {
+              modal.hide();
+              refresh();
+            })
+            .catch(function (err) {
+              saving = false;
+              setBusy(false);
+              showFormError(err && err.message ? err.message : 'Could not save tag');
+            });
+        }
+
+        if (saveButton) {
+          saveButton.addEventListener('click', function (event) {
+            if (event) event.preventDefault();
+            save();
+          });
+        }
+        if (nameInput) {
+          nameInput.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              save();
+            }
+          });
+        }
+        if (form) {
+          form.addEventListener('submit', function (event) {
+            event.preventDefault();
+            save();
+          });
+        }
       }
     );
   }
@@ -252,22 +313,59 @@ define([
   }
 
   function doDelete(tag) {
-    deleteTag(tag, false).catch(function (err) {
-      if (err.code !== 'TAG_IN_USE') {
-        showError(err);
-        return;
+    var ruleIds = store
+      .getAll('tag_rule')
+      .filter(function (rule) { return rule.tagId === tag.id; })
+      .map(function (rule) { return rule.id; });
+    showModal(deleteTpl, { name: tag.name, ruleIds: ruleIds }, function (modalEl, modal) {
+      var busy = false;
+      var errorBox = modalEl.querySelector('#tag-delete-alert');
+      var confirm = modalEl.querySelector('#tag-delete-confirm');
+      var cancel = modalEl.querySelector('.modal-footer .btn-secondary');
+      var closeBtn = modalEl.querySelector('.btn-close');
+      function close() {
+        if (!busy) modal.hide();
       }
-      showModal(deleteTpl, { name: tag.name, ruleIds: (err.details && err.details.ruleIds) || [] }, function (modalEl, modal) {
-        modalEl.querySelector('#tag-delete-confirm').addEventListener('click', function () {
-          deleteTag(tag, true)
-            .then(function () {
-              modal.hide();
-            })
-            .catch(function (e) {
-              modalEl.querySelector('#tag-delete-alert').innerHTML =
-                '<div class="alert alert-danger py-2">' + escapeHtml(e.message) + '</div>';
-            });
-        });
+      function onKeydown(event) {
+        if (event && event.key === 'Escape') {
+          event.preventDefault();
+          close();
+        }
+      }
+      modalEl.addEventListener('hidden.bs.modal', function () {
+        if (typeof document !== 'undefined' && document.removeEventListener) {
+          document.removeEventListener('keydown', onKeydown);
+        }
+      });
+      if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('keydown', onKeydown);
+      }
+      if (cancel) cancel.addEventListener('click', close);
+      if (closeBtn) closeBtn.addEventListener('click', close);
+      if (!confirm) return;
+      confirm.addEventListener('click', function () {
+        if (busy) return;
+        busy = true;
+        if (errorBox) errorBox.innerHTML = '';
+        confirm.disabled = true;
+        confirm.innerHTML =
+          '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Delete';
+        deleteTag(tag, ruleIds.length > 0)
+          .then(function () {
+            busy = false;
+            modal.hide();
+          })
+          .catch(function (err) {
+            busy = false;
+            confirm.disabled = false;
+            confirm.textContent = ruleIds.length > 0 ? 'Delete and its rules' : 'Delete';
+            if (errorBox) {
+              errorBox.innerHTML =
+                '<div class="alert alert-danger py-2">' +
+                escapeHtml(err && err.message ? err.message : 'Could not delete tag') +
+                '</div>';
+            }
+          });
       });
     });
   }

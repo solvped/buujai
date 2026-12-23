@@ -52,18 +52,20 @@ describe('007 report overview refinements — utilities', () => {
   });
 });
 
-describe('007.1 tag legend view-model helpers', () => {
+describe('007.1/018 tag legend view-model helpers', () => {
   test('orders tags by selected series descending then name ascending', () => {
     const rows = legendRows();
     const expense = tagLegend.buildLegend(rows, null, { series: 'expense', currency: 'EUR' });
-    expect(expense.tags.map((t) => t.name)).toEqual(['zeta', 'beta', 'eta', 'epsilon', 'alpha']);
-    expect(expense.tags.map((t) => t.valueDisplay)).toEqual(['€40.00', '€30.00', '€25.00', '€20.00', '€10.00']);
+    expect(tagLegend.TOP_N).toBe(4);
+    expect(tagLegend.MAX_EXPANDED_TAGS).toBe(6);
+    expect(expense.tags.map((t) => t.name)).toEqual(['zeta', 'beta', 'eta', 'epsilon']);
+    expect(expense.tags.map((t) => t.valueDisplay)).toEqual(['€40.00', '€30.00', '€25.00', '€20.00']);
 
     const income = tagLegend.buildLegend(rows, null, { series: 'income', currency: 'EUR' });
-    expect(income.tags.map((t) => t.name).slice(0, 2)).toEqual(['gamma', 'alpha']);
+    expect(income.tags.map((t) => t.name)).toEqual(['gamma', 'alpha']);
   });
 
-  test('shows top 5, sums hidden rows into Others, and formats net values signed', () => {
+  test('collapsed legend shows top 4 + Others + Untagged and slices max out at 6', () => {
     const rows = legendRows();
     const untagged = { expenseMinor: 500, incomeMinor: 0, netMinor: -500, transactionCount: 2 };
 
@@ -72,47 +74,104 @@ describe('007.1 tag legend view-model helpers', () => {
       currency: 'EUR',
       expanded: false,
     });
-    expect(expense.tags).toHaveLength(5);
+    expect(expense.tags).toHaveLength(4);
     expect(expense.showOthers).toBe(true);
     expect(expense.showCollapse).toBe(false);
-    expect(expense.others.valueDisplay).toBe('€10.00');
+    expect(expense.others.valueDisplay).toBe('€20.00');
+    expect(expense.untagged.show).toBe(true);
     expect(expense.untagged.valueDisplay).toBe('€5.00');
     expect(expense.untagged.transactionCount).toBe(2);
     expect(expense.total).toBe(13500 + 500);
-
-    const net = tagLegend.buildLegend(rows, untagged, {
-      series: 'net',
-      currency: 'EUR',
-      expanded: false,
+    expect(expense.slices.map((s) => s.label)).toEqual([
+      'zeta',
+      'beta',
+      'eta',
+      'epsilon',
+      'Others',
+      'Untagged',
+    ]);
+    expect(expense.slices.map((s) => s.value)).toEqual([4000, 3000, 2500, 2000, 2000, 500]);
+    expect(expense.slices[4]).toEqual({
+      label: 'Others',
+      value: 2000,
+      color: '#d1d5db',
+      meta: { kind: 'others' },
     });
-    expect(net.tags.map((t) => t.name)).toEqual(['gamma', 'alpha', 'delta', 'epsilon', 'eta']);
-    expect(net.tags[0].valueDisplay).toBe('+€75.00');
-    expect(net.tags[2].valueDisplay).toBe('\u2212€5.00');
-    // Hidden beta (-3000) + zeta (-4000) = -7000.
-    expect(net.others.valueDisplay).toBe('\u2212€70.00');
-    expect(net.untagged.valueDisplay).toBe('\u2212€5.00');
+    expect(expense.slices[5]).toEqual({
+      label: 'Untagged',
+      value: 500,
+      color: '#9aa1ac',
+      meta: { kind: 'untagged' },
+    });
+    expect(expense.slices[0].meta).toEqual({ kind: 'tag', tagId: 6 });
   });
 
-  test('expanded shows all tags with Show fewer and no Others', () => {
+  test('four nonzero rows show no Others', () => {
+    const four = legendRows().slice(0, 4);
+    const legend = tagLegend.buildLegend(four, null, { series: 'expense', currency: 'EUR' });
+    expect(legend.tags).toHaveLength(4);
+    expect(legend.showOthers).toBe(false);
+    expect(legend.showCollapse).toBe(false);
+    expect(legend.slices.map((s) => s.label)).toEqual(['beta', 'alpha', 'delta', 'gamma']);
+  });
+
+  test('expanded caps visible tags at 6, shows Show fewer and no Others; slices stay collapsed', () => {
     const rows = legendRows();
     const expanded = tagLegend.buildLegend(rows, null, {
       series: 'expense',
       currency: 'EUR',
       expanded: true,
     });
-    expect(expanded.tags).toHaveLength(7);
+    expect(expanded.tags).toHaveLength(6);
+    expect(expanded.tags.map((t) => t.name)).toEqual(['zeta', 'beta', 'eta', 'epsilon', 'alpha', 'delta']);
     expect(expanded.showOthers).toBe(false);
     expect(expanded.showCollapse).toBe(true);
+    expect(expanded.slices.map((s) => s.label)).toEqual(['zeta', 'beta', 'eta', 'epsilon', 'Others']);
+  });
 
-    const five = rows.slice(0, 5);
-    const notExpandable = tagLegend.buildLegend(five, null, {
+  test('zero selected-series rows are hidden except active filter rows in tags, not slices', () => {
+    const rows = legendRows();
+    const income = tagLegend.buildLegend(rows, { expenseMinor: 500, incomeMinor: 0, transactionCount: 2 }, {
+      series: 'income',
+      currency: 'EUR',
+    });
+    expect(income.tags.map((t) => t.name)).toEqual(['gamma', 'alpha']);
+    expect(income.slices.map((s) => s.label)).toEqual(['gamma', 'alpha']);
+    expect(income.untagged.show).toBe(false);
+    expect(income.untagged.valueDisplay).toBe('€0.00');
+
+    const activeUntagged = tagLegend.buildLegend(rows, { expenseMinor: 500, incomeMinor: 0, transactionCount: 2 }, {
+      series: 'income',
+      currency: 'EUR',
+      filter: { tags: [], untagged: true },
+    });
+    expect(activeUntagged.untagged.show).toBe(true);
+    expect(activeUntagged.untagged.active).toBe(true);
+    expect(activeUntagged.slices.some((s) => s.label === 'Untagged')).toBe(false);
+
+    const zeroRow = { tagId: 99, name: 'zero', color: '#999999', expenseMinor: 0, incomeMinor: 100, transactionCount: 1 };
+    const activeZero = tagLegend.buildLegend(rows.concat([zeroRow]), null, {
       series: 'expense',
       currency: 'EUR',
-      expanded: true,
+      filter: { tags: [99], untagged: false },
     });
-    expect(notExpandable.tags).toHaveLength(5);
-    expect(notExpandable.showOthers).toBe(false);
-    expect(notExpandable.showCollapse).toBe(false);
+    const activeRow = activeZero.tags.find((t) => t.tagId === 99);
+    expect(activeRow).toBeTruthy();
+    expect(activeRow.active).toBe(true);
+    expect(activeRow.valueDisplay).toBe('€0.00');
+    expect(activeZero.slices.some((s) => s.meta && s.meta.tagId === 99)).toBe(false);
+  });
+
+  test('net series falls back to expense behavior and formatValue uses formatMinor', () => {
+    const rows = legendRows();
+    const net = tagLegend.buildLegend(rows, null, {
+      series: 'net',
+      currency: 'EUR',
+    });
+    expect(net.tags.map((t) => t.name)).toEqual(['zeta', 'beta', 'eta', 'epsilon']);
+    expect(net.tags[0].valueDisplay).toBe('€40.00');
+    expect(tagLegend.formatValue(500, 'net', 'EUR')).toBe('€5.00');
+    expect(tagLegend.formatValue(500, 'income', 'EUR')).toBe('€5.00');
   });
 
   test('marks active legend items only for an exact single-tag or untagged-only filter', () => {

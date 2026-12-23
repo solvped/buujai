@@ -11,7 +11,10 @@
   {{#if showZk}}
     <div id="auth-hero-zk" class="auth-hero-zk">
       <svg class="app-icon" aria-hidden="true" focusable="false"><use href="#icon-privacy"></use></svg>
-      <div><strong>Zero-knowledge encryption.</strong> Your data is <strong>encrypted in your browser</strong>. Only <strong>your password and Secret Key</strong> can decrypt it — never the server.</div>
+      <div class="auth-hero-zk-body">
+        <strong class="auth-hero-zk-title">Zero-knowledge encryption</strong>
+        <span class="auth-hero-zk-text">Buujai can't decrypt your Vault without your key, which is derived from your account password and Secret Key.</span>
+      </div>
     </div>
   {{/if}}
   <div class="auth-hero-art" aria-hidden="true"></div>

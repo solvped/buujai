@@ -25,6 +25,7 @@ define(function () {
     'net',
     'logout',
     'inbox',
+    'calendar',
   ];
 
   var STROKE_ATTRS =
@@ -122,6 +123,13 @@ define(function () {
       '>' +
       '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/>' +
       '<path d="M5.5 5h13l3.5 7v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>' +
+      '</symbol>',
+    calendar:
+      '<symbol id="icon-calendar" viewBox="0 0 24 24" ' +
+      STROKE_ATTRS +
+      '>' +
+      '<rect x="3" y="5" width="18" height="16" rx="2"/>' +
+      '<path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/>' +
       '</symbol>',
   };
 

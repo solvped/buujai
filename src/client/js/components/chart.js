@@ -583,13 +583,38 @@ define(['chart', '../util/money', '../util/theme'], function (Chart, money, them
    */
   function doughnutData(opts, palette) {
     var signed = Boolean(opts.signed);
-    var items = opts.labels.map(function (label, i) {
-      var rawColor = opts.colors[i] || palette.untagged;
+    var items;
+    if (Array.isArray(opts.slices)) {
+      items = opts.slices.map(function (slice) {
+        var rawColor = slice.color || palette.untagged;
+        var role = paletteRoleOf(rawColor);
+        return {
+          label: slice.label,
+          value: slice.value,
+          color: role ? palette[role] : rawColor,
+          meta: slice.meta,
+        };
+      });
+      return {
+        sliced: items,
+        labels: items.map(function (item) {
+          return item.label;
+        }),
+        values: items.map(function (item) {
+          return signed ? Math.abs(item.value) : item.value;
+        }),
+        colors: items.map(function (item) {
+          return item.color;
+        }),
+      };
+    }
+    items = (opts.labels || []).map(function (label, i) {
+      var rawColor = (opts.colors && opts.colors[i]) || palette.untagged;
       var role = paletteRoleOf(rawColor);
       var color = role ? palette[role] : rawColor;
       return {
         label: label,
-        value: opts.values[i],
+        value: opts.values ? opts.values[i] : 0,
         color: color,
       };
     });
@@ -609,6 +634,41 @@ define(['chart', '../util/money', '../util/theme'], function (Chart, money, them
   }
 
   /**
+   * @param {object} state
+   * @returns {function(object, Array<object>): void}
+   */
+  function doughnutClickHandler(state) {
+    return function (event, elements) {
+      if (!Array.isArray(elements) || elements.length === 0) return;
+      var first = elements[0];
+      var index =
+        first && first.index !== undefined
+          ? first.index
+          : first && first.dataIndex !== undefined
+            ? first.dataIndex
+            : undefined;
+      if (index === undefined || index === null) return;
+      var item = state.sliced ? state.sliced[index] : null;
+      if (!item) return;
+      var callback = state.opts && state.opts.onClick;
+      if (typeof callback === 'function') callback(item.meta, item);
+    };
+  }
+
+  /**
+   * @param {object} state
+   * @returns {function(object, Array<object>, object): void}
+   */
+  function doughnutHoverHandler(state) {
+    return function (event, elements, chart) {
+      var canvas = chart && chart.canvas ? chart.canvas : state.canvas;
+      if (!canvas || !canvas.style) return;
+      var over = Array.isArray(elements) && elements.length > 0;
+      canvas.style.cursor = over ? 'pointer' : '';
+    };
+  }
+
+  /**
    * @param {HTMLCanvasElement} canvas
    * @param {{labels: string[], values: number[], colors: string[], currency: string,
    *   showLegend?: boolean, signed?: boolean}} opts
@@ -618,10 +678,11 @@ define(['chart', '../util/money', '../util/theme'], function (Chart, money, them
     var existing = prepare(canvas, 'doughnut');
     var state = existing ? states.get(canvas) : null;
     if (!state) {
-      state = { type: 'doughnut', opts: opts, sliced: [] };
+      state = { type: 'doughnut', opts: opts, sliced: [], canvas: canvas };
       states.set(canvas, state);
     } else {
       state.opts = opts;
+      state.canvas = canvas;
     }
     var computed = doughnutData(opts, palette);
     state.sliced = computed.sliced;
@@ -642,6 +703,12 @@ define(['chart', '../util/money', '../util/theme'], function (Chart, money, them
       options.cutout = '70%';
       options.responsive = true;
       options.maintainAspectRatio = false;
+      options.onHover = doughnutHoverHandler(state);
+      if (typeof opts.onClick === 'function') {
+        options.onClick = doughnutClickHandler(state);
+      } else if ('onClick' in options) {
+        delete options.onClick;
+      }
       if (!options.plugins) options.plugins = {};
       var nextLegend = doughnutLegend(opts);
       var currentLegend =
@@ -660,6 +727,20 @@ define(['chart', '../util/money', '../util/theme'], function (Chart, money, them
       return existing;
     }
 
+    var instanceOptions = {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '70%',
+      animation: animationOptions(),
+      onHover: doughnutHoverHandler(state),
+      plugins: {
+        legend: doughnutLegend(opts),
+        tooltip: tooltip,
+      },
+    };
+    if (typeof opts.onClick === 'function') {
+      instanceOptions.onClick = doughnutClickHandler(state);
+    }
     var instance = new Chart(canvas.getContext('2d'), {
       type: 'doughnut',
       data: {
@@ -673,16 +754,7 @@ define(['chart', '../util/money', '../util/theme'], function (Chart, money, them
           },
         ],
       },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        cutout: '70%',
-        animation: animationOptions(),
-        plugins: {
-          legend: doughnutLegend(opts),
-          tooltip: tooltip,
-        },
-      },
+      options: instanceOptions,
     });
     instances.set(canvas, instance);
     live.set(canvas, state);

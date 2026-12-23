@@ -324,6 +324,153 @@ code {
   box-shadow: 0 0 0 0.2rem var(--buu-accent-soft-2);
 }
 
+/* Themed date picker (018) */
+
+.app-date-field {
+  position: relative;
+}
+
+.app-date-control {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.app-date-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.app-date-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.65rem;
+  border-radius: var(--buu-radius-field);
+  border: 1px solid var(--buu-border);
+  background-color: var(--buu-surface-subtle);
+  color: var(--buu-ink-soft);
+}
+
+.app-date-toggle .app-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.app-date-panel[hidden] {
+  display: none;
+}
+
+.app-date-panel {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  z-index: 1055;
+  width: min(20rem, 100%);
+  background-color: var(--buu-surface);
+  border: 1px solid var(--buu-border);
+  border-radius: var(--buu-radius-field);
+  box-shadow: var(--buu-shadow-pop);
+  padding: 0.75rem;
+}
+
+.app-date-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+
+.app-date-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 2.1rem;
+  padding: 0.2rem 0.5rem;
+  background-color: var(--buu-surface-subtle);
+  color: var(--buu-ink);
+  border: 1px solid var(--buu-border);
+  border-radius: var(--buu-radius-field);
+  font-size: 0.82rem;
+  box-shadow: none;
+}
+
+.app-date-select:focus {
+  border-color: var(--buu-accent);
+  background-color: var(--buu-surface);
+  box-shadow: 0 0 0 0.2rem var(--buu-accent-soft-2);
+  outline: none;
+}
+
+.app-date-nav {
+  flex: 0 0 auto;
+}
+
+.app-date-weekdays,
+.app-date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.15rem;
+}
+
+.app-date-weekdays {
+  margin-bottom: 0.2rem;
+  color: var(--buu-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.app-date-day {
+  appearance: none;
+  border: 0;
+  background-color: transparent;
+  color: var(--buu-ink);
+  font: inherit;
+  font-size: 0.82rem;
+  border-radius: 10px;
+  min-height: 2rem;
+  padding: 0;
+  cursor: pointer;
+}
+
+.app-date-day:hover {
+  background-color: var(--buu-surface-hover);
+}
+
+.app-date-day:focus-visible {
+  outline: 2px solid var(--buu-accent);
+  outline-offset: 1px;
+}
+
+.app-date-day.today {
+  background-color: var(--buu-surface-subtle);
+  color: var(--buu-ink);
+  box-shadow: inset 0 0 0 1px var(--buu-border-strong);
+}
+
+.app-date-day.selected {
+  background-color: var(--buu-accent);
+  color: var(--buu-on-accent, #ffffff);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--buu-accent-strong);
+}
+
+.app-date-day.selected:hover {
+  background-color: var(--buu-accent);
+}
+
+.app-date-blank {
+  min-height: 2rem;
+}
+
+.app-date-panel-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
 /* ------------------------------------------------------------------------- */
 /* Cards                                                                     */
 /* ------------------------------------------------------------------------- */
@@ -1070,6 +1217,19 @@ code {
 
 .auth-hero-zk strong {
   color: #ffffff;
+}
+
+.auth-hero-zk-body {
+  min-width: 0;
+}
+
+.auth-hero-zk-title {
+  display: block;
+  white-space: nowrap;
+}
+
+.auth-hero-zk-text {
+  display: block;
 }
 
 .app-session-badge {

@@ -37,7 +37,6 @@ define([
       pattern: isEdit ? rule.pattern : '',
       flags: isEdit && rule.flags != null ? rule.flags : 'i',
       caseSensitive: isEdit ? rule.caseSensitive : false,
-      priority: isEdit ? rule.priority : '',
       enabled: isEdit ? rule.enabled : true,
     };
     container.innerHTML = formTpl(view);
@@ -59,7 +58,6 @@ define([
     }
 
     function readForm() {
-      var priorityRaw = modalEl.querySelector('#rule-priority').value;
       var tagValue = modalEl.querySelector('#rule-tag').value;
       return {
         tagId: tagValue ? tagValue : null,
@@ -67,7 +65,6 @@ define([
         pattern: modalEl.querySelector('#rule-pattern').value,
         flags: matchSelect.value === 'regex' ? modalEl.querySelector('#rule-flags').value : null,
         caseSensitive: modalEl.querySelector('#rule-case').checked,
-        priority: priorityRaw === '' ? undefined : Number(priorityRaw),
         enabled: modalEl.querySelector('#rule-enabled').checked,
       };
     }
@@ -94,7 +91,7 @@ define([
       scheduleSimulate();
     });
     toggleGroups();
-    ['#rule-pattern', '#rule-flags', '#rule-priority', '#rule-tag'].forEach(function (selector) {
+    ['#rule-pattern', '#rule-flags', '#rule-tag'].forEach(function (selector) {
       var node = modalEl.querySelector(selector);
       if (!node) return;
       node.addEventListener('input', scheduleSimulate);

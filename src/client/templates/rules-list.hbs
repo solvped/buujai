@@ -12,8 +12,6 @@
     <table class="table table-hover align-middle" id="rules-table">
       <thead>
         <tr>
-          <th style="width: 2rem"></th>
-          <th style="width: 5rem">Priority</th>
           <th>Tag</th>
           <th>Match</th>
           <th>Pattern</th>
@@ -23,9 +21,7 @@
       </thead>
       <tbody>
         {{#each rules}}
-          <tr draggable="true" data-rule-id="{{this.id}}">
-            <td class="text-muted" style="cursor: grab">&#8942;&#8942;</td>
-            <td>{{this.priority}}</td>
+          <tr data-rule-id="{{this.id}}">
             <td>{{> tag-chip this.tag}}</td>
             <td><code>{{this.match}}</code>{{#if this.flags}} <span class="text-muted">/{{this.flags}}</span>{{/if}}</td>
             <td><code>{{this.pattern}}</code></td>
@@ -36,6 +32,8 @@
             </td>
             <td class="text-end">
               <div class="btn-group btn-group-sm">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-action="up"{{#if this.isFirst}} disabled{{/if}}>Move up</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-action="down"{{#if this.isLast}} disabled{{/if}}>Move down</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" data-action="edit">Edit</button>
                 <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete">Delete</button>
               </div>
@@ -43,7 +41,7 @@
           </tr>
         {{/each}}
         {{#unless rules.length}}
-          <tr><td colspan="7" class="text-muted text-center py-4">No rules yet.</td></tr>
+          <tr><td colspan="5" class="text-muted text-center py-4">No rules yet.</td></tr>
         {{/unless}}
       </tbody>
     </table>

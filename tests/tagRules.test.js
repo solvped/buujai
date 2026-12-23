@@ -59,8 +59,46 @@ describe('tag rule validation', () => {
     try { validateRuleInput({ tagId: TAG1, match: 'contains', pattern: '' }, ctx); } catch (e) { expect(e.code).toBe('INVALID_PATTERN'); }
     try { validateRuleInput({ tagId: TAG1, match: 'contains', pattern: 'x'.repeat(257) }, ctx); } catch (e) { expect(e.code).toBe('INVALID_PATTERN'); }
     try { validateRuleInput({ tagId: TAG1, match: 'nope', pattern: 'x' }, ctx); } catch (e) { expect(e.code).toBe('INVALID_MATCH'); }
-    try { validateRuleInput({ tagId: TAG1, match: 'contains', pattern: 'x', priority: 10001 }, ctx); } catch (e) { expect(e.code).toBe('INVALID_PRIORITY'); }
+    try { validateRuleInput({ tagId: TAG1, match: 'contains', pattern: 'x', priority: -1 }, ctx); } catch (e) {
+      expect(e.code).toBe('INVALID_PRIORITY');
+      expect(e.message).toBe('priority must be a non-negative integer');
+      expect(e.status).toBe(422);
+    }
+    try { validateRuleInput({ tagId: TAG1, match: 'contains', pattern: 'x', priority: 1.5 }, ctx); } catch (e) {
+      expect(e.code).toBe('INVALID_PRIORITY');
+    }
+    expect(validateRuleInput({ tagId: TAG1, match: 'contains', pattern: 'x', priority: 0 }, ctx).priority).toBe(0);
+    expect(validateRuleInput({ tagId: TAG1, match: 'contains', pattern: 'x', priority: 100 }, ctx).priority).toBe(100);
     try { validateRuleInput({ tagId: '9'.repeat(32), match: 'contains', pattern: 'x' }, ctx); } catch (e) { expect(e.code).toBe('TAG_NOT_FOUND'); }
+  });
+
+  test('nextPriority ignores negative legacy priorities and returns max + 100', () => {
+    expect(tagRules.nextPriority([])).toBe(100);
+    expect(tagRules.nextPriority([rule({ priority: -5 }), rule({ id: 'r2', priority: -100 })])).toBe(100);
+    expect(tagRules.nextPriority([rule({ priority: -5 }), rule({ id: 'r2', priority: 200 })])).toBe(300);
+  });
+
+  test('editing a legacy negative rule without an input priority normalizes it to 0', () => {
+    const current = rule({ priority: -5 });
+    const validated = validateRuleInput(
+      { tagId: TAG1, match: 'contains', pattern: 'rewe' },
+      { tags: TAGS, rules: [current], current }
+    );
+    expect(validated.priority).toBe(0);
+    const kept = validateRuleInput(
+      { tagId: TAG1, match: 'contains', pattern: 'rewe' },
+      { tags: TAGS, rules: [rule({ priority: 400 })], current: rule({ priority: 400 }) }
+    );
+    expect(kept.priority).toBe(400);
+    try {
+      validateRuleInput(
+        { tagId: TAG1, match: 'contains', pattern: 'rewe', priority: -5 },
+        { tags: TAGS, rules: [current], current }
+      );
+      throw new Error('should fail');
+    } catch (err) {
+      expect(err.code).toBe('INVALID_PRIORITY');
+    }
   });
 
   test('accepts valid rules, defaults regex flags to i, clears non-regex flags, assigns next priority', () => {
@@ -187,6 +225,35 @@ describe('tag rule re-application', () => {
     } catch (err) {
       expect(err.code).toBe('INVALID_ORDER');
     }
+  });
+
+  test('reorderRules supports more than 100 rules with priorities 100..10100', () => {
+    const records = loader.load('util/records');
+    const rules = [];
+    for (let i = 1; i <= 101; i++) {
+      rules.push(rule({ id: 'r' + i, priority: i * 100 }));
+    }
+    const ids = rules.map((r) => r.id).reverse();
+    const res = reorderRules(rules, ids, NOW);
+    expect(res.rules[0].priority).toBe(100);
+    expect(res.rules[100].priority).toBe(10100);
+    res.rules.forEach((r, index) => {
+      expect(r.priority).toBe((index + 1) * 100);
+      const payload = {
+        v: 1,
+        kind: 'tag_rule',
+        tagId: TAG1,
+        match: r.match,
+        pattern: r.pattern,
+        flags: r.flags,
+        caseSensitive: r.caseSensitive,
+        priority: r.priority,
+        enabled: r.enabled,
+        createdAt: NOW,
+        updatedAt: NOW,
+      };
+      expect(records.validateRecord('tag_rule', payload)).toBe(true);
+    });
   });
 });
 

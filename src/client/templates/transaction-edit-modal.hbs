@@ -10,7 +10,31 @@
         <form id="transaction-edit-form" novalidate>
           <div class="mb-3">
             <label class="form-label" for="edit-occurred-on">Date</label>
-            <input type="date" class="form-control" id="edit-occurred-on" value="{{occurredOn}}" />
+            <div class="app-date-field" data-date-field>
+              <div class="app-date-control">
+                <input type="text" class="form-control app-date-input" id="edit-occurred-on"
+                       value="{{occurredOn}}" inputmode="numeric" maxlength="10"
+                       placeholder="YYYY-MM-DD" autocomplete="off" aria-haspopup="dialog" aria-expanded="false" />
+                <button type="button" class="btn btn-outline-secondary app-date-toggle"
+                        id="edit-occurred-on-toggle" aria-label="Choose date" aria-controls="edit-occurred-on-panel" aria-expanded="false">
+                  <svg class="app-icon" aria-hidden="true" focusable="false"><use href="#icon-calendar"></use></svg>
+                </button>
+              </div>
+              <div class="app-date-panel" id="edit-occurred-on-panel" role="dialog" aria-label="Choose date" hidden>
+                <div class="app-date-panel-head">
+                  <button type="button" class="btn btn-sm btn-outline-secondary app-date-nav" id="edit-occurred-on-prev" aria-label="Previous month">&lsaquo;</button>
+                  <select class="form-select app-date-select" id="edit-occurred-on-month" aria-label="Month"></select>
+                  <select class="form-select app-date-select" id="edit-occurred-on-year" aria-label="Year"></select>
+                  <button type="button" class="btn btn-sm btn-outline-secondary app-date-nav" id="edit-occurred-on-next" aria-label="Next month">&rsaquo;</button>
+                </div>
+                <div class="app-date-weekdays" aria-hidden="true"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+                <div class="app-date-grid" id="edit-occurred-on-grid"></div>
+                <div class="app-date-panel-foot">
+                  <button type="button" class="btn btn-sm btn-outline-secondary" id="edit-occurred-on-today">Today</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" id="edit-occurred-on-clear">Clear</button>
+                </div>
+              </div>
+            </div>
           </div>
           <div class="mb-3">
             <label class="form-label" for="edit-title">Title</label>

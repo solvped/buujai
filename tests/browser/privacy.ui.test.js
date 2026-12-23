@@ -204,6 +204,14 @@ describe('011 Redaction view — rules CRUD, scrub & redirect', () => {
       'Alpha',
       'Beta',
     ]);
+    const firstRow = env.$('tr[data-redaction-rule-id="' + rule1 + '"]');
+    const secondRow = env.$('tr[data-redaction-rule-id="' + rule2 + '"]');
+    expect(firstRow.querySelector('[data-action="up"]').textContent.trim()).toBe('Move up');
+    expect(firstRow.querySelector('[data-action="down"]').textContent.trim()).toBe('Move down');
+    expect(secondRow.querySelector('[data-action="up"]').textContent.trim()).toBe('Move up');
+    expect(secondRow.querySelector('[data-action="down"]').textContent.trim()).toBe('Move down');
+    expect(firstRow.querySelector('[data-action="up"]').disabled).toBe(true);
+    expect(secondRow.querySelector('[data-action="down"]').disabled).toBe(true);
     const writesBefore = recordWrites(env).length;
     env.click(env.$('tr[data-redaction-rule-id="' + rule1 + '"] [data-action="down"]'));
     await env.waitFor(() => recordWrites(env).length > writesBefore, { label: 'reorder batch write' });
@@ -230,10 +238,12 @@ describe('011 Redaction view — rules CRUD, scrub & redirect', () => {
     );
     expect(toastTexts(env)).toContain('Redaction rule updated');
 
+    const writesBeforeDelete = recordWrites(env).length;
     env.click(env.$('tr[data-redaction-rule-id="' + rule2 + '"] [data-action="delete"]'));
     await env.waitFor(() => env.$('#redaction-delete-modal'), { label: 'delete modal' });
     expect(env.$('#redaction-delete-text').textContent).toBe('Delete this redaction rule? This cannot be undone.');
     expect(env.$('#redaction-delete-modal').textContent).toContain('Beta');
+    expect(recordWrites(env).length).toBe(writesBeforeDelete);
     env.click(env.$('#redaction-delete-confirm'));
     await waitForRuleRows(env, 1);
     expect(toastTexts(env)).toContain('Redaction rule deleted');

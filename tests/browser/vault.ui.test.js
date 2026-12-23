@@ -48,12 +48,21 @@ describe('010 auth zero-knowledge promotion & recovery kit', () => {
     expect(zk).toBeTruthy();
     expect(zk.classList.contains('auth-hero-zk')).toBe(true);
     expect(zk.querySelector('svg use[href="#icon-privacy"]')).toBeTruthy();
-    expect(zk.textContent).toContain('Zero-knowledge encryption.');
-    expect(zk.textContent).toContain('encrypted in your browser');
-    expect(zk.textContent).toContain('your password and Secret Key');
+    const zkTitle = zk.querySelector('strong.auth-hero-zk-title');
+    const zkText = zk.querySelector('.auth-hero-zk-text');
+    expect(zkTitle).toBeTruthy();
+    expect(zkTitle.textContent.trim()).toBe('Zero-knowledge encryption');
+    expect(zkText).toBeTruthy();
+    expect(zkText.textContent).toContain(
+      "Buujai can't decrypt your Vault without your key, which is derived from your account password and Secret Key."
+    );
+    expect(zkText.closest('.auth-hero-zk-body')).toBeTruthy();
+    expect(hero.textContent).not.toContain('Your data is encrypted in your browser');
+    expect(hero.textContent).not.toContain('Only your password and Secret Key can decrypt it');
     const loginForm = loginEnv.$('#login-form');
     expect(loginForm.closest('.auth-card')).toBeTruthy();
-    expect(loginForm.closest('.auth-card').textContent).not.toContain('Zero-knowledge encryption.');
+    expect(loginForm.closest('.auth-card').textContent).not.toContain('Zero-knowledge encryption');
+    expect(loginForm.closest('.auth-card').querySelector('#auth-hero-zk')).toBeNull();
     const loginCalls = loginEnv.fetchLog.length;
     await sleep(30);
     expect(loginEnv.fetchLog.length).toBe(loginCalls);

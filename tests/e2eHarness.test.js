@@ -37,6 +37,7 @@ const VALID_IDS = [
   'reports-charts',
   'reports-live-updates',
   'theme-dark-mode',
+  'ux-refinements',
 ];
 
 const TMP_BASE = fs.existsSync('/tmp/opencode') ? '/tmp/opencode' : os.tmpdir();
