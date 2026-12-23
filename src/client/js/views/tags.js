@@ -8,13 +8,14 @@ define([
   '../util/crypto',
   '../util/tag-rules',
   '../components/encrypted-store',
+  '../components/modal-focus',
   'bootstrap',
   'hbs!templates/tags-list',
   'hbs!templates/tag-form',
   'hbs!templates/tag-delete-modal',
   'hbs!templates/tag-merge-modal',
   'hbs!templates/partials/pagination',
-], function (toast, pagination, crypto, tagRules, store, bootstrap, listTpl, formTpl, deleteTpl, mergeTpl) {
+], function (toast, pagination, crypto, tagRules, store, modalFocus, bootstrap, listTpl, formTpl, deleteTpl, mergeTpl) {
   'use strict';
 
   var MAX_NAME_LENGTH = 64;
@@ -152,7 +153,7 @@ define([
     var modal = new bootstrap.Modal(modalEl);
     modalEl.addEventListener('hidden.bs.modal', function () { container.innerHTML = ''; });
     if (wire) wire(modalEl, modal);
-    modal.show();
+    modalFocus.show(modal, modalEl);
   }
 
   function normalizeName(raw) {

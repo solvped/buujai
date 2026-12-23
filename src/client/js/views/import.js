@@ -15,6 +15,7 @@ define([
   '../util/crypto',
   '../components/encrypted-store',
   '../components/account-settings',
+  '../components/modal-focus',
   'bootstrap',
   'hbs!templates/import-wizard',
   'hbs!templates/import-step-file',
@@ -37,6 +38,7 @@ define([
   crypto,
   store,
   accountSettings,
+  modalFocus,
   bootstrap,
   importWizardTpl,
   importStepFileTpl,
@@ -795,7 +797,7 @@ define([
     modalEl.addEventListener('hidden.bs.modal', function () {
       modalEl.remove();
     });
-    modal.show();
+    modalFocus.show(modal, modalEl);
   }
 
   return {

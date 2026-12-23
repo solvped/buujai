@@ -34,6 +34,7 @@ const VALID_IDS = [
   'auth-setup-recovery-kit',
   'csv-import',
   'layout-shell',
+  'modal-autofocus',
   'reports-charts',
   'reports-live-updates',
   'theme-dark-mode',

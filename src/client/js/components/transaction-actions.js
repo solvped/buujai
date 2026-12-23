@@ -11,10 +11,11 @@ define([
   '../util/toast',
   './tag-chips',
   './date-picker',
+  './modal-focus',
   'bootstrap',
   'hbs!templates/transaction-edit-modal',
   'hbs!templates/transaction-delete-modal',
-], function (store, accountSettings, transactionsUtil, money, calendar, toast, tagChips, datePicker, bootstrap, editTpl, deleteTpl) {
+], function (store, accountSettings, transactionsUtil, money, calendar, toast, tagChips, datePicker, modalFocus, bootstrap, editTpl, deleteTpl) {
   'use strict';
 
   /** @param {unknown} value @returns {string} */
@@ -164,7 +165,7 @@ define([
           submitEdit(modalEl, modal, transaction);
         });
       }
-      modal.show();
+      modalFocus.show(modal, modalEl);
     }
 
     function openTagEditor(transaction) {
@@ -214,7 +215,7 @@ define([
           confirmDelete(modalEl, modal, transaction.id);
         });
       }
-      modal.show();
+      modalFocus.show(modal, modalEl);
     }
 
     Array.prototype.forEach.call(opts.root.querySelectorAll('[data-action="edit-tags"]'), function (button) {

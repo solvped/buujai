@@ -4,11 +4,12 @@
 define([
   '../util/debounce',
   './rule-actions',
+  './modal-focus',
   'bootstrap',
   'hbs!templates/rule-form',
   'hbs!templates/rule-simulate-panel',
   'hbs!templates/partials/diff-summary',
-], function (debounce, ruleActions, bootstrap, formTpl, simulateTpl) {
+], function (debounce, ruleActions, modalFocus, bootstrap, formTpl, simulateTpl) {
   'use strict';
 
   var MATCHES = ['contains', 'starts_with', 'ends_with', 'equals', 'regex'];
@@ -121,7 +122,7 @@ define([
             ')</span></div>';
         });
     });
-    modal.show();
+    modalFocus.show(modal, modalEl);
     runSimulate();
   }
 

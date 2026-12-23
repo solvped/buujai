@@ -10,12 +10,13 @@ define([
   '../components/encrypted-store',
   '../components/account-settings',
   '../components/transaction-actions',
+  '../components/modal-focus',
   'bootstrap',
   'hbs!templates/transactions-list',
   'hbs!templates/transaction-delete-modal',
   'hbs!templates/partials/tag-chip',
   'hbs!templates/partials/pagination',
-], function (format, toast, pagination, transactionsUtil, store, accountSettings, transactionActions, bootstrap, listTpl, deleteTpl) {
+], function (format, toast, pagination, transactionsUtil, store, accountSettings, transactionActions, modalFocus, bootstrap, listTpl, deleteTpl) {
   'use strict';
 
   /** @type {HTMLElement|null} */
@@ -264,7 +265,7 @@ define([
         confirmDelete(modalEl, modal);
       });
     }
-    modal.show();
+    modalFocus.show(modal, modalEl);
   }
 
   function confirmDelete(modalEl, modal) {

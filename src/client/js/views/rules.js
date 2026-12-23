@@ -11,6 +11,7 @@ define([
   '../components/rule-actions',
   '../components/rule-editor',
   '../components/reapply-dialog',
+  '../components/modal-focus',
   'bootstrap',
   'hbs!templates/rules-list',
   'hbs!templates/partials/tag-chip',
@@ -24,6 +25,7 @@ define([
   ruleActions,
   ruleEditor,
   reapplyDialog,
+  modalFocus,
   bootstrap,
   listTpl,
   tagChipTpl,
@@ -285,7 +287,7 @@ define([
           });
       });
     }
-    modal.show();
+    modalFocus.show(modal, modalEl);
   }
 
   return { mount: mount, unmount: unmount };

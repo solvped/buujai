@@ -4,10 +4,11 @@
 define([
   '../components/encrypted-store',
   '../util/transactions',
+  './modal-focus',
   'bootstrap',
   'hbs!templates/transaction-tags-editor',
   'hbs!templates/partials/tag-chip',
-], function (store, transactionsUtil, bootstrap, editorTpl) {
+], function (store, transactionsUtil, modalFocus, bootstrap, editorTpl) {
   'use strict';
 
   /** @param {unknown} value @returns {string} */
@@ -113,7 +114,7 @@ define([
             '<div class="alert alert-danger py-2">' + escapeHtml(err && err.message ? err.message : 'Could not save tags') + '</div>';
         });
     });
-    modal.show();
+    modalFocus.show(modal, modalEl);
   }
 
   return { openEditor: openEditor, chipHtml: chipHtml };

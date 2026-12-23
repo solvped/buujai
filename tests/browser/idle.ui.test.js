@@ -55,6 +55,7 @@ describe('017 idle session — browser acceptance', () => {
     clock.setNow(clock.base + 29 * 60000);
     clock.idle.tick(clock.now);
     await env.waitFor(() => env.$('#idle-warning-modal'), { label: 'warning modal at 29 min' });
+    expect(env.document.activeElement).toBe(env.$('#idle-stay-button'));
     expect(env.$('#idle-warning-countdown').textContent).toBe('60');
     expect(env.$('#idle-warning-modal').textContent).toContain('Are you still there?');
     expect(env.$('#idle-warning-modal').textContent).toContain('Stay signed in');

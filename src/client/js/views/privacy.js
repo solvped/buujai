@@ -10,6 +10,7 @@ define([
   '../util/transactions',
   '../components/encrypted-store',
   '../components/account-settings',
+  '../components/modal-focus',
   'bootstrap',
   'hbs!templates/privacy',
   'hbs!templates/redaction-rule-form',
@@ -24,6 +25,7 @@ define([
   transactionsUtil,
   store,
   accountSettings,
+  modalFocus,
   bootstrap,
   privacyTpl,
   ruleFormTpl,
@@ -205,7 +207,7 @@ define([
       if (modalEl.parentNode) modalEl.parentNode.removeChild(modalEl);
     });
     if (wire) wire(modalEl, modal);
-    modal.show();
+    modalFocus.show(modal, modalEl);
     return { modalEl: modalEl, modal: modal };
   }
 

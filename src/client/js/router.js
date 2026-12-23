@@ -22,6 +22,7 @@ define(
     './components/vault',
     './components/encrypted-store',
     './components/account-settings',
+    './components/modal-focus',
     './components/idle',
     './api',
     'bootstrap',
@@ -45,6 +46,7 @@ define(
     vault,
     store,
     accountSettings,
+    modalFocus,
     idle,
     api,
     bootstrap,
@@ -552,7 +554,7 @@ define(
               });
           });
         }
-        modal.show();
+        modalFocus.show(modal, modalEl);
       });
     }
 

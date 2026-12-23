@@ -12,6 +12,7 @@ define(
     '../components/vault',
     '../components/account-settings',
     '../components/recovery-kit',
+    '../components/modal-focus',
     'bootstrap',
     'hbs!templates/partials/auth-hero',
     'hbs!templates/login',
@@ -28,6 +29,7 @@ define(
     vault,
     accountSettings,
     recoveryKit,
+    modalFocus,
     bootstrap,
     authHeroTpl,
     loginTpl,
@@ -430,7 +432,7 @@ define(
             });
         });
       }
-      modal.show();
+      modalFocus.show(modal, modalEl);
     }
 
     function openResetModal() {
@@ -475,7 +477,7 @@ define(
             });
         });
       }
-      modal.show();
+      modalFocus.show(modal, modalEl);
     }
 
     return { mount: mount, unmount: unmount };

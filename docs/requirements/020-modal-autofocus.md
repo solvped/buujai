@@ -1,7 +1,11 @@
 # 020 — Modal autofocus
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
+> Revised: `020.1` (user feedback) — only typeable/choice form fields
+> (text/select/textarea) auto-focus; checkbox/radio-only modals such as the
+> transaction tags editor and the recovery kit modal keep their existing focus
+> behavior (no-op).
 > Depends on: `006-ui-refresh.md`, `010-zero-knowledge-encryption.md`,
 > `011-account-sessions-and-auth-refinements.md`, `017-account-settings-theme-and-session-security.md`,
 > `018-ux-refinements.md`, `AGENTS.md`, `docs/style-guide.md`
@@ -35,17 +39,15 @@ No server/API/schema changes, no new runtime dependency, no visual redesign.
   1. the first usable `[data-autofocus]` element inside the modal;
   2. otherwise the first usable text-entry, select, or textarea field in DOM
      order (see §Field selection);
-  3. otherwise the first usable checkbox/radio input in DOM order;
-  4. otherwise do nothing (modals without input fields keep their existing
-     behavior; `#idle-warning-modal` keeps its explicit `#idle-stay-button`
-     focus).
-- Every modal with fields in the app focuses the documented target:
+  3. otherwise do nothing — checkbox/radio-only modals (transaction tags
+     editor, recovery kit) keep their existing focus behavior;
+     `#idle-warning-modal` keeps its explicit `#idle-stay-button` focus.
+- Every typeable/choice-field modal in the app focuses the documented target:
   New/Edit tag → `#tag-name`; New/Edit rule → `#rule-tag`;
   New/Edit redaction rule → `#redaction-match`; Edit transaction →
-  `#edit-occurred-on` (date panel stays closed); transaction tags editor →
-  first enabled `input[data-tag-id]`; tag merge → `#merge-target`;
+  `#edit-occurred-on` (date panel stays closed); tag merge → `#merge-target`;
   Delete data → `#delete-data-password`; Delete account →
-  `#delete-account-password`; Recovery kit → `#recovery-kit-remember`.
+  `#delete-account-password`.
 - Route every `new bootstrap.Modal(...)` + `modal.show()` call site through
   `modalFocus.show(modal, modalEl)` (except `components/idle.js`, which has no
   input field and intentionally focuses `#idle-stay-button`).
@@ -122,10 +124,10 @@ No server/API/schema changes, no new runtime dependency, no visual redesign.
 1. Edit transaction opens with focus on `#edit-occurred-on` (the text input).
    Focus alone must **not** open `#edit-occurred-on-panel` — the custom date
    picker opens on `click` only (`018`). The panel stays `hidden` until clicked.
-2. Transaction tags editor opens with focus on the first enabled
-   `input[data-tag-id]` checkbox in the list (rule-derived disabled checkboxes
-   are skipped). If all tags are disabled rule tags or there are none, no
-   target exists and focus is left unchanged.
+2. Transaction tags editor has only checkboxes (no field a user can type in,
+   `020.1`), so it is a **no-op**: opening it does not focus any checkbox and
+   leaves focus where existing code/Bootstrap placed it. Its tagging behavior
+   is unchanged.
 
 ### Flow — other field modals
 
@@ -134,13 +136,14 @@ No server/API/schema changes, no new runtime dependency, no visual redesign.
    is preferred over the category checkboxes earlier in the DOM; the password
    is the required confirmation input).
 3. Delete account opens with focus on `#delete-account-password`.
-4. Recovery kit modal opens with focus on `#recovery-kit-remember` (checkbox
-   fallback since there is no text/select/textarea field). This does not change
-   its static/non-dismissable behavior or the download-before-Continue rule.
-5. Modals without editable fields (tag/rule/redaction/transaction delete,
-   forget/session modals, scrub preview, reapply dialog, vault reset, import
-   discard confirm) are a no-op: `modalFocus.show` leaves focus where the
-   existing code/Bootstrap placed it.
+4. Recovery kit modal has only a checkbox (`#recovery-kit-remember`) and no
+   field a user can type in (`020.1`), so it is a **no-op**: it does not focus
+   the checkbox. Its static/non-dismissable behavior, explicit `#recovery-kit-download`
+   flow and download-before-Continue rule are unchanged.
+5. Modals without typeable/choice fields (transaction tags editor, recovery
+   kit, tag/rule/redaction/transaction delete, forget/session modals, scrub
+   preview, reapply dialog, vault reset, import discard confirm) are a no-op:
+   `modalFocus.show` leaves focus where the existing code/Bootstrap placed it.
 
 ## Domain model
 
@@ -151,7 +154,10 @@ No data model changes. UI-only constants in
 | -------- | ----- |
 | `AUTOFOCUS_ATTRIBUTE` | `'data-autofocus'` |
 | `TEXT_FIELD_SELECTOR` | `'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="color"]):not([type="file"]):not([type="range"]):not([type="checkbox"]):not([type="radio"]), select, textarea'` |
-| `CHECK_FIELD_SELECTOR` | `'input[type="checkbox"], input[type="radio"]'` |
+
+`CHECK_FIELD_SELECTOR` and the checkbox/radio fallback are **removed**
+(`020.1`): only fields a user can type in or choose from (text-entry inputs,
+`select`, `textarea`) are auto-focused.
 
 ### Field selection
 
@@ -162,9 +168,7 @@ No data model changes. UI-only constants in
    the next one; if none are usable, fall through to step 2.
 2. **Primary field:** the first element matching `TEXT_FIELD_SELECTOR` in DOM
    order that is usable.
-3. **Checkbox/radio fallback:** the first element matching
-   `CHECK_FIELD_SELECTOR` in DOM order that is usable.
-4. Otherwise `null`.
+3. Otherwise `null` — do not fall back to checkboxes, radios or buttons.
 
 An element is **usable** when all are true:
 
@@ -176,8 +180,7 @@ An element is **usable** when all are true:
   Bootstrap shows it; `aria-hidden` alone is **not** a usability rejection);
 - it is not inside a `.modal-footer` (action buttons are not fields; harmless
   for the selectors above but future-proof for `[data-autofocus]`);
-- `type="hidden"` inputs are excluded by `TEXT_FIELD_SELECTOR` and are never
-  matched by `CHECK_FIELD_SELECTOR`.
+- `type="hidden"` inputs are excluded by `TEXT_FIELD_SELECTOR`.
 
 `focus(modalEl)` must not throw when `modalEl`/`document` is absent or when
 `focus()` fails (e.g. detached element). It returns the target (or `null`).
@@ -202,18 +205,18 @@ unchanged:
 | `rule-form.hbs` | `#rule-tag` | first select |
 | `redaction-rule-form.hbs` | `#redaction-match` | first select |
 | `transaction-edit-modal.hbs` | `#edit-occurred-on` | first text field; date panel stays hidden |
-| `transaction-tags-editor.hbs` | first enabled `input[data-tag-id]` | checkbox fallback |
+| `transaction-tags-editor.hbs` | none (`020.1`) | only checkboxes → no-op |
 | `tag-merge-modal.hbs` | `#merge-target` | first select |
 | `delete-data-modal.hbs` | `#delete-data-password` | first text field (checkboxes skipped) |
 | `delete-account-modal.hbs` | `#delete-account-password` | first text field |
-| `recovery-kit-modal.hbs` | `#recovery-kit-remember` | checkbox fallback |
-| delete/forget/revoke/session/scrub/reapply/vault-reset/discard modals | none | no field → no-op |
+| `recovery-kit-modal.hbs` | none (`020.1`) | only checkbox → no-op |
+| delete/forget/revoke/session/scrub/reapply/vault-reset/discard modals | none | no typeable field → no-op |
 
 ### RequireJS modules
 
 | Module | Responsibility |
 | ------ | -------------- |
-| `js/components/modal-focus.js` (new) | `AUTOFOCUS_ATTRIBUTE`, `TEXT_FIELD_SELECTOR`, `CHECK_FIELD_SELECTOR`, `isUsable(element, modalEl)`, `findTarget(modalEl)`, `focus(modalEl)`, `show(modal, modalEl)` (one-time `shown.bs.modal` listener + immediate focus after `modal.show()`). No DOM construction, no dependencies beyond standard DOM APIs. |
+| `js/components/modal-focus.js` (new) | `AUTOFOCUS_ATTRIBUTE`, `TEXT_FIELD_SELECTOR`, `isUsable(element, modalEl)`, `findTarget(modalEl)`, `focus(modalEl)`, `show(modal, modalEl)` (one-time `shown.bs.modal` listener + immediate focus after `modal.show()`). No checkbox/radio fallback. No DOM construction, no dependencies beyond standard DOM APIs. |
 | `js/views/tags.js` | `showModal` calls `modalFocus.show(modal, modalEl)` after wiring. |
 | `js/components/rule-editor.js` | `open` uses `modalFocus.show(modal, modalEl)`. |
 | `js/views/privacy.js` | `showModal` uses `modalFocus.show(modal, modalEl)`. |
@@ -254,19 +257,23 @@ focused fields behave normally (typing, Tab, Enter-to-save in `#tag-name`).
   the target field after the transition completes. Verified by `[e2e]`
   scenario `modal-autofocus`.
 - **Recovery-kit root `aria-hidden="true"`:** the template root has it before
-  Bootstrap removes it; `isUsable` ignores attributes on `modalEl` itself so
-  the checkbox is still found (and never all candidates are wrongly skipped
-  because of the root).
+  Bootstrap removes it; `isUsable` ignores attributes on `modalEl` itself.
+  The modal has only a checkbox, so `findTarget` returns `null` and it is a
+  no-op (`020.1`); the root must still never cause candidates to be wrongly
+  rejected (e.g. if a typeable field is added later).
 - **Hidden controls:** date picker panel selects live inside
   `#edit-occurred-on-panel[hidden]`; redaction flags/case groups use `.d-none`.
   Hidden elements are skipped, so the picker never picks a panel select and
   never focuses a hidden regex flag input.
-- **Disabled first field:** transaction tags editor skips disabled rule-source
-  checkboxes; if every checkbox is disabled, `findTarget` returns `null` and no
-  error occurs.
-- **No input fields:** destructive confirmation modals (tag/rule/redaction/
-  transaction delete, forget/session, scrub preview, reapply, vault reset,
-  import discard) do nothing; existing behavior and tests stay green.
+- **Checkbox-only / radio-only modals (`020.1`):** transaction tags editor
+  (only `input[data-tag-id]` checkboxes) and recovery kit modal (only
+  `#recovery-kit-remember`) have no field a user can type in; `findTarget`
+  returns `null`, no checkbox is focused, and no error occurs. Disabled
+  rule-source checkboxes are irrelevant because checkboxes are never chosen.
+- **No typeable/choice fields:** transaction tags editor, recovery kit, and
+  destructive confirmation modals (tag/rule/redaction/transaction delete,
+  forget/session, scrub preview, reapply, vault reset, import discard) do
+  nothing; existing behavior and tests stay green.
 - **Tag modal Enter-to-save (`018`):** autofocus on `#tag-name` must not cause
   a stray submit on open; Enter still saves only when pressed by the user.
 - **Date picker (`018`):** focusing `#edit-occurred-on` on modal open must not
@@ -299,9 +306,11 @@ Tag every criterion with its verification tier. New suites:
       followed by a text input and a `.d-none` input, then `findTarget` returns
       the usable text input (hidden field skipped), and for a modal containing
       only a checkbox and select, returns the select.
-- [ ] `[unit]` Given only checkboxes (first disabled, second enabled), then
-      `findTarget` returns the second checkbox; given all disabled/only a
-      `type="hidden"` input/only buttons, then `findTarget` returns `null`.
+- [ ] `[unit]` Given only checkboxes (first disabled, second enabled), radio
+      inputs, or a checkbox with `[data-autofocus]` absent, then `findTarget`
+      returns `null` (`020.1` — no checkbox/radio fallback); given only a
+      `type="hidden"` input/only buttons/disabled text input, then `findTarget`
+      returns `null`; `CHECK_FIELD_SELECTOR` is not exported.
 - [ ] `[unit]` Given an element inside a `[hidden]` panel or `.d-none` wrapper
       inside the modal, then it is skipped; the modal root's own
       `aria-hidden="true"` does not cause its descendants to be skipped.
@@ -339,10 +348,9 @@ Tag every criterion with its verification tier. New suites:
       `#edit-occurred-on-toggle` still opens the panel (`018` behavior
       unchanged).
 - [ ] `[browser]` Given `#/transactions`, clicking a row's Edit tags opens the
-      tags editor with focus on the first enabled `input[data-tag-id]`
-      checkbox; when the only tag on the transaction is rule-derived
-      (disabled), focus is not on a disabled input (either next enabled tag or
-      unchanged when none exists).
+      tags editor without focusing any `input[data-tag-id]` checkbox
+      (`env.document.activeElement` is not one of the modal checkboxes; the
+      modal still opens and tagging saves as before) (`020.1`).
 - [ ] `[browser]` Given `#/tags`, clicking a row's Merge into… opens the merge
       modal with `#merge-target` focused.
 - [ ] `[browser]` Given `#/settings`, clicking `#delete-data-button` opens
@@ -350,8 +358,8 @@ Tag every criterion with its verification tier. New suites:
       `#delete-account-button` opens `#delete-account-modal` with
       `#delete-account-password` focused.
 - [ ] `[browser]` Given setup/login reaches `#recovery-kit-modal`, then
-      `#recovery-kit-remember` is the active element; the static modal rules
-      (no close, download before Continue) still pass.
+      `#recovery-kit-remember` is **not** focused (`020.1`; no typeable field);
+      the static modal rules (no close, download before Continue) still pass.
 - [ ] `[browser]` Given a field-less confirmation modal (e.g. tag delete
       `#tag-delete-confirm`, transaction delete), opening it does not throw and
       the existing confirmation flows pass unchanged; the idle warning modal
@@ -411,18 +419,34 @@ Tag every criterion with its verification tier. New suites:
 
 ## Docs sync
 
-- `AGENTS.md` (§UI design system / UX guardrails): add a one-line rule that
-  every modal with editable fields auto-focuses its primary field on open via
-  `components/modal-focus.js#show(modal, modalEl)` — `[data-autofocus]` wins,
-  else first usable text/select/textarea, else first usable checkbox/radio, no
-  field = no-op; `components/idle.js` keeps its stay-button focus.
+- `AGENTS.md` (§UI design system / UX guardrails): update the modal autofocus
+  rule — only modals with a typeable/choice field (text/select/textarea)
+  auto-focus via `components/modal-focus.js#show(modal, modalEl)`;
+  `[data-autofocus]` wins, else first usable text/select/textarea; checkbox/radio
+  only modals (transaction tags editor, recovery kit) and field-less modals are
+  no-ops; `components/idle.js` keeps its stay-button focus.
 - `docs/style-guide.md` (§Forms & filters or §Modals, dropdowns, toasts,
   alerts): document the same convention and that no CSS/visual change is
   needed; existing `:focus-visible` ring applies.
 
 ## Open questions
 
-- None blocking. Default policy (primary text/select/textarea field, then
-  checkbox/radio fallback, no selection of existing text) is documented above;
+- None blocking. Default policy (first usable text/select/textarea field; no
+  checkbox/radio fallback; no selection of existing text) is documented above;
   if the user later wants a different field focused in a specific modal, add
   `data-autofocus` to that field in the template.
+
+## Revision 020.1 — no autofocus for checkbox-only modals
+
+User feedback: the transaction tags editor has no input field the user can
+type in, so it must not auto-focus a checkbox. Policy decision: remove the
+checkbox/radio fallback entirely — `findTarget` returns only an explicit
+`[data-autofocus]` or the first usable text/select/textarea; otherwise `null`.
+Consequences: the transaction tags editor and the recovery kit modal (only
+`#recovery-kit-remember`) become no-ops; delete data (password), delete
+account (password), tag/rule/redaction/transaction edit and merge modals keep
+their documented focus targets. Update `modal-focus.js` (remove
+`CHECK_FIELD_SELECTOR` and fallback), `tests/modalFocus.test.js`,
+`tests/browser/modal-focus.ui.test.js`, and the AGENTS/style-guide wording.
+No change to `modal-autofocus` e2e expectations (tag modal + transaction edit
+date field).

@@ -3,11 +3,12 @@
  */
 define([
   './rule-actions',
+  './modal-focus',
   'bootstrap',
   'hbs!templates/reapply-dialog',
   'hbs!templates/rule-simulate-panel',
   'hbs!templates/partials/diff-summary',
-], function (ruleActions, bootstrap, dialogTpl, panelTpl) {
+], function (ruleActions, modalFocus, bootstrap, dialogTpl, panelTpl) {
   'use strict';
 
   /**
@@ -51,7 +52,7 @@ define([
           render({ error: { message: err.message } });
         });
     });
-    modal.show();
+    modalFocus.show(modal, modalEl);
   }
 
   return { open: open };

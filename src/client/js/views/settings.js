@@ -13,6 +13,7 @@ define([
   '../components/encrypted-store',
   '../components/recovery-kit',
   '../components/account-settings',
+  '../components/modal-focus',
   '../util/theme',
   'bootstrap',
   'hbs!templates/settings',
@@ -31,6 +32,7 @@ define([
   store,
   recoveryKit,
   accountSettings,
+  modalFocus,
   theme,
   bootstrap,
   settingsTpl,
@@ -220,7 +222,7 @@ define([
       if (modalEl.parentNode) modalEl.parentNode.removeChild(modalEl);
     });
     if (wire) wire(modalEl, modal);
-    modal.show();
+    modalFocus.show(modal, modalEl);
     return { modalEl: modalEl, modal: modal };
   }
 
