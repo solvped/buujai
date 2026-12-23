@@ -108,6 +108,10 @@ require(['api'], function (api) {
   api.records.delete({ id })
   api.migration.export()
   api.migration.finalize()
+  api.session.activity()
+  api.account.setIdleTimeout({ minutes })
+  api.account.changePassword({ currentPassword, newPassword, vault })
+  api.account.delete({ password })
   // ...
 })
 ```
@@ -277,6 +281,24 @@ Rules:
   equivalent to `validateAll` on the resulting set (same errors/codes).
   In-memory indexes/views are never persisted; they are rebuilt by `load()`
   and cleared on `clear()`/logout. `getAll` must not deep-clone per call.
+- **Account settings, theme, inactivity & data controls (see
+  `017-account-settings-theme-and-session-security.md`).** Currency and the
+  inactivity timeout live in a single encrypted `account_settings` record
+  (defaults `CAD` / `30` minutes; `null` = Never; display/new imports use the
+  account currency and format deterministically: CAD/USD/AUD `$1,234.56`,
+  EUR `€1,234.56`, GBP `£1,234.56`, JPY `¥1,234`; existing transaction
+  `currency` fields are ignored for display). Theme is per-device in
+  `localStorage['buujai.theme.v1']` (`system` default / `light` / `dark`) with
+  dark design tokens under `[data-bs-theme="dark"]` and a theme-aware Chart.js
+  palette; both themes use the `--buu-*` tokens. Sessions expire after the
+  account's inactivity timeout (server-enforced from `last_seen_at`, mirrored
+  in `users.idle_timeout_minutes`; `GET /api/session` is a non-touching status
+  probe, `POST /api/session/activity` and user-driven API calls are activity)
+  with a 60-second client warning modal. Settings has `#account-settings-card`,
+  `#appearance-card`, `#password-card`, `#danger-zone-card` (delete data by
+  category / delete account, password-confirmed); password change re-wraps the
+  DEK with the new password + same Secret Key and revokes other sessions; no
+  forgot-password/email flow exists.
 - **Database & format upgrades (see `010-zero-knowledge-encryption.md`
   §Upgrade paths).** Every server schema change is an append-only numbered
   migration in `src/server/db/migrations.js` recorded in `schema_migrations`
@@ -318,9 +340,10 @@ separate, small project-local Playwright suite (§Real-browser e2e (015)):
     real client crypto/record codecs; no server plaintext tables exist after
     `010`.
   - Suites: `vault.ui.test.js`, `migration.ui.test.js`, `settings.ui.test.js`,
-    `privacy.ui.test.js`, `import.ui.test.js`, `tagging.ui.test.js`,
-    `reports.ui.test.js`, `transactions.ui.test.js`, `pagination.ui.test.js`,
-    `auth.ui.test.js`, `ui-refresh.ui.test.js`, `network.ui.test.js`.
+    `account-settings.ui.test.js`, `idle.ui.test.js`, `privacy.ui.test.js`,
+    `import.ui.test.js`, `tagging.ui.test.js`, `reports.ui.test.js`,
+    `transactions.ui.test.js`, `pagination.ui.test.js`, `auth.ui.test.js`,
+    `ui-refresh.ui.test.js`, `network.ui.test.js`.
   - Fixtures/assertions must assert the zero-knowledge invariant: request
     bodies and DB rows never contain plaintext titles/tags/patterns/filenames/
     CSV or the Secret Key.

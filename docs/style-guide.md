@@ -56,9 +56,23 @@ variables reliably).
 | Font stack | `--buu-font-sans` | system UI stack |
 
 **Colour roles:** decorative/interactive orange uses `--buu-accent-strong` when
-white text sits on it; `--buu-accent` is for charts, dots, and non-text marks.
-Expenses use default ink (not red); income uses `text-success`; red is reserved
-for destructive actions and errors.
+text sits on it (use `--buu-on-accent` for primary button/link text); `--buu-accent`
+is for charts, dots, and non-text marks. Expenses use default ink (not red);
+income uses `text-success`; red is reserved for destructive actions and errors.
+
+**Dark theme (`017`):** light tokens stay on `:root`; dark tokens override the
+same `--buu-*` and `--bs-*` mappings under `[data-bs-theme="dark"]` (set on
+`<html>` by `util/theme.js`: `system` default, per-device `localStorage` pref
+`buujai.theme.v1`, or Settings `#theme-select`). Never hard-code light colours
+in component CSS — use tokens for surfaces, ink, borders, shadows and the
+`.app-admonition--*` soft backgrounds. Chart.js palette has dark variants
+(expense `#ff8a50`, income `#3ecf9f`, net `#f2f4f7`, untagged `#98a2b3`, other
+`#4b5260`, grid `#2c313a`, tick `#8f98a8`, surface `#1b1e24`) and updates in
+place on theme change; standard markdown `.md` files and auth hero unchanged.
+Account currency (encrypted `account_settings`, default CAD) formats
+deterministically: CAD/USD/AUD `$1,234.56`, EUR `€1,234.56`, GBP `£1,234.56`,
+JPY `¥1,234`; display and new imports always use it, never a record's stored
+`currency`.
 
 ## 3. App shell & page layout
 
@@ -247,7 +261,17 @@ for destructive actions and errors.
   out`, and `#device-status` below the table). **Forget this device** opens the
   warning modal `#forget-device-modal` (`#forget-device-confirm` danger) before
   removing `localStorage['buujai.trustedDevice.v1']`. `#recovery-kit-card` has
-  `#download-recovery-kit-button` (local in-memory download).
+  `#download-recovery-kit-button` (local in-memory download). Settings also
+  has, in order, `#account-settings-card` (`#currency-select`,
+  `#idle-timeout-select`), `#appearance-card` (`#theme-select`
+  System/Light/Dark), `#password-card` (current/new/confirm password), and
+  the bottom `#danger-zone-card` (`#delete-data-button` → `#delete-data-modal`
+  category checkboxes + password; `#delete-account-button` →
+  `#delete-account-modal` password; confirm buttons in modals are
+  `btn-danger`). `#settings-modals` stays last. The idle warning modal
+  `#idle-warning-modal` is a static, non-dismissable centered modal with
+  `#idle-warning-countdown` and `#idle-stay-button`. Setup asks currency via
+  `#setup-currency` (CAD default).
 
 ### Forms & filters
 
