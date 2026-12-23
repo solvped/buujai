@@ -8,6 +8,10 @@
 > remote-forget handling, warning modal, auth hero icon size),
 > `004` (session tombstones + `SESSION_FORGOTTEN` signal),
 > `AGENTS.md`, `docs/style-guide.md`.
+> Revised by: `018-ux-refinements.md` — Settings rows render `Sign out`
+> (secondary) then `Forget device` (danger outline) on every row, with the
+> current row also labelled `Forget device` (still local-only, `#forget-device-button`);
+> login hero copy/layout updated.
 
 ## Summary & motivation
 

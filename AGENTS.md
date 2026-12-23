@@ -176,6 +176,22 @@ Rules:
   the shell. Keep all existing DOM ids and `data-*` hooks stable — they are the
   browser-test contract. Follow `docs/style-guide.md` for cards, card-header
   actions, table row actions, filters, buttons, and new-view checklists.
+  **UX guardrails (`018`):** every destructive Delete action opens a centered
+  confirmation modal with a `btn-danger` confirm before mutating (tagging rules
+  use `#rule-delete-modal`; tags always use `#tag-delete-modal`; redaction
+  rules/transactions keep their modals). Tags' row actions are Edit, Merge,
+  Delete; the New/Edit tag modal saves on Enter in `#tag-name` when valid (and
+  shows `#tag-form-alert` otherwise). Rules and Redaction order rows with
+  **Move up** / **Move down** buttons (`data-action="up|down"`, disabled at
+  global first/last; works across pagination) — no drag-and-drop and no visible
+  Priority column/form. Internal `TagRule.priority` is non-negative (`100, 200,
+  …` on reorder, default/next = `max + 100`); legacy negative stored priorities
+  stay readable and normalize on edit/reorder. The transaction edit date field
+  is the custom `.app-date-field` picker (`js/util/calendar.js` +
+  `js/components/date-picker.js`, `#edit-occurred-on` text input with
+  app-styled month/year selects, day grid, Today/Clear; selected day =
+  `--buu-accent`/`--buu-on-accent`, today = neutral `--buu-surface-subtle` —
+  never native `<input type="date">`/browser blue).
 - **Lists, pagination & report layout (see `007-report-overview-refinements.md`,
   `008-list-pagination-and-actions.md` and `016-report-live-updates.md`).**
   Paginated lists use
@@ -200,7 +216,14 @@ Rules:
   empty year hides the Months card; report pill/segmented controls share
   `--buu-control-height`; monthly transaction rows reuse the same Edit / Edit
   tags / Delete row actions as the transactions list via
-  `js/components/transaction-actions.js`. **Report live updates (`016`):**
+  `js/components/transaction-actions.js`. **By tag card (`018`):** series is
+  **Expenses / Income only** (no Net); rows with a 0 selected-series value are
+  hidden (except an active filter row); collapsed shows **top 4 tags + Others
+  + Untagged** (6 max; Others expands/collapses the legend, expanded capped at
+  the top 6 tags), the doughnut always stays grouped 4 + Others + Untagged, and
+  clicking a doughnut slice
+  performs the same tag/untagged filter toggle (or Others expand/collapse) as
+  the legend. **Report live updates (`016`):**
   filter/year/month/tag/legend/series/range/pagination changes update in place
   — the filter card, open Tags dropdown (`data-bs-auto-close="outside"`),
   `#reports-modals` and scroll position persist; only `#reports-content` is
@@ -245,16 +268,23 @@ Rules:
   admonition or device card; `#privacy-view` id stays). Account menu gains
   `#nav-settings-link` → `#/settings` (`#sessions-card` listing all active
   sessions with browser user agents, `This browser` badge/`data-current` on
-  the current row; non-current rows offer `Sign out` and remote `Forget device`
-  (`POST /api/sessions/:id/forget`, tombstone → `401 SESSION_FORGOTTEN`/`GET
-  /api/session.forgotten`; that browser clears its trusted-device record on
-  next contact; `#session-forget-modal`), current row offers `#forget-device-button`
-  (warning `#forget-device-modal`) + `Sign out`; `#recovery-kit-card` with
-  `#download-recovery-kit-button`; `#device-status` for remembered/not-remembered
-  browser). While authenticated the client refreshes `GET /api/session` on
-  focus/visibility and every 60 s to react to remote revocation/forget; a
-  forgotten session clears the local trusted-device record. Auth hero
-  `.auth-hero-zk .app-icon` is 2rem (1.75rem compact). CSV parsing/preview/commit, tag
+  the current row; **every row** has the same action order/styles: `Sign out`
+  (`btn-outline-secondary`) then `Forget device` (`btn-outline-danger`).
+  Non-current rows' `Forget device` (`data-action="forget-device-remote"`)
+  opens `#session-forget-modal` and uses `POST /api/sessions/:id/forget`
+  (tombstone → `401 SESSION_FORGOTTEN`/`GET /api/session.forgotten`; that
+  browser clears its trusted-device record on next contact); the current row's
+  `Forget device` keeps `#forget-device-button`/`data-action="forget-device"`
+  (local-only warning `#forget-device-modal`, disabled without a trusted-device
+  record). `#recovery-kit-card` with `#download-recovery-kit-button`;
+  `#device-status` for remembered/not-remembered browser). While authenticated
+  the client refreshes `GET /api/session` on focus/visibility and every 60 s to
+  react to remote revocation/forget; a forgotten session clears the local
+  trusted-device record. Auth hero `.auth-hero-zk` is the zero-knowledge
+  block (`018`): shield `.app-icon` 2rem (1.75rem compact), a single-line
+  `.auth-hero-zk-title` `Zero-knowledge encryption`, and `.auth-hero-zk-text`
+  on the next line (`Buujai can't decrypt your Vault without your key, which
+  is derived from your account password and Secret Key.`). CSV parsing/preview/commit, tag
   engine, transactions, reports and redaction scrub are pure client modules
   (`001`–`003`, `005`, `009` semantics preserved; DOM ids/routes/templates
   stay unless `010`/`011` remove/rename them). Legacy plaintext tables + v2

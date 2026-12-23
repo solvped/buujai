@@ -162,9 +162,14 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   width/resize logic). By tag is a doughnut (`showLegend: false`) on the left
   and a vertical clickable **DOM legend** on the right (`#tag-legend`, `.row`
   with `.col-sm-5` chart + `#tag-total`, `.col-sm-7` legend), with
-  `#tag-series-toggle` (Expenses/Income/Net): icon + name + value rows, top 5 +
-  expandable `Others` + Untagged — no table element. Net doughnut slices use
-  absolute magnitudes and show signed values in legend/tooltips.
+  `#tag-series-toggle` (**Expenses / Income only** — no Net): icon + name +
+  value rows. Rows with a 0 selected-series value are hidden (except an active
+  filter row); collapsed shows **top 4 tags + expandable `Others` + Untagged**
+  (6 rows/slices max; expanded legend capped at the top 6 tags); the doughnut
+  always stays grouped as 4 + Others + Untagged, no table element. Clicking a
+  doughnut slice performs the same
+  tag/untagged filter toggle (or `Others` expand/collapse) as the legend
+  heading (`018`).
 - **Month table** is transposed: months are columns with clickable
   `th[data-month] button.app-month-link` headers; body rows are
   `tr[data-metric="expense|income|net|count"]` with a first-column label.
@@ -204,7 +209,11 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   toolbar. There is no Existing transactions card, no info admonition and no
   device card on this page. The card contains the `.table-responsive` table and
   the shared pagination footer (50 rows/page, hidden when empty). Use the
-  standard row-action `btn-group`s and centered modals.
+  standard row-action `btn-group`s and centered modals. Reorder controls are
+  **`Move up`** / **`Move down`** buttons (`data-action="up|down"`, disabled at
+  global first/last); the same pattern replaces rule drag-and-drop (`018`).
+  Every delete (redaction rules, tagging rules, tags, transactions) confirms in
+  a centered modal with a `btn-danger` confirm before mutating.
 - **Patterns are shown in plaintext while the app is unlocked.** Pattern cells
   render the pattern text directly in `[data-redaction-pattern]` — no `••••••`
   mask and no `Show`/`Hide` toggle. Replacement placeholders (`***`, `###`,
@@ -227,6 +236,12 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   `#vault-unsupported-card` (danger admonition, update-app copy, **no** reset/
   delete action). Empty rules show `No redaction rules yet.` and disable
   scrubbing.
+- **Delete confirmation (`018`):** every destructive Delete opens a centered
+  modal first (rules `#rule-delete-modal`, tags `#tag-delete-modal`, redaction
+  rules `#redaction-delete-modal`, transactions `#transaction-delete-modal`) and
+  only the `btn-danger` confirm mutates; Cancel/Escape/X make no write. Tags
+  row actions are Edit, Merge, Delete; the tag form saves on Enter in
+  `#tag-name` when valid.
 - **One modal at a time; forms in modals.** Recovery kit, rule form, delete,
   scrub preview and reset modals never stack. No vault unlock modal exists;
   login is on `#/login` (with `#login-secret-key-group` when needed).
@@ -241,9 +256,11 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
 - **Login promotion is hero-only.** `#/login` shows zero-knowledge encryption
   in the left `.auth-hero` as `#auth-hero-zk` (`auth-hero-zk`): shield icon
   (`#icon-privacy`, constrained to **2rem × 2rem** / 1.75rem compact,
-  top-aligned — `012`) + text (“**Zero-knowledge encryption.** Your data is
-  **encrypted in your browser**. Only **your password and Secret Key** can
-  decrypt it — never the server.”). No banner/note in the right `.auth-card`
+  top-aligned — `012`) + `.auth-hero-zk-body` with single-line
+  `strong.auth-hero-zk-title` `Zero-knowledge encryption` and
+  `span.auth-hero-zk-text` on the next line:
+  `Buujai can't decrypt your Vault without your key, which is derived from your account password and Secret Key.`
+  (`018`). No banner/note in the right `.auth-card`
   (`#login-zk-note`/`.auth-zk-note` are removed). `#/setup` shows no
   zero-knowledge block at all (`#auth-hero-zk` omitted, no `#setup-zk-note`).
   Auth checkboxes read **Remember this device**.
@@ -253,14 +270,18 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   `#settings-modals`. `#sessions-card` has `#sessions-table`
   (`tr[data-session-id]`, `data-current="true"` on the current row;
   `[data-session-user-agent]`, `#current-session-badge` `This browser`, aligned
-  row `.btn-group.btn-group-sm`: non-current rows have `Sign out`
-  (secondary; `#session-revoke-modal`) **and** `Forget device` (danger outline;
-  `#session-forget-modal`, revokes + tombstone clears that browser's trusted
-  device on next contact via `POST /api/sessions/:id/forget`); current row has
-  `#forget-device-button` (disabled without a trusted-device record) + `Sign
-  out`, and `#device-status` below the table). **Forget this device** opens the
-  warning modal `#forget-device-modal` (`#forget-device-confirm` danger) before
-  removing `localStorage['buujai.trustedDevice.v1']`. `#recovery-kit-card` has
+  row `.btn-group.btn-group-sm`: **every row** has `Sign out`
+  (`btn-outline-secondary`) first, then `Forget device` (`btn-outline-danger`)
+  last (`018`). Non-current `Forget device` (`data-action="forget-device-remote"`)
+  opens `#session-forget-modal` (revokes + tombstone clears that browser's
+  trusted device on next contact via `POST /api/sessions/:id/forget`); the
+  current row keeps `#forget-device-button` / `data-action="forget-device"`
+  (disabled without a trusted-device record) and `#session-revoke-modal` /
+  current logout for `Sign out`, plus `#device-status` below the table. Current
+  `Forget device` opens the warning modal `#forget-device-modal`
+  (`#forget-device-confirm` danger) before removing
+  `localStorage['buujai.trustedDevice.v1']` (local-only; does not end the
+  server session). `#recovery-kit-card` has
   `#download-recovery-kit-button` (local in-memory download). Settings also
   has, in order, `#account-settings-card` (`#currency-select`,
   `#idle-timeout-select`), `#appearance-card` (`#theme-select`
@@ -277,6 +298,13 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
 
 - `.form-label`, `.form-control` / `.form-select` (soft filled, 12px radius,
   accent focus ring). Keep inputs inside `.mb-3` spacing.
+- **Date picker (`018`):** transaction edit uses `.app-date-field` /
+  `.app-date-panel` (`#edit-occurred-on` text input `YYYY-MM-DD`, toggle button
+  with `#icon-calendar`, app-styled month/year `.form-select`s, Monday-first
+  day grid, `Today`/`Clear` `btn btn-sm btn-outline-secondary`). Selected day
+  uses `var(--buu-accent)` background with `var(--buu-on-accent, #ffffff)` text;
+  today uses neutral `var(--buu-surface-subtle)` + `var(--buu-border-strong)`
+  inset outline; never native `<input type="date">` / browser blue.
 - Filters sit in `.app-filter-card > .app-toolbar`; pill controls
   (`.app-pill`, `.app-filter-select`), result count in `.app-count-pill` pushed
   right with `ms-auto`. Report filter cards add `#report-context` above the

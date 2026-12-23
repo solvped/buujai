@@ -21,6 +21,12 @@
 > `401 SESSION_FORGOTTEN`, focus/visibility/60 s session sync watcher);
 > migration `5 — session-forget` adds `revoked_at`/`revoked_forget`.
 > Read `012` as authoritative where it adds/overrides.
+>
+> **Revised by `018-ux-refinements.md`** — every Settings session row now uses
+> the same action order/styles (`Sign out` secondary then `Forget device`
+> danger outline; label `Forget device` on the current row too, keeping
+> `#forget-device-button` local-only), and the login hero zero-knowledge block
+> uses the new single-line title + description copy.
 
 ## Summary & motivation
 

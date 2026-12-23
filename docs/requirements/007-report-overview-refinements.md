@@ -28,6 +28,10 @@
 > (the destroy-and-recreate behavior in the flows/events/acceptance clauses
 > below is superseded). Report math, figures, filters and DOM hooks stay
 > unchanged.
+> Revised by: `018-ux-refinements.md` — By tag card has Expenses/Income series
+> only (no Net), hides 0-value rows except an active filter, shows top 4 tags +
+> Others + Untagged (expandable legend; doughnut always grouped 4 + Others +
+> Untagged), and makes doughnut slices clickable exactly like the legend.
 
 ## Summary & motivation
 

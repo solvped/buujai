@@ -15,6 +15,11 @@
 > assignments become encrypted browser-side records (`/api/tags*`,
 > `/api/tag-rules*` removed); the matching/validation/reapply/merge/simulate
 > semantics stay as specified here and are implemented in client pure modules.
+> Revised by: `018-ux-refinements.md` — rule ordering uses **Move up / Move
+> down** (no drag, no visible Priority field/column); internal priority is
+> non-negative (legacy negative records remain readable and normalize on
+> edit/reorder); deleting a rule and deleting any tag always require a
+> confirmation modal; the tag form saves on Enter when valid.
 
 ## Summary & motivation
 
