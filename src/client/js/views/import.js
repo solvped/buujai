@@ -14,6 +14,7 @@ define([
   '../util/import',
   '../util/crypto',
   '../components/encrypted-store',
+  '../components/account-settings',
   'bootstrap',
   'hbs!templates/import-wizard',
   'hbs!templates/import-step-file',
@@ -35,6 +36,7 @@ define([
   importUtil,
   crypto,
   store,
+  accountSettings,
   bootstrap,
   importWizardTpl,
   importStepFileTpl,
@@ -275,6 +277,7 @@ define([
   function defaultOptions(structure) {
     var mapping = structure.suggestedMapping || { date: 0, title: 1, amount: 2, sign: null };
     return {
+      currency: accountSettings.get().currency,
       delimiter: structure.delimiter,
       headerRow: structure.suggestedHeaderRow,
       mapping: {
@@ -403,6 +406,7 @@ define([
     };
     var importDuplicates = state.options.duplicates === 'import';
     var summary = preview.summary || { totalRecords: 0, valid: 0, duplicates: 0, errors: 0 };
+    var currency = accountSettings.get().currency;
     var rows = (preview.rows || []).map(function (row) {
       return {
         record: row.record,
@@ -412,7 +416,7 @@ define([
         title: row.title,
         amountDisplay:
           row.amountMinor !== undefined && row.amountMinor !== null
-            ? format.formatMinor(row.amountMinor, row.currency)
+            ? format.formatMinor(row.amountMinor, currency)
             : null,
         tags: row.tags || [],
         raw: row.raw || [],
@@ -675,7 +679,7 @@ define([
               occurredOn: row.occurredOn,
               title: row.title,
               amountMinor: row.amountMinor,
-              currency: row.currency || importUtil.CURRENCY,
+              currency: row.currency || importUtil.DEFAULT_CURRENCY,
               fingerprint: row.fingerprint,
               source: 'csv',
               importBatchId: batchId,

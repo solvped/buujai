@@ -155,9 +155,23 @@ async function computeFingerprint(tx) {
   return clientCrypto.sha256Hex(payload);
 }
 
+export async function seedAccountSettings(target, opts = {}) {
+  return seedRecord(target, 'account_settings', {
+    currency: opts.currency === undefined ? 'CAD' : opts.currency,
+    idleTimeoutMinutes: opts.idleTimeoutMinutes === undefined ? 30 : opts.idleTimeoutMinutes,
+    updatedAt: opts.updatedAt || now(),
+  });
+}
+
+export function setUserIdleTimeout(db, minutes) {
+  const target = isEnv(db) ? db.db : db;
+  target.query('UPDATE users SET idle_timeout_minutes = ?').run(minutes);
+  return minutes;
+}
+
 export async function seedTransaction(target, opts) {
   const tx = Object.assign(
-    { occurredOn: '2026-03-01', title: 'Test', amountMinor: -1000, currency: 'EUR', source: 'csv' },
+    { occurredOn: '2026-03-01', title: 'Test', amountMinor: -1000, currency: 'CAD', source: 'csv' },
     opts
   );
   const fingerprint = tx.fingerprint || (await computeFingerprint(tx));

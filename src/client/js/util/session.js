@@ -17,6 +17,7 @@ define(['../api'], function (api) {
     vaultExists: false,
     migrationRequired: false,
     forgotten: false,
+    idleTimeoutMinutes: 30,
   };
 
   var SESSION_CHECK_INTERVAL_MS = 60000;
@@ -54,6 +55,8 @@ define(['../api'], function (api) {
       state.vaultExists = !!(data && data.vaultExists);
       state.migrationRequired = !!(data && data.migrationRequired);
       state.forgotten = !!(data && data.forgotten);
+      state.idleTimeoutMinutes =
+        data && data.idleTimeoutMinutes !== undefined ? data.idleTimeoutMinutes : 30;
       state.loaded = true;
       emit();
       return state;
@@ -64,14 +67,26 @@ define(['../api'], function (api) {
    * Record a successful setup/login without another round-trip.
    * @param {{id: number, email: string, createdAt?: string}} user
    * @param {string|null} expiresAt
+   * @param {number|null} [idleTimeoutMinutes]
    */
-  function setUser(user, expiresAt) {
+  function setUser(user, expiresAt, idleTimeoutMinutes) {
     state.user = user || null;
     state.authenticated = !!user;
     state.setupRequired = false;
     state.expiresAt = expiresAt || null;
     state.forgotten = false;
+    state.idleTimeoutMinutes =
+      idleTimeoutMinutes === undefined ? 30 : idleTimeoutMinutes;
     state.loaded = true;
+    emit();
+  }
+
+  /**
+   * Update the account-wide inactivity timeout and notify listeners.
+   * @param {number|null} minutes
+   */
+  function setIdleTimeout(minutes) {
+    state.idleTimeoutMinutes = minutes === undefined ? 30 : minutes;
     emit();
   }
 
@@ -92,6 +107,7 @@ define(['../api'], function (api) {
     state.authenticated = false;
     state.expiresAt = null;
     state.forgotten = false;
+    state.idleTimeoutMinutes = 30;
     emit();
   }
 
@@ -122,6 +138,7 @@ define(['../api'], function (api) {
     getState: getState,
     refresh: refresh,
     setUser: setUser,
+    setIdleTimeout: setIdleTimeout,
     setVaultFlags: setVaultFlags,
     clear: clear,
     setNotice: setNotice,

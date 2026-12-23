@@ -197,6 +197,7 @@ describe('010 trusted device & vault lifecycle', () => {
     for (const call of reload.fetchLog) {
       expect(
         call.url === '/api/session' ||
+          call.url === '/api/session/activity' ||
           call.url === '/api/vault' ||
           call.url.startsWith('/api/records')
       ).toBe(true);

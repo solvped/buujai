@@ -351,3 +351,127 @@ describe('the session gate', () => {
     expect(own.status).toBe(200);
   });
 });
+
+describe('017 session inactivity & activity endpoint', () => {
+  test('setup/login/GET session expose idleTimeoutMinutes', async () => {
+    const { db, req } = setup();
+    let res = await req('GET', '/api/session');
+    expect((await body(res)).data.idleTimeoutMinutes).toBe(30);
+    const setupRes = await req('POST', '/api/session/setup', { email: 'me@example.com', password: 'password123' });
+    const setupData = (await setupRes.json()).data;
+    expect(setupData.idleTimeoutMinutes).toBe(30);
+    const cookie = cookieFrom(setupRes);
+    res = await req('GET', '/api/session', undefined, { cookie });
+    expect((await body(res)).data.idleTimeoutMinutes).toBe(30);
+
+    db.query('UPDATE users SET idle_timeout_minutes = 60 WHERE email = ?').run('me@example.com');
+    res = await req('GET', '/api/session', undefined, { cookie });
+    expect((await body(res)).data.idleTimeoutMinutes).toBe(60);
+    const loginRes = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'password123' });
+    expect((await body(loginRes)).data.idleTimeoutMinutes).toBe(60);
+
+    db.query('UPDATE users SET idle_timeout_minutes = NULL WHERE email = ?').run('me@example.com');
+    res = await req('GET', '/api/session', undefined, { cookie });
+    expect((await body(res)).data.idleTimeoutMinutes).toBeNull();
+    const loginNull = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'password123' });
+    expect((await body(loginNull)).data.idleTimeoutMinutes).toBeNull();
+  });
+
+  test('idle-expired sessions are rejected and deleted; Never disables idle expiry; GET /api/session reports unauthenticated', async () => {
+    const { db, req } = setup();
+    const { cookie, data } = await setupAccount(req);
+    const row = db.query('SELECT * FROM sessions WHERE user_id = ?').get(data.user.id);
+    const old = new Date(Date.now() - 31 * 60000).toISOString();
+    db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(old, row.id);
+    let res = await req('GET', '/api/records', undefined, { cookie });
+    expect(res.status).toBe(401);
+    expect((await body(res)).error.code).toBe('UNAUTHENTICATED');
+    expect(db.query('SELECT COUNT(*) AS c FROM sessions WHERE id = ?').get(row.id).c).toBe(0);
+
+    // Create a fresh session for the same account.
+    const login = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'password123' });
+    const cookie2 = cookieFrom(login);
+    const sess = db.query('SELECT * FROM sessions ORDER BY id DESC LIMIT 1').get();
+    db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(old, sess.id);
+    res = await req('GET', '/api/session', undefined, { cookie: cookie2 });
+    expect(res.status).toBe(200);
+    const payload = (await body(res)).data;
+    expect(payload.authenticated).toBe(false);
+    expect(payload.forgotten).toBe(false);
+    expect(payload.user).toBeNull();
+    expect(payload.expiresAt).toBeNull();
+    expect(payload.idleTimeoutMinutes).toBe(30);
+    expect(db.query('SELECT COUNT(*) AS c FROM sessions WHERE id = ?').get(sess.id).c).toBe(0);
+
+    // Never: a very old last_seen_at stays valid.
+    const login2 = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'password123' });
+    const cookie3 = cookieFrom(login2);
+    db.query('UPDATE users SET idle_timeout_minutes = NULL WHERE email = ?').run('me@example.com');
+    const sess3 = db.query('SELECT * FROM sessions ORDER BY id DESC LIMIT 1').get();
+    db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(
+      new Date(Date.now() - 10 * 86400000).toISOString(),
+      sess3.id
+    );
+    res = await req('GET', '/api/records', undefined, { cookie: cookie3 });
+    expect(res.status).toBe(200);
+  });
+
+  test('POST /api/session/activity updates last_seen_at regardless of the 60 s throttle and cannot revive expired', async () => {
+    const { db, req } = setup();
+    const { cookie, data } = await setupAccount(req);
+    const row = db.query('SELECT * FROM sessions WHERE user_id = ?').get(data.user.id);
+    const old = new Date(Date.now() - 61 * 1000).toISOString();
+    db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(old, row.id);
+    const res = await req('POST', '/api/session/activity', undefined, { cookie });
+    expect(res.status).toBe(200);
+    const payload = (await body(res)).data;
+    expect(typeof payload.lastSeenAt).toBe('string');
+    expect(Date.parse(payload.lastSeenAt)).toBeGreaterThan(Date.parse(old));
+    expect(db.query('SELECT last_seen_at FROM sessions WHERE id = ?').get(row.id).last_seen_at).toBe(payload.lastSeenAt);
+
+    // Already within the 60 s throttle: activity still writes a fresh value.
+    const recent = new Date(Date.now() - 1000).toISOString();
+    db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(recent, row.id);
+    const res2 = await req('POST', '/api/session/activity', undefined, { cookie });
+    const payload2 = (await body(res2)).data;
+    expect(payload2.lastSeenAt).not.toBe(recent);
+
+    // Idle-expired request returns 401 and does not revive the session.
+    const expiredAt = new Date(Date.now() - 31 * 60000).toISOString();
+    db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(expiredAt, row.id);
+    const expired = await req('POST', '/api/session/activity', undefined, { cookie });
+    expect(expired.status).toBe(401);
+    expect((await body(expired)).error.code).toBe('UNAUTHENTICATED');
+    expect(db.query('SELECT COUNT(*) AS c FROM sessions WHERE id = ?').get(row.id).c).toBe(0);
+
+    // Origin check and auth requirement apply.
+    const login = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'password123' });
+    const freshCookie = cookieFrom(login);
+    const evil = await req('POST', '/api/session/activity', undefined, {
+      cookie: freshCookie,
+      origin: 'https://evil.example',
+    });
+    expect(evil.status).toBe(403);
+    expect((await body(evil)).error.code).toBe('FORBIDDEN_ORIGIN');
+    const noCookie = await req('POST', '/api/session/activity');
+    expect(noCookie.status).toBe(401);
+    expect((await body(noCookie)).error.code).toBe('UNAUTHENTICATED');
+  });
+
+  test('GET /api/session does not touch last_seen_at; GET /api/sessions touches throttled', async () => {
+    const { db, req } = setup();
+    const { cookie, data } = await setupAccount(req);
+    const row = db.query('SELECT * FROM sessions WHERE user_id = ?').get(data.user.id);
+    const old = new Date(Date.now() - 61 * 1000).toISOString();
+    db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(old, row.id);
+    let res = await req('GET', '/api/session', undefined, { cookie });
+    expect(res.status).toBe(200);
+    expect(db.query('SELECT last_seen_at FROM sessions WHERE id = ?').get(row.id).last_seen_at).toBe(old);
+
+    res = await req('GET', '/api/sessions', undefined, { cookie });
+    expect(res.status).toBe(200);
+    const touched = db.query('SELECT last_seen_at FROM sessions WHERE id = ?').get(row.id).last_seen_at;
+    expect(touched).not.toBe(old);
+    expect(Date.parse(touched)).toBeGreaterThan(Date.parse(old));
+  });
+});

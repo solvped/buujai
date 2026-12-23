@@ -7,6 +7,7 @@ import * as vault from './routes/vault.js';
 import * as records from './routes/records.js';
 import * as migration from './routes/migration.js';
 import * as sessions from './routes/sessions.js';
+import * as account from './routes/account.js';
 
 /** Root of the statically served frontend. */
 const CLIENT_DIR = new URL('../client/', import.meta.url);
@@ -18,6 +19,11 @@ const ROUTES = [
   { method: 'POST', path: '/api/session/login', handler: session.login },
   { method: 'POST', path: '/api/session/logout', handler: session.logout },
   { method: 'POST', path: '/api/session/verify', handler: session.verify },
+  { method: 'POST', path: '/api/session/activity', handler: session.activity },
+
+  { method: 'PUT', path: '/api/account/idle-timeout', handler: account.setIdleTimeoutRoute },
+  { method: 'POST', path: '/api/account/password', handler: account.changePassword },
+  { method: 'POST', path: '/api/account/delete', handler: account.deleteAccount },
 
   { method: 'GET', path: '/api/sessions', handler: sessions.list },
   { method: 'POST', path: '/api/sessions/:id/forget', handler: sessions.forget },

@@ -74,7 +74,7 @@ describe('report aggregation math', () => {
     expect(report.months[2].expenseMinor).toBe(4000);
     expect(report.maxMonthExpenseMinor).toBe(4000);
     expect(report.year).toBe(2026);
-    expect(report.currency).toBe('EUR');
+    expect(report.currency).toBe('CAD');
     expect(report.filter).toEqual({ tags: [], untagged: false });
   });
 

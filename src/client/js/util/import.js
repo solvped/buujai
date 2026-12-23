@@ -3,7 +3,7 @@
  * All parsing, structure detection, duplicate fingerprints and tagging happen
  * locally in the browser; nothing here touches the network or a database.
  */
-define(['./csv', './tag-rules', './crypto'], function (csv, tagRules, crypto) {
+define(['./csv', './tag-rules', './crypto', './format'], function (csv, tagRules, crypto, format) {
   'use strict';
 
   const parse = csv.parse;
@@ -27,8 +27,10 @@ const MAX_TITLE_LENGTH = 512;
 const PREVIEW_PAGE_SIZE = 50;
 /** Maximum preview page size. */
 const PREVIEW_PAGE_SIZE_MAX = 200;
-/** App-wide currency (ISO-4217). */
-const CURRENCY = 'EUR';
+/** Default import currency (ISO-4217). */
+const DEFAULT_CURRENCY = 'CAD';
+/** Backwards-compatible alias for the default import currency. */
+const CURRENCY = DEFAULT_CURRENCY;
 
 /** Allowed date format identifiers. */
 const DATE_FORMATS = [
@@ -286,13 +288,16 @@ function stripAmountNoise(cell) {
 
 /**
  * Convert a cleaned numeric string into integer minor units without floating
- * point arithmetic.
+ * point arithmetic. More fractional digits than `decimals` are rejected unless
+ * the extra digits are all zeros (trailing zeros are accepted).
  * @param {string} numeric
  * @param {string} [decimalSeparator='.']
+ * @param {number} [decimals=2]
  * @returns {number|null} minor units, or `null` when unparseable
  */
-function toMinorUnits(numeric, decimalSeparator = '.') {
+function toMinorUnits(numeric, decimalSeparator = '.', decimals = 2) {
   if (typeof numeric !== 'string') return null;
+  const places = decimals === 0 ? 0 : decimals;
   const other = decimalSeparator === '.' ? ',' : '.';
   const s = numeric.split(other).join('');
   const idx = s.indexOf(decimalSeparator);
@@ -302,14 +307,18 @@ function toMinorUnits(numeric, decimalSeparator = '.') {
   if (!/^\d+$/.test(intPart)) return null;
   if (fracPart !== '' && !/^\d+$/.test(fracPart)) return null;
 
-  const intVal = parseInt(intPart, 10);
-  if (fracPart.length <= 2) {
-    const frac = fracPart === '' ? 0 : parseInt(fracPart.padEnd(2, '0'), 10);
-    return intVal * 100 + frac;
+  if (fracPart.length > places) {
+    const extra = fracPart.slice(places);
+    if (/^0+$/.test(extra)) fracPart = fracPart.slice(0, places);
+    else return null;
   }
-  const base = parseInt(fracPart.slice(0, 2), 10);
-  const roundUp = fracPart.charCodeAt(2) - 48 >= 5;
-  return intVal * 100 + base + (roundUp ? 1 : 0);
+  if (fracPart.length < places) fracPart = fracPart.padEnd(places, '0');
+
+  const intVal = parseInt(intPart, 10);
+  const frac = fracPart === '' ? 0 : parseInt(fracPart, 10);
+  const scale = Math.pow(10, places);
+  const minor = intVal * scale + frac;
+  return Number.isSafeInteger(minor) ? minor : null;
 }
 
 /**
@@ -372,9 +381,10 @@ function detectDecimalFormat(cells) {
  * Parse an amount cell into signed integer minor units.
  * @param {unknown} cell
  * @param {string} [decimalFormat='auto'] - `auto` | `dot` | `comma`
+ * @param {number} [decimals=2] - currency minor-unit exponent
  * @returns {{ amountMinor: number, ambiguous: boolean } | { error: { field: string, code: string, message: string } }}
  */
-function parseAmount(cell, decimalFormat = 'auto') {
+function parseAmount(cell, decimalFormat = 'auto', decimals = 2) {
   const raw = String(cell ?? '');
   let s = raw.trim();
   if (s === '') {
@@ -431,7 +441,7 @@ function parseAmount(cell, decimalFormat = 'auto') {
     }
   }
 
-  const minor = toMinorUnits(s, decimalSep);
+  const minor = toMinorUnits(s, decimalSep, decimals);
   if (minor === null) {
     return {
       error: { field: 'amount', code: 'INVALID_AMOUNT', message: `${truncate(raw)} is not a valid amount` },
@@ -782,6 +792,8 @@ async function buildRows(text, options, context = {}) {
   const amountSign = options.amountSign || 'as-is';
   const signValues = normalizeSignValues(options.signValues);
   const applyTagRules = options.applyTagRules !== false;
+  const currency = format.isSupportedCurrency(options.currency) ? options.currency : DEFAULT_CURRENCY;
+  const currencyDecimals = format.getCurrency(currency).decimals;
 
   const dataRecords = [];
   for (let i = 0; i < records.length; i++) {
@@ -848,7 +860,7 @@ async function buildRows(text, options, context = {}) {
     }
 
     let amountMinor = null;
-    const amountRes = parseAmount(rawAmount, decimalFormat);
+    const amountRes = parseAmount(rawAmount, decimalFormat, currencyDecimals);
     if (amountRes.error) {
       errors.push(amountRes.error);
     } else {
@@ -889,7 +901,7 @@ async function buildRows(text, options, context = {}) {
         occurredOn: dateRes.iso,
         title,
         amountMinor,
-        currency: CURRENCY,
+        currency,
       });
       if (existingFingerprints.has(rowFingerprint) || seenFingerprints.has(rowFingerprint)) {
         status = 'duplicate';
@@ -915,7 +927,7 @@ async function buildRows(text, options, context = {}) {
     if (title !== '') row.title = title;
     if (amountMinor !== null) {
       row.amountMinor = amountMinor;
-      row.currency = CURRENCY;
+      row.currency = currency;
     }
     if (rowFingerprint) row.fingerprint = rowFingerprint;
     if (tagIds.length) row.tagIds = tagIds;
@@ -986,6 +998,7 @@ async function buildRows(text, options, context = {}) {
     PREVIEW_PAGE_SIZE,
     PREVIEW_PAGE_SIZE_MAX,
     CURRENCY,
+    DEFAULT_CURRENCY,
     DATE_FORMATS,
     DEFAULT_SIGN_VALUES,
     parseDate,

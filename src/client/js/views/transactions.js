@@ -8,13 +8,14 @@ define([
   '../util/pagination',
   '../util/transactions',
   '../components/encrypted-store',
+  '../components/account-settings',
   '../components/transaction-actions',
   'bootstrap',
   'hbs!templates/transactions-list',
   'hbs!templates/transaction-delete-modal',
   'hbs!templates/partials/tag-chip',
   'hbs!templates/partials/pagination',
-], function (format, toast, pagination, transactionsUtil, store, transactionActions, bootstrap, listTpl, deleteTpl) {
+], function (format, toast, pagination, transactionsUtil, store, accountSettings, transactionActions, bootstrap, listTpl, deleteTpl) {
   'use strict';
 
   /** @type {HTMLElement|null} */
@@ -82,9 +83,10 @@ define([
         state.page.offset = pagination.clampOffset(state.total, state.page.limit, state.page.offset);
         return load();
       }
+      var currency = accountSettings.get().currency;
       state.transactions = result.items.map(function (tx) {
         return Object.assign({}, tx, {
-          amountDisplay: format.formatMinor(tx.amountMinor, tx.currency),
+          amountDisplay: format.formatMinor(tx.amountMinor, currency),
           income: tx.amountMinor > 0,
         });
       });

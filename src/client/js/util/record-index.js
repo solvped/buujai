@@ -101,6 +101,7 @@ define(function () {
     return {
       tagIds: Object.create(null),
       batchIds: Object.create(null),
+      accountSettingsIds: Object.create(null),
       tagNames: Object.create(null),
       redactionPositions: Object.create(null),
       tagRefs: Object.create(null),
@@ -150,6 +151,8 @@ define(function () {
       index.tagNames[tagKey] = id;
     } else if (kind === 'import_batch') {
       index.batchIds[id] = true;
+    } else if (kind === 'account_settings') {
+      index.accountSettingsIds[id] = true;
     } else if (kind === 'redaction_rule') {
       var positionKey = String(payload.position);
       meta.position = positionKey;
@@ -187,6 +190,8 @@ define(function () {
       if (index.tagNames[meta.tagKey] === id) delete index.tagNames[meta.tagKey];
     } else if (meta.kind === 'import_batch') {
       delete index.batchIds[id];
+    } else if (meta.kind === 'account_settings') {
+      delete index.accountSettingsIds[id];
     } else if (meta.kind === 'redaction_rule') {
       if (index.redactionPositions[meta.position] === id) {
         delete index.redactionPositions[meta.position];
@@ -400,6 +405,20 @@ define(function () {
         return a.order - b.order;
       });
       throw corrupt(duplicateEvents[0].message);
+    }
+
+    // At most one account_settings record may exist in the resulting set.
+    var accountSettingsCount = 0;
+    Object.keys(index.accountSettingsIds).forEach(function (id) {
+      if (!changedSet[id]) accountSettingsCount += 1;
+    });
+    putSeq.forEach(function (id) {
+      if (!deleteSet[id] && putKind(putById[id]) === 'account_settings') {
+        accountSettingsCount += 1;
+      }
+    });
+    if (accountSettingsCount > 1) {
+      throw corrupt('Multiple account settings records');
     }
 
     // Third validateAll pass: references from changed puts.

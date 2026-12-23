@@ -15,6 +15,46 @@ export const TOKEN_BYTES = 32;
 export const DEFAULT_USER_AGENT = 'Unknown browser';
 export const MAX_USER_AGENT_LENGTH = 512;
 export const SESSION_TOUCH_INTERVAL_MS = 60000;
+export const IDLE_TIMEOUT_OPTIONS = [2, 5, 15, 30, 60, 240, 480];
+export const DEFAULT_IDLE_TIMEOUT_MINUTES = 30;
+
+const LEGACY_ACCOUNT_TABLES = [
+  'transaction_tags',
+  'tag_rules',
+  'tags',
+  'transactions',
+  'import_batches',
+  'redaction_vault',
+];
+
+/**
+ * Whether a raw idle-timeout value is one of the allowed settings (`null` =
+ * Never).
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidIdleTimeout(value) {
+  if (value === null) return true;
+  return typeof value === 'number' && Number.isInteger(value) && IDLE_TIMEOUT_OPTIONS.includes(value);
+}
+
+/**
+ * Validate an idle-timeout value (minutes or `null` = Never).
+ * @param {unknown} raw
+ * @param {string} [code]
+ * @returns {number|null}
+ * @throws {ApiError}
+ */
+export function validateIdleTimeout(raw, code = 'INVALID_IDLE_TIMEOUT') {
+  if (!isValidIdleTimeout(raw)) {
+    throw new ApiError(
+      code,
+      `idle timeout must be one of ${IDLE_TIMEOUT_OPTIONS.join(', ')} or null`,
+      422
+    );
+  }
+  return raw;
+}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SESSION_TTL_MS = SESSION_TTL_DAYS * 86_400_000;
@@ -184,20 +224,24 @@ export function createSession(db, userId, userAgent) {
 }
 
 /**
- * Look up a session record by raw token. Expired rows are deleted lazily.
- * Active sessions are lazily touched; revoked tombstones are returned without
- * user data and without touching `last_seen_at`.
+ * Look up a session record by raw token. Absolute-expired and idle-expired rows
+ * are deleted lazily. Active sessions are lazily touched unless `touch: false`
+ * is passed; revoked tombstones are returned without user data and without
+ * touching `last_seen_at`.
  * @param {import('bun:sqlite').Database} db
  * @param {string|null} token
- * @returns {{id: number, userId: number, userAgent: string, createdAt: string, lastSeenAt: string, expiresAt: string, user: {id: number, email: string, createdAt: string}}|{id: number, userId: number, revoked: true, forgotten: boolean}|null}
+ * @param {{touch?: boolean}} [options]
+ * @returns {{id: number, userId: number, userAgent: string, createdAt: string, lastSeenAt: string, expiresAt: string, idleTimeoutMinutes: number|null, user: {id: number, email: string, createdAt: string}}|{id: number, userId: number, revoked: true, forgotten: boolean}|null}
  */
-export function findSessionRecord(db, token) {
+export function findSessionRecord(db, token, options = {}) {
+  const opts = options || {};
   if (!token) return null;
   const tokenHash = hashToken(token);
   const row = db
     .query(
       `SELECT s.id, s.user_id, s.user_agent, s.created_at, s.last_seen_at, s.expires_at,
-              s.revoked_at, s.revoked_forget, u.email, u.created_at AS user_created_at
+              s.revoked_at, s.revoked_forget, u.email, u.created_at AS user_created_at,
+              u.idle_timeout_minutes
          FROM sessions s
          JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ?`
@@ -210,6 +254,19 @@ export function findSessionRecord(db, token) {
     db.query('DELETE FROM sessions WHERE id = ?').run(row.id);
     return null;
   }
+  const lastSeenRaw = row.last_seen_at || row.created_at;
+  const lastSeenMs = Date.parse(lastSeenRaw);
+  const idleTimeoutMinutes =
+    row.idle_timeout_minutes === undefined ? DEFAULT_IDLE_TIMEOUT_MINUTES : row.idle_timeout_minutes;
+  if (
+    idleTimeoutMinutes !== null &&
+    idleTimeoutMinutes !== undefined &&
+    Number.isFinite(lastSeenMs) &&
+    nowMs - lastSeenMs > idleTimeoutMinutes * 60000
+  ) {
+    db.query('DELETE FROM sessions WHERE id = ?').run(row.id);
+    return null;
+  }
   if (row.revoked_at !== null && row.revoked_at !== undefined) {
     return {
       id: row.id,
@@ -217,11 +274,12 @@ export function findSessionRecord(db, token) {
       forgotten: row.revoked_forget === 1,
     };
   }
-  let lastSeenAt = row.last_seen_at || row.created_at;
-  const lastSeenMs = Date.parse(lastSeenAt);
-  if (!Number.isFinite(lastSeenMs) || nowMs - lastSeenMs >= SESSION_TOUCH_INTERVAL_MS) {
-    db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(nowIso, row.id);
-    lastSeenAt = nowIso;
+  let lastSeenAt = lastSeenRaw;
+  if (opts.touch !== false) {
+    if (!Number.isFinite(lastSeenMs) || nowMs - lastSeenMs >= SESSION_TOUCH_INTERVAL_MS) {
+      db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(nowIso, row.id);
+      lastSeenAt = nowIso;
+    }
   }
   return {
     id: row.id,
@@ -230,6 +288,7 @@ export function findSessionRecord(db, token) {
     createdAt: row.created_at,
     lastSeenAt,
     expiresAt: row.expires_at,
+    idleTimeoutMinutes,
     user: { id: row.user_id, email: row.email, createdAt: row.user_created_at },
   };
 }
@@ -238,9 +297,10 @@ export function findSessionRecord(db, token) {
  * Backwards-compatible alias for `findSessionRecord`.
  * @param {import('bun:sqlite').Database} db
  * @param {string|null} token
+ * @param {{touch?: boolean}} [options]
  */
-export function findSession(db, token) {
-  return findSessionRecord(db, token);
+export function findSession(db, token, options) {
+  return findSessionRecord(db, token, options);
 }
 
 /**
@@ -325,12 +385,136 @@ export function deleteSession(db, token) {
 }
 
 /**
- * Delete every expired session row.
+ * Delete every absolute-expired or idle-expired session row.
  * @param {import('bun:sqlite').Database} db
  * @returns {number}
  */
 export function deleteExpiredSessions(db) {
-  return db.query('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOString()).changes;
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const rows = db
+    .query(
+      `SELECT s.id, s.last_seen_at, s.created_at, s.expires_at, u.idle_timeout_minutes
+         FROM sessions s
+         JOIN users u ON u.id = s.user_id`
+    )
+    .all();
+  const del = db.query('DELETE FROM sessions WHERE id = ?');
+  let deleted = 0;
+  for (const row of rows) {
+    let expired = row.expires_at <= nowIso;
+    if (
+      !expired &&
+      row.idle_timeout_minutes !== null &&
+      row.idle_timeout_minutes !== undefined
+    ) {
+      const lastSeenMs = Date.parse(row.last_seen_at || row.created_at);
+      if (Number.isFinite(lastSeenMs) && nowMs - lastSeenMs > row.idle_timeout_minutes * 60000) {
+        expired = true;
+      }
+    }
+    if (expired) deleted += del.run(row.id).changes;
+  }
+  return deleted;
+}
+
+/**
+ * Record unconditional user activity on a session (bypasses the 60 s lazy
+ * touch throttle).
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} sessionId
+ * @returns {string} the new `last_seen_at` ISO timestamp
+ */
+export function touchSessionActivity(db, sessionId) {
+  const nowIso = new Date().toISOString();
+  db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(nowIso, sessionId);
+  return nowIso;
+}
+
+/**
+ * Effective account-wide idle timeout (minutes or `null` = Never), defaulting
+ * to 30 when no account exists or the column is missing.
+ * @param {import('bun:sqlite').Database} db
+ * @returns {number|null}
+ */
+export function getAccountIdleTimeout(db) {
+  const row = db.query('SELECT idle_timeout_minutes FROM users ORDER BY id LIMIT 1').get();
+  if (!row) return DEFAULT_IDLE_TIMEOUT_MINUTES;
+  if (row.idle_timeout_minutes === undefined) return DEFAULT_IDLE_TIMEOUT_MINUTES;
+  return row.idle_timeout_minutes;
+}
+
+/**
+ * Update an account's idle-timeout setting.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
+ * @param {number|null} minutes
+ * @returns {number|null}
+ */
+export function setIdleTimeout(db, userId, minutes) {
+  db.query('UPDATE users SET idle_timeout_minutes = ? WHERE id = ?').run(minutes, userId);
+  return minutes;
+}
+
+/**
+ * Atomically update the account password hash + vault envelope and delete
+ * every other session for the account (current session stays valid).
+ * @param {import('bun:sqlite').Database} db
+ * @param {{userId: number, currentSessionId: number, passwordHash: string, vault: {version: number, alg: string, kdf: string, iterations: number, salt: string, iv: string, ciphertext: string}}} opts
+ * @returns {{changed: true}}
+ */
+export function updatePasswordAndVault(db, opts) {
+  const vault = opts.vault;
+  return db.transaction(() => {
+    const now = new Date().toISOString();
+    db.query('UPDATE users SET password_hash = ? WHERE id = ?').run(opts.passwordHash, opts.userId);
+    db.query(
+      `INSERT INTO data_vault (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         version = excluded.version,
+         alg = excluded.alg,
+         kdf = excluded.kdf,
+         iterations = excluded.iterations,
+         salt = excluded.salt,
+         iv = excluded.iv,
+         ciphertext = excluded.ciphertext,
+         updated_at = excluded.updated_at`
+    ).run(
+      vault.version,
+      vault.alg,
+      vault.kdf,
+      vault.iterations,
+      vault.salt,
+      vault.iv,
+      vault.ciphertext,
+      now,
+      now
+    );
+    db.query('DELETE FROM sessions WHERE user_id = ? AND id <> ?').run(opts.userId, opts.currentSessionId);
+    return { changed: true };
+  })();
+}
+
+/**
+ * Atomically delete the account, vault, all encrypted records and sessions,
+ * mark data migration done and drop any leftover legacy plaintext tables.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
+ */
+export function deleteAccountData(db, userId) {
+  db.transaction(() => {
+    db.query('DELETE FROM encrypted_records').run();
+    db.query('DELETE FROM data_vault').run();
+    db.query('DELETE FROM sessions').run();
+    db.query('DELETE FROM users WHERE id = ?').run(userId);
+    db.query(
+      "INSERT INTO app_meta (key, value) VALUES ('data_migration', 'done') ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).run();
+    for (const table of LEGACY_ACCOUNT_TABLES) {
+      db.run(`DROP TABLE IF EXISTS ${table}`);
+    }
+  })();
 }
 
 /**

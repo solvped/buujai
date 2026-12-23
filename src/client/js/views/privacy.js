@@ -9,6 +9,7 @@ define([
   '../util/crypto',
   '../util/transactions',
   '../components/encrypted-store',
+  '../components/account-settings',
   'bootstrap',
   'hbs!templates/privacy',
   'hbs!templates/redaction-rule-form',
@@ -22,6 +23,7 @@ define([
   crypto,
   transactionsUtil,
   store,
+  accountSettings,
   bootstrap,
   privacyTpl,
   ruleFormTpl,
@@ -453,7 +455,13 @@ define([
     });
     var tagRules = store.getAll('tag_rule');
     transactionsUtil
-      .updateTransactionTitles(allTransactions, updates, tagRules, new Date().toISOString())
+      .updateTransactionTitles(
+        allTransactions,
+        updates,
+        tagRules,
+        new Date().toISOString(),
+        accountSettings.get().currency
+      )
       .then(function (result) {
         var updated = result.updatedTransactions || [];
         return store.saveMany('transaction', updated).then(function () {

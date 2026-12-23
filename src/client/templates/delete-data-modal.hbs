@@ -1,0 +1,43 @@
+<div class="modal fade" id="delete-data-modal" tabindex="-1" role="dialog" aria-labelledby="delete-data-title">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="delete-data-title">Delete data</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>Select the categories to permanently delete from your encrypted data. Your account, vault and account settings are kept.</p>
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" id="delete-data-transactions" data-category="transactions"{{#if categories.transactions.disabled}} disabled{{/if}} />
+          <label class="form-check-label" for="delete-data-transactions">Transactions <span class="text-body-secondary" data-count="{{categories.transactions.count}}">({{categories.transactions.count}})</span></label>
+        </div>
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" id="delete-data-tags" data-category="tags"{{#if categories.tags.disabled}} disabled{{/if}} />
+          <label class="form-check-label" for="delete-data-tags">Tags <span class="text-body-secondary" data-count="{{categories.tags.count}}">({{categories.tags.count}})</span></label>
+        </div>
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" id="delete-data-tag-rules" data-category="tagRules"{{#if categories.tagRules.disabled}} disabled{{/if}} />
+          <label class="form-check-label" for="delete-data-tag-rules">Tag rules <span class="text-body-secondary" data-count="{{categories.tagRules.count}}">({{categories.tagRules.count}})</span></label>
+        </div>
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" id="delete-data-redaction-rules" data-category="redactionRules"{{#if categories.redactionRules.disabled}} disabled{{/if}} />
+          <label class="form-check-label" for="delete-data-redaction-rules">Redaction rules <span class="text-body-secondary" data-count="{{categories.redactionRules.count}}">({{categories.redactionRules.count}})</span></label>
+        </div>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="delete-data-import-batches" data-category="importBatches"{{#if categories.importBatches.disabled}} disabled{{/if}} />
+          <label class="form-check-label" for="delete-data-import-batches">Import history <span class="text-body-secondary" data-count="{{categories.importBatches.count}}">({{categories.importBatches.count}})</span></label>
+        </div>
+        <p class="form-text">Deleting Tags also removes tag rules and clears all transaction tag assignments. Deleting Tag rules removes rule-applied tag assignments (manual tags remain). Deleting Import history clears import batch links on remaining transactions.</p>
+        <div class="mb-2">
+          <label class="form-label" for="delete-data-password">Confirm your password</label>
+          <input type="password" class="form-control" id="delete-data-password" autocomplete="current-password" />
+        </div>
+        <div id="delete-data-error" class="alert alert-danger py-2 d-none" role="alert"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="delete-data-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="delete-data-confirm" disabled>Delete selected data</button>
+      </div>
+    </div>
+  </div>
+</div>

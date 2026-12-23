@@ -16,6 +16,7 @@
   --buu-accent-hover: #b03c0c;
   --buu-accent-soft: #fff1e8;
   --buu-accent-soft-2: #ffe0cf;
+  --buu-on-accent: #ffffff;
   --buu-success: #1f9d7a;
   --buu-success-soft: #e8f7f2;
   --buu-danger: #d93b41;
@@ -43,6 +44,45 @@
   --bs-border-color: var(--buu-border);
   --bs-border-radius: var(--buu-radius-field);
   --bs-link-color: var(--buu-accent-strong);
+  --bs-link-hover-color: var(--buu-accent-hover);
+  --bs-body-font-family: var(--buu-font-sans);
+}
+
+[data-bs-theme="dark"] {
+  color-scheme: dark;
+  --buu-bg: #121418;
+  --buu-surface: #1b1e24;
+  --buu-surface-subtle: #232730;
+  --buu-surface-hover: #2b2420;
+  --buu-border: #2c313a;
+  --buu-border-strong: #3a414d;
+  --buu-ink: #f2f4f7;
+  --buu-ink-soft: #c3c9d4;
+  --buu-muted: #8f98a8;
+  --buu-accent: #ff7a45;
+  --buu-accent-strong: #f06a2e;
+  --buu-accent-hover: #ff814f;
+  --buu-accent-soft: #3a2419;
+  --buu-accent-soft-2: #4d2c1c;
+  --buu-on-accent: #16181d;
+  --buu-success: #3ecf9f;
+  --buu-success-soft: #123229;
+  --buu-danger: #ff6b70;
+  --buu-danger-soft: #3a1a1d;
+  --buu-warning: #f0a63a;
+  --buu-warning-soft: #3a2a12;
+  --buu-info: #6aa7ff;
+  --buu-info-soft: #16283f;
+  --buu-shadow-card: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 30px rgba(0, 0, 0, .35);
+  --buu-shadow-pop: 0 12px 40px rgba(0, 0, 0, .55);
+
+  --bs-body-bg: var(--buu-bg);
+  --bs-body-color: var(--buu-ink);
+  --bs-primary: var(--buu-accent);
+  --bs-primary-rgb: 255, 122, 69;
+  --bs-border-color: var(--buu-border);
+  --bs-border-radius: var(--buu-radius-field);
+  --bs-link-color: var(--buu-accent);
   --bs-link-hover-color: var(--buu-accent-hover);
   --bs-body-font-family: var(--buu-font-sans);
 }
@@ -110,37 +150,37 @@ code {
 }
 
 .btn-primary {
-  --bs-btn-color: #ffffff;
+  --bs-btn-color: var(--buu-on-accent);
   --bs-btn-bg: var(--buu-accent-strong);
   --bs-btn-border-color: var(--buu-accent-strong);
-  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-color: var(--buu-on-accent);
   --bs-btn-hover-bg: var(--buu-accent-hover);
   --bs-btn-hover-border-color: var(--buu-accent-hover);
-  --bs-btn-active-color: #ffffff;
+  --bs-btn-active-color: var(--buu-on-accent);
   --bs-btn-active-bg: var(--buu-accent-hover);
   --bs-btn-active-border-color: var(--buu-accent-hover);
   --bs-btn-disabled-bg: var(--buu-accent-strong);
   --bs-btn-disabled-border-color: var(--buu-accent-strong);
-  --bs-btn-disabled-color: #ffffff;
+  --bs-btn-disabled-color: var(--buu-on-accent);
   background-color: var(--buu-accent-strong);
   border-color: var(--buu-accent-strong);
-  color: #ffffff;
+  color: var(--buu-on-accent);
 }
 
 .btn-primary:hover,
 .btn-primary:focus {
   background-color: var(--buu-accent-hover);
   border-color: var(--buu-accent-hover);
-  color: #ffffff;
+  color: var(--buu-on-accent);
 }
 
 .btn-outline-primary {
   --bs-btn-color: var(--buu-accent-strong);
   --bs-btn-border-color: var(--buu-accent-strong);
-  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-color: var(--buu-on-accent);
   --bs-btn-hover-bg: var(--buu-accent-strong);
   --bs-btn-hover-border-color: var(--buu-accent-strong);
-  --bs-btn-active-color: #ffffff;
+  --bs-btn-active-color: var(--buu-on-accent);
   --bs-btn-active-bg: var(--buu-accent-hover);
   --bs-btn-active-border-color: var(--buu-accent-hover);
 }
@@ -168,7 +208,7 @@ code {
   --bs-btn-hover-color: var(--buu-accent-strong);
   --bs-btn-hover-bg: var(--buu-accent-soft);
   --bs-btn-hover-border-color: var(--buu-accent-soft-2);
-  --bs-btn-active-color: #ffffff;
+  --bs-btn-active-color: var(--buu-on-accent);
   --bs-btn-active-bg: var(--buu-accent-strong);
   --bs-btn-active-border-color: var(--buu-accent-strong);
   background-color: var(--buu-surface-subtle);
@@ -223,7 +263,7 @@ code {
 .btn-group > .btn.active {
   background-color: var(--buu-ink) !important;
   border-color: var(--buu-ink) !important;
-  color: #ffffff !important;
+  color: var(--buu-bg) !important;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -784,7 +824,7 @@ code {
   height: 36px;
   border-radius: 12px;
   background-color: var(--buu-accent);
-  color: #ffffff;
+  color: var(--buu-on-accent);
   font-weight: 800;
   font-size: 1.1rem;
   flex: 0 0 auto;
@@ -823,7 +863,7 @@ code {
 
 .app-nav-link.active {
   background-color: var(--buu-accent-strong);
-  color: #ffffff;
+  color: var(--buu-on-accent);
   box-shadow: 0 8px 18px rgba(242, 100, 34, 0.28);
 }
 
@@ -931,6 +971,10 @@ code {
   gap: 0.75rem;
   font-size: 1.2rem;
   font-weight: 700;
+}
+
+.auth-hero .app-brand-mark {
+  color: #ffffff;
 }
 
 .auth-hero-brand .app-brand-mark {
@@ -1187,7 +1231,7 @@ code {
 .app-segmented > .btn.active,
 .app-segmented > .btn:active {
   background-color: var(--buu-ink) !important;
-  color: #ffffff !important;
+  color: var(--buu-bg) !important;
   box-shadow: none;
 }
 
@@ -1382,7 +1426,7 @@ ul.app-stepper .nav-link {
 ul.app-stepper .nav-link.active {
   background-color: var(--buu-accent-strong);
   border-color: var(--buu-accent-strong);
-  color: #ffffff;
+  color: var(--buu-on-accent);
 }
 
 ul.app-stepper .nav-link.done,
@@ -1405,7 +1449,38 @@ ul.app-stepper .nav-link .badge {
 ul.app-stepper .nav-link.active .badge {
   background-color: rgba(255, 255, 255, 0.22) !important;
   border-color: transparent;
-  color: #ffffff !important;
+  color: var(--buu-on-accent) !important;
+}
+
+[data-bs-theme="dark"] .app-pill--dark {
+  color: var(--buu-bg) !important;
+}
+
+[data-bs-theme="dark"] .app-pill--dark:hover,
+[data-bs-theme="dark"] .app-pill--dark:focus,
+[data-bs-theme="dark"] .app-pill--dark:focus-visible,
+[data-bs-theme="dark"] .app-pill--dark:active {
+  color: var(--buu-bg) !important;
+}
+
+[data-bs-theme="dark"] .toast {
+  background-color: var(--buu-surface-subtle);
+  color: var(--buu-ink);
+  border: 1px solid var(--buu-border-strong);
+}
+
+[data-bs-theme="dark"] .toast .toast-body {
+  color: var(--buu-ink);
+}
+
+[data-bs-theme="dark"] .btn-danger,
+[data-bs-theme="dark"] .btn-outline-danger:hover,
+[data-bs-theme="dark"] .btn-outline-danger:focus,
+[data-bs-theme="dark"] .btn-outline-danger:active {
+  color: #16181d;
+  --bs-btn-color: #16181d;
+  --bs-btn-hover-color: #16181d;
+  --bs-btn-active-color: #16181d;
 }
 
 .import-raw {

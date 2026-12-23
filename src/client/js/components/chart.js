@@ -6,8 +6,11 @@
  * instance of the same type, so Chart.js animates from the previous state.
  * An instance is destroyed only when the chart becomes empty/hidden, its
  * canvas is replaced or the view unmounts.
+ *
+ * Theme-aware (017): the palette follows `util/theme` (system/light/dark) and
+ * every live chart is re-coloured in place when the resolved theme changes.
  */
-define(['chart', '../util/money'], function (Chart, money) {
+define(['chart', '../util/money', '../util/theme'], function (Chart, money, theme) {
   'use strict';
 
   var MAX_SLICES = 8;
@@ -23,10 +26,58 @@ define(['chart', '../util/money'], function (Chart, money) {
     surface: '#ffffff',
   };
 
+  var DARK_PALETTE = {
+    expense: '#ff8a50',
+    income: '#3ecf9f',
+    net: '#f2f4f7',
+    untagged: '#98a2b3',
+    other: '#4b5260',
+    grid: '#2c313a',
+    tick: '#8f98a8',
+    surface: '#1b1e24',
+  };
+
+  var PALETTE_ROLES = ['expense', 'income', 'net', 'untagged', 'other', 'grid', 'tick', 'surface'];
+
+  /** @returns {object} current palette based on the effective theme */
+  function getPalette() {
+    try {
+      return theme.isDark() ? DARK_PALETTE : PALETTE;
+    } catch (err) {
+      return PALETTE;
+    }
+  }
+
+  function getLegendTextColor() {
+    try {
+      return theme.isDark() ? '#c3c9d4' : '#4b5260';
+    } catch (err) {
+      return '#4b5260';
+    }
+  }
+
+  /**
+   * Determine which palette role a colour corresponds to (checking both
+   * light and dark palettes), so views that pass `chart.PALETTE[series]` keep
+   * working across theme switches.
+   * @param {unknown} color
+   * @returns {string|null}
+   */
+  function paletteRoleOf(color) {
+    if (typeof color !== 'string') return null;
+    for (var i = 0; i < PALETTE_ROLES.length; i++) {
+      var role = PALETTE_ROLES[i];
+      if (PALETTE[role] === color || DARK_PALETTE[role] === color) return role;
+    }
+    return null;
+  }
+
   /** @type {WeakMap<HTMLCanvasElement, object>} */
   var instances = new WeakMap();
-  /** @type {WeakMap<HTMLCanvasElement, {opts: object, sliced?: Array<object>}>} */
+  /** @type {WeakMap<HTMLCanvasElement, object>} */
   var states = new WeakMap();
+  /** @type {Map<HTMLCanvasElement, object>} */
+  var live = new Map();
 
   /**
    * Whether the browser requests reduced motion.
@@ -78,6 +129,7 @@ define(['chart', '../util/money'], function (Chart, money) {
       instances.delete(canvas);
     }
     states.delete(canvas);
+    live.delete(canvas);
   }
 
   /**
@@ -100,10 +152,12 @@ define(['chart', '../util/money'], function (Chart, money) {
    * Keep the `max` largest entries and aggregate the rest into an "Other" slice.
    * @param {Array<{label: string, value: number, color: string}>} items
    * @param {number} [max=MAX_SLICES]
+   * @param {object} [palette]
    * @returns {Array<{label: string, value: number, color: string}>}
    */
-  function bucket(items, max) {
+  function bucket(items, max, palette) {
     var limit = max || MAX_SLICES;
+    var pal = palette || getPalette();
     var sorted = items.slice().sort(function (a, b) {
       return b.value - a.value;
     });
@@ -112,18 +166,19 @@ define(['chart', '../util/money'], function (Chart, money) {
     var other = sorted.slice(limit).reduce(function (sum, item) {
       return sum + item.value;
     }, 0);
-    head.push({ label: 'Other', value: other, color: PALETTE.other });
+    head.push({ label: 'Other', value: other, color: pal.other });
     return head;
   }
 
   /**
-   * @returns {object} shared dark tooltip styling
+   * @param {object} palette
+   * @returns {object} shared tooltip styling
    */
-  function tooltipStyle() {
+  function tooltipStyle(palette) {
     return {
-      backgroundColor: PALETTE.net,
-      titleColor: PALETTE.surface,
-      bodyColor: PALETTE.surface,
+      backgroundColor: palette.net,
+      titleColor: palette.surface,
+      bodyColor: palette.surface,
       cornerRadius: 10,
       padding: 12,
     };
@@ -149,10 +204,11 @@ define(['chart', '../util/money'], function (Chart, money) {
 
   /**
    * @param {{opts: object}} state
+   * @param {object} palette
    * @returns {object}
    */
-  function barTooltip(state) {
-    var tooltip = tooltipStyle();
+  function barTooltip(state, palette) {
+    var tooltip = tooltipStyle(palette);
     tooltip.callbacks = {
       label: function (context) {
         return money.formatMinor(context.parsed.y, state.opts.currency);
@@ -161,20 +217,36 @@ define(['chart', '../util/money'], function (Chart, money) {
     return tooltip;
   }
 
+  function resolveColor(input, defaultRole, palette) {
+    var role = paletteRoleOf(input);
+    if (role) {
+      return { role: role, color: palette[role] };
+    }
+    if (typeof input === 'string' && input.length > 0) {
+      return { role: null, color: input };
+    }
+    return { role: defaultRole || 'expense', color: palette[defaultRole || 'expense'] };
+  }
+
   /**
    * @param {HTMLCanvasElement} canvas
    * @param {{labels: string[], values: number[], currency: string, color?: string, label?: string, beginAtZero?: boolean}} opts
    */
   function bar(canvas, opts) {
+    var palette = getPalette();
     var existing = prepare(canvas, 'bar');
     var state = existing ? states.get(canvas) : null;
     if (!state) {
-      state = { opts: opts };
+      state = { type: 'bar', opts: opts };
       states.set(canvas, state);
     } else {
       state.opts = opts;
     }
-    var tooltip = barTooltip(state);
+    var resolved = resolveColor(opts.color, 'expense', palette);
+    state.colorRole = resolved.role;
+    state.baseColor = resolved.role ? null : resolved.color;
+    var color = resolved.color;
+    var tooltip = barTooltip(state, palette);
 
     if (existing) {
       var data = existing.data || (existing.data = {});
@@ -183,7 +255,7 @@ define(['chart', '../util/money'], function (Chart, money) {
       var ds = data.datasets[0];
       ds.label = opts.label || '';
       ds.data = opts.values;
-      ds.backgroundColor = opts.color || PALETTE.expense;
+      ds.backgroundColor = color;
       ds.borderRadius = 8;
       ds.borderSkipped = false;
       ds.maxBarThickness = 28;
@@ -197,8 +269,13 @@ define(['chart', '../util/money'], function (Chart, money) {
       if (!options.scales) options.scales = {};
       if (!options.scales.x) options.scales.x = {};
       if (!options.scales.y) options.scales.y = {};
+      options.scales.x.ticks = options.scales.x.ticks || {};
+      options.scales.x.ticks.color = palette.tick;
       options.scales.y.beginAtZero = opts.beginAtZero !== false;
+      options.scales.y.grid = options.scales.y.grid || {};
+      options.scales.y.grid.color = palette.grid;
       if (!options.scales.y.ticks) options.scales.y.ticks = {};
+      options.scales.y.ticks.color = palette.tick;
       options.scales.y.ticks.callback = function (value) {
         return money.formatMinor(value, state.opts.currency);
       };
@@ -214,7 +291,7 @@ define(['chart', '../util/money'], function (Chart, money) {
           {
             label: opts.label || '',
             data: opts.values,
-            backgroundColor: opts.color || PALETTE.expense,
+            backgroundColor: color,
             borderRadius: 8,
             borderSkipped: false,
             maxBarThickness: 28,
@@ -233,14 +310,14 @@ define(['chart', '../util/money'], function (Chart, money) {
           x: {
             grid: { display: false },
             border: { display: false },
-            ticks: { color: PALETTE.tick },
+            ticks: { color: palette.tick },
           },
           y: {
             beginAtZero: opts.beginAtZero !== false,
-            grid: { color: PALETTE.grid },
+            grid: { color: palette.grid },
             border: { display: false },
             ticks: {
-              color: PALETTE.tick,
+              color: palette.tick,
               callback: function (value) {
                 return money.formatMinor(value, state.opts.currency);
               },
@@ -250,6 +327,7 @@ define(['chart', '../util/money'], function (Chart, money) {
       },
     });
     instances.set(canvas, instance);
+    live.set(canvas, state);
     return instance;
   }
 
@@ -296,10 +374,11 @@ define(['chart', '../util/money'], function (Chart, money) {
 
   /**
    * @param {{opts: object}} state
+   * @param {object} palette
    * @returns {object}
    */
-  function lineTooltip(state) {
-    var tooltip = tooltipStyle();
+  function lineTooltip(state, palette) {
+    var tooltip = tooltipStyle(palette);
     tooltip.callbacks = {
       title: function (items) {
         var context = Array.isArray(items) ? items[0] : items;
@@ -328,20 +407,26 @@ define(['chart', '../util/money'], function (Chart, money) {
    *   tooltipTitle?: function(object): string, height?: number}} opts
    */
   function line(canvas, opts) {
+    var palette = getPalette();
     var existing = prepare(canvas, 'line');
     var state = existing ? states.get(canvas) : null;
     if (!state) {
-      state = { opts: opts };
+      state = { type: 'line', opts: opts };
       states.set(canvas, state);
     } else {
       state.opts = opts;
     }
     var ctx = canvas.getContext('2d');
-    var color = opts.color || PALETTE.expense;
-    var tooltip = lineTooltip(state);
+    var resolved = resolveColor(opts.color, 'expense', palette);
+    state.colorRole = resolved.role;
+    state.baseColor = resolved.role ? null : resolved.color;
+    var color = resolved.color;
+    var tooltip = lineTooltip(state, palette);
+    state.height = opts.height || canvas.clientHeight || 300;
 
     if (existing) {
       var height = opts.height || canvas.clientHeight || 300;
+      state.height = height;
       var data = existing.data || (existing.data = {});
       data.labels = opts.labels;
       if (!Array.isArray(data.datasets) || !data.datasets.length) data.datasets = [{}];
@@ -357,7 +442,7 @@ define(['chart', '../util/money'], function (Chart, money) {
       ds.pointRadius = 3;
       ds.pointHoverRadius = 5;
       ds.pointBackgroundColor = color;
-      ds.pointBorderColor = PALETTE.surface;
+      ds.pointBorderColor = palette.surface;
       ds.pointBorderWidth = 2;
       ds.pointHitRadius = 12;
 
@@ -370,8 +455,13 @@ define(['chart', '../util/money'], function (Chart, money) {
       if (!options.scales) options.scales = {};
       if (!options.scales.x) options.scales.x = {};
       if (!options.scales.y) options.scales.y = {};
+      options.scales.x.ticks = options.scales.x.ticks || {};
+      options.scales.x.ticks.color = palette.tick;
       options.scales.y.beginAtZero = opts.beginAtZero !== false;
+      options.scales.y.grid = options.scales.y.grid || {};
+      options.scales.y.grid.color = palette.grid;
       if (!options.scales.y.ticks) options.scales.y.ticks = {};
+      options.scales.y.ticks.color = palette.tick;
       options.scales.y.ticks.callback = function (value) {
         var current = state.opts;
         return current.signed
@@ -383,6 +473,7 @@ define(['chart', '../util/money'], function (Chart, money) {
     }
 
     var initialHeight = opts.height || canvas.clientHeight || 300;
+    state.height = initialHeight;
     var instance = new Chart(ctx, {
       type: 'line',
       data: {
@@ -400,7 +491,7 @@ define(['chart', '../util/money'], function (Chart, money) {
             pointRadius: 3,
             pointHoverRadius: 5,
             pointBackgroundColor: color,
-            pointBorderColor: PALETTE.surface,
+            pointBorderColor: palette.surface,
             pointBorderWidth: 2,
             pointHitRadius: 12,
           },
@@ -419,7 +510,7 @@ define(['chart', '../util/money'], function (Chart, money) {
             grid: { display: false },
             border: { display: false },
             ticks: {
-              color: PALETTE.tick,
+              color: palette.tick,
               autoSkip: true,
               maxTicksLimit: 8,
               maxRotation: 0,
@@ -427,10 +518,10 @@ define(['chart', '../util/money'], function (Chart, money) {
           },
           y: {
             beginAtZero: opts.beginAtZero !== false,
-            grid: { color: PALETTE.grid },
+            grid: { color: palette.grid },
             border: { display: false },
             ticks: {
-              color: PALETTE.tick,
+              color: palette.tick,
               callback: function (value) {
                 var current = state.opts;
                 return current.signed
@@ -443,15 +534,17 @@ define(['chart', '../util/money'], function (Chart, money) {
       },
     });
     instances.set(canvas, instance);
+    live.set(canvas, state);
     return instance;
   }
 
   /**
    * @param {{opts: object, sliced?: Array<object>}} state
+   * @param {object} palette
    * @returns {object}
    */
-  function doughnutTooltip(state) {
-    var tooltip = tooltipStyle();
+  function doughnutTooltip(state, palette) {
+    var tooltip = tooltipStyle(palette);
     tooltip.callbacks = {
       label: function (context) {
         var opts = state.opts;
@@ -477,7 +570,7 @@ define(['chart', '../util/money'], function (Chart, money) {
       labels: {
         usePointStyle: true,
         boxWidth: 8,
-        color: '#4b5260',
+        color: getLegendTextColor(),
         padding: 16,
       },
     };
@@ -485,18 +578,22 @@ define(['chart', '../util/money'], function (Chart, money) {
 
   /**
    * @param {object} opts
+   * @param {object} palette
    * @returns {{sliced: Array<object>, labels: string[], values: number[], colors: string[]}}
    */
-  function doughnutData(opts) {
+  function doughnutData(opts, palette) {
     var signed = Boolean(opts.signed);
     var items = opts.labels.map(function (label, i) {
+      var rawColor = opts.colors[i] || palette.untagged;
+      var role = paletteRoleOf(rawColor);
+      var color = role ? palette[role] : rawColor;
       return {
         label: label,
         value: opts.values[i],
-        color: opts.colors[i] || PALETTE.untagged,
+        color: color,
       };
     });
-    var sliced = bucket(items);
+    var sliced = bucket(items, undefined, palette);
     return {
       sliced: sliced,
       labels: sliced.map(function (item) {
@@ -517,17 +614,18 @@ define(['chart', '../util/money'], function (Chart, money) {
    *   showLegend?: boolean, signed?: boolean}} opts
    */
   function doughnut(canvas, opts) {
+    var palette = getPalette();
     var existing = prepare(canvas, 'doughnut');
     var state = existing ? states.get(canvas) : null;
     if (!state) {
-      state = { opts: opts, sliced: [] };
+      state = { type: 'doughnut', opts: opts, sliced: [] };
       states.set(canvas, state);
     } else {
       state.opts = opts;
     }
-    var computed = doughnutData(opts);
+    var computed = doughnutData(opts, palette);
     state.sliced = computed.sliced;
-    var tooltip = doughnutTooltip(state);
+    var tooltip = doughnutTooltip(state, palette);
 
     if (existing) {
       var data = existing.data || (existing.data = {});
@@ -536,7 +634,7 @@ define(['chart', '../util/money'], function (Chart, money) {
       var ds = data.datasets[0];
       ds.data = computed.values;
       ds.backgroundColor = computed.colors;
-      ds.borderColor = PALETTE.surface;
+      ds.borderColor = palette.surface;
       ds.borderWidth = 2;
 
       var options = existing.options || (existing.options = {});
@@ -570,7 +668,7 @@ define(['chart', '../util/money'], function (Chart, money) {
           {
             data: computed.values,
             backgroundColor: computed.colors,
-            borderColor: PALETTE.surface,
+            borderColor: palette.surface,
             borderWidth: 2,
           },
         ],
@@ -587,8 +685,97 @@ define(['chart', '../util/money'], function (Chart, money) {
       },
     });
     instances.set(canvas, instance);
+    live.set(canvas, state);
     return instance;
   }
+
+  /**
+   * Re-colour one live chart instance in place for the current palette.
+   * @param {HTMLCanvasElement} canvas
+   * @param {object} state
+   */
+  function applyPaletteToLive(canvas, state) {
+    var instance = instances.get(canvas);
+    if (!instance || instance.destroyed) return;
+    var palette = getPalette();
+    if (state.type === 'bar') {
+      var barColor = state.colorRole ? palette[state.colorRole] : state.baseColor || palette.expense;
+      var data = instance.data || {};
+      if (Array.isArray(data.datasets) && data.datasets.length) {
+        data.datasets[0].backgroundColor = barColor;
+      }
+      var options = instance.options || {};
+      applyAnimation(options);
+      if (options.scales) {
+        if (options.scales.x && options.scales.x.ticks) options.scales.x.ticks.color = palette.tick;
+        if (options.scales.y) {
+          if (options.scales.y.grid) options.scales.y.grid.color = palette.grid;
+          if (options.scales.y.ticks) options.scales.y.ticks.color = palette.tick;
+        }
+      }
+      if (options.plugins) {
+        options.plugins.tooltip = applyTooltip(options.plugins.tooltip, barTooltip(state, palette));
+      }
+      instance.update();
+      return;
+    }
+    if (state.type === 'line') {
+      var lineColor = state.colorRole ? palette[state.colorRole] : state.baseColor || palette.expense;
+      var ctx = canvas.getContext('2d');
+      var lineData = instance.data || {};
+      if (Array.isArray(lineData.datasets) && lineData.datasets.length) {
+        var ds = lineData.datasets[0];
+        ds.borderColor = lineColor;
+        ds.backgroundColor = areaFill(ctx, lineColor, state.height || 300);
+        ds.pointBackgroundColor = lineColor;
+        ds.pointBorderColor = palette.surface;
+      }
+      var lineOptions = instance.options || {};
+      applyAnimation(lineOptions);
+      if (lineOptions.scales) {
+        if (lineOptions.scales.x && lineOptions.scales.x.ticks) lineOptions.scales.x.ticks.color = palette.tick;
+        if (lineOptions.scales.y) {
+          if (lineOptions.scales.y.grid) lineOptions.scales.y.grid.color = palette.grid;
+          if (lineOptions.scales.y.ticks) lineOptions.scales.y.ticks.color = palette.tick;
+        }
+      }
+      if (lineOptions.plugins) {
+        lineOptions.plugins.tooltip = applyTooltip(lineOptions.plugins.tooltip, lineTooltip(state, palette));
+      }
+      instance.update();
+      return;
+    }
+    if (state.type === 'doughnut') {
+      var computed = doughnutData(state.opts, palette);
+      state.sliced = computed.sliced;
+      var doughData = instance.data || {};
+      doughData.labels = computed.labels;
+      if (Array.isArray(doughData.datasets) && doughData.datasets.length) {
+        doughData.datasets[0].data = computed.values;
+        doughData.datasets[0].backgroundColor = computed.colors;
+        doughData.datasets[0].borderColor = palette.surface;
+      }
+      var doughOptions = instance.options || {};
+      applyAnimation(doughOptions);
+      if (doughOptions.plugins) {
+        if (doughOptions.plugins.legend && doughOptions.plugins.legend.display !== false) {
+          doughOptions.plugins.legend.labels = doughOptions.plugins.legend.labels || {};
+          doughOptions.plugins.legend.labels.color = getLegendTextColor();
+        }
+        doughOptions.plugins.tooltip = applyTooltip(
+          doughOptions.plugins.tooltip,
+          doughnutTooltip(state, palette)
+        );
+      }
+      instance.update();
+    }
+  }
+
+  theme.onChange(function () {
+    live.forEach(function (state, canvas) {
+      applyPaletteToLive(canvas, state);
+    });
+  });
 
   return {
     bar: bar,
@@ -596,7 +783,9 @@ define(['chart', '../util/money'], function (Chart, money) {
     doughnut: doughnut,
     destroy: destroy,
     bucket: bucket,
+    getPalette: getPalette,
     PALETTE: PALETTE,
+    DARK_PALETTE: DARK_PALETTE,
     UNTAGGED_COLOR: PALETTE.untagged,
   };
 });

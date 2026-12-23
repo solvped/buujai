@@ -9,8 +9,10 @@ define([
   '../util/session',
   '../util/upgrades',
   '../util/migration',
+  '../util/format',
+  '../util/idle',
   './encrypted-store',
-], function (api, crypto, session, upgrades, migration, store) {
+], function (api, crypto, session, upgrades, migration, format, idleUtil, store) {
   'use strict';
 
   var BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -343,23 +345,104 @@ define([
           : Promise.resolve(null);
         return trustedPromise.then(function () {
           store.initEmpty(pending.dekKey);
-          return crypto.vaultFingerprint(pending.envelope).then(function (fp) {
-            var meta = withUpdatedAt(plainEnvelope(pending.envelope), saved && saved.updatedAt);
-            state.meta = meta;
-            state.dekKey = pending.dekKey;
-            state.secretKey = pending.secretKey;
-            state.email = pending.email;
-            state.vaultFingerprint = fp;
-            state.loaded = true;
-            state.status = 'ready';
-            state.vaultExists = true;
-            state.migrationRequired = false;
-            state.pending = null;
-            session.setVaultFlags({ vaultExists: true, migrationRequired: false });
-            return saved;
-          });
+          var initial = options.initialSettings || {};
+          var currency = format.isSupportedCurrency(initial.currency)
+            ? initial.currency
+            : format.DEFAULT_CURRENCY;
+          var minutes = idleUtil.isValidTimeout(initial.idleTimeoutMinutes)
+            ? initial.idleTimeoutMinutes
+            : idleUtil.DEFAULT_IDLE_TIMEOUT_MINUTES;
+          return store
+            .save('account_settings', {
+              currency: currency,
+              idleTimeoutMinutes: minutes,
+              updatedAt: new Date().toISOString(),
+            })
+            .then(function () {
+              return crypto.vaultFingerprint(pending.envelope).then(function (fp) {
+                var meta = withUpdatedAt(plainEnvelope(pending.envelope), saved && saved.updatedAt);
+                state.meta = meta;
+                state.dekKey = pending.dekKey;
+                state.secretKey = pending.secretKey;
+                state.email = pending.email;
+                state.vaultFingerprint = fp;
+                state.loaded = true;
+                state.status = 'ready';
+                state.vaultExists = true;
+                state.migrationRequired = false;
+                state.pending = null;
+                session.setVaultFlags({ vaultExists: true, migrationRequired: false });
+                return saved;
+              });
+            });
         });
       });
+  }
+
+  /**
+   * Prepare a v3 vault envelope re-wrapping the existing DEK with a new
+   * password (same Secret Key + email). Nothing is persisted.
+   * @param {string} newPassword
+   * @returns {Promise<{version: number, alg: string, kdf: string, iterations: number, salt: string, iv: string, ciphertext: string}>}
+   */
+  function preparePasswordChange(newPassword) {
+    if (!crypto.isAvailable()) {
+      return Promise.reject(
+        vaultError('CRYPTO_UNAVAILABLE', 'Encryption is not available in this browser (WebCrypto missing)')
+      );
+    }
+    if (state.status !== 'ready' || !state.dekKey || !state.secretKey || !crypto.getRawDekBytes(state.dekKey)) {
+      return Promise.reject(
+        vaultError('VAULT_LOCKED', 'Could not change password. Unlock your data first.')
+      );
+    }
+    return crypto
+      .rewrapVaultEnvelope({
+        password: newPassword,
+        email: accountEmail(),
+        secretKey: state.secretKey,
+        dekKey: state.dekKey,
+      })
+      .catch(function (err) {
+        if (err && err.code === 'DEK_UNAVAILABLE') {
+          throw vaultError('VAULT_LOCKED', 'Could not change password. Unlock your data first.');
+        }
+        throw err;
+      });
+  }
+
+  /**
+   * Apply the server-accepted vault envelope locally: update meta/fingerprint
+   * and, when this browser was remembered, rewrite the trusted-device record
+   * (same Secret Key + DEK, new envelope/fingerprint).
+   * @param {{version: number, alg: string, kdf: string, iterations: number, salt: string, iv: string, ciphertext: string}} envelope
+   * @returns {Promise<{fingerprint: string, trustedDeviceUpdated: boolean}>}
+   */
+  function applyPasswordChange(envelope) {
+    var wasTrusted = hasTrustedDevice();
+    var updatedAt =
+      state.meta && state.meta.updatedAt ? state.meta.updatedAt : new Date().toISOString();
+    var meta = withUpdatedAt(plainEnvelope(envelope), updatedAt);
+    return crypto.vaultFingerprint(meta).then(function (fp) {
+      state.meta = meta;
+      state.vaultFingerprint = fp;
+      if (!wasTrusted) {
+        return { fingerprint: fp, trustedDeviceUpdated: false };
+      }
+      return crypto
+        .createTrustedDeviceRecord({
+          secretKey: state.secretKey,
+          dekKey: state.dekKey,
+          envelope: meta,
+        })
+        .then(function (record) {
+          var stored = writeTrustedDevice(record);
+          return { fingerprint: fp, trustedDeviceUpdated: stored };
+        })
+        .catch(function () {
+          return { fingerprint: fp, trustedDeviceUpdated: false };
+        });
+    });
   }
 
   /**
@@ -896,6 +979,8 @@ define([
     commitCreate: commitCreate,
     prepareMigration: prepareMigration,
     commitMigration: commitMigration,
+    preparePasswordChange: preparePasswordChange,
+    applyPasswordChange: applyPasswordChange,
     afterLogin: afterLogin,
     ensureReady: ensureReady,
     reset: reset,

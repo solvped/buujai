@@ -300,16 +300,18 @@ define(['./import', './tag-rules'], function (importUtil, tagRules) {
    * @param {object} input
    * @param {Array<object>} [rules]
    * @param {string} [now]
+   * @param {string} [currency] account currency to stamp on the edited record
    * @returns {Promise<object>}
    */
-  function updateTransaction(transaction, input, rules, now) {
+  function updateTransaction(transaction, input, rules, now, currency) {
     var validated = validateTransactionEdit(input);
+    var nextCurrency = currency === undefined ? transaction.currency : currency;
     return importUtil
       .fingerprint({
         occurredOn: validated.occurredOn,
         title: validated.title,
         amountMinor: validated.amountMinor,
-        currency: transaction.currency,
+        currency: nextCurrency,
       })
       .then(function (nextFingerprint) {
         var nextTags = reevaluateRuleTags(transaction.tags || [], validated.title, rules || [], now);
@@ -317,6 +319,7 @@ define(['./import', './tag-rules'], function (importUtil, tagRules) {
           occurredOn: validated.occurredOn,
           title: validated.title,
           amountMinor: validated.amountMinor,
+          currency: nextCurrency,
           fingerprint: nextFingerprint,
           tags: nextTags,
         });
@@ -396,9 +399,10 @@ define(['./import', './tag-rules'], function (importUtil, tagRules) {
    * @param {Array<{id: any, title: string}>} updates
    * @param {Array<object>} [rules]
    * @param {string} [now]
+   * @param {string} [currency] account currency to stamp on edited records
    * @returns {Promise<{updated: number, updatedIds: any[], missingIds: any[]}>}
    */
-  function updateTransactionTitles(transactions, updates, rules, now) {
+  function updateTransactionTitles(transactions, updates, rules, now, currency) {
     var normalized;
     try {
       normalized = validateTitleUpdates(updates);
@@ -420,18 +424,20 @@ define(['./import', './tag-rules'], function (importUtil, tagRules) {
           missingIds.push(update.id);
           return null;
         }
+        var nextCurrency = currency === undefined ? current.currency : currency;
         return importUtil
           .fingerprint({
             occurredOn: current.occurredOn,
             title: update.title,
             amountMinor: current.amountMinor,
-            currency: current.currency,
+            currency: nextCurrency,
           })
           .then(function (nextFingerprint) {
             var nextTags = reevaluateRuleTags(current.tags || [], update.title, rules || [], now);
             updatedTransactions.push(
               Object.assign({}, current, {
                 title: update.title,
+                currency: nextCurrency,
                 fingerprint: nextFingerprint,
                 tags: nextTags,
               })

@@ -765,7 +765,7 @@ define([
         id: tx.id,
         occurredOn: tx.occurredOn,
         title: tx.title,
-        amountDisplay: money.formatMinor(tx.amountMinor, tx.currency || 'EUR'),
+        amountDisplay: money.formatMinor(tx.amountMinor, tx.currency || 'CAD'),
         income: tx.amountMinor > 0,
         tags: tx.tags,
       };

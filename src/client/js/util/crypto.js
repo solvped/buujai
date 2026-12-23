@@ -370,6 +370,64 @@ define(function () {
   }
 
   /**
+   * Re-wrap an existing raw DEK with a fresh salt/IV and new password (same
+   * Secret Key and email), returning a v3 vault envelope. Existing record
+   * ciphertext is unchanged.
+   * @param {{password: string, email: string, secretKey: string, dekKey?: CryptoKey, dekBytes?: Uint8Array, salt?: string, iterations?: number}} params
+   * @returns {Promise<{version: number, alg: string, kdf: string, iterations: number, salt: string, iv: string, ciphertext: string}>}
+   */
+  function rewrapVaultEnvelope(params) {
+    var api;
+    try {
+      api = requireCrypto();
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    var p = params || {};
+    var secretKey;
+    try {
+      secretKey = normalizeSecretKey(p.secretKey);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    var rawDek = p.dekBytes ? new Uint8Array(p.dekBytes) : getRawDekBytes(p.dekKey);
+    if (!rawDek || rawDek.length !== DEK_BYTES) {
+      return Promise.reject(makeError('DEK_UNAVAILABLE', 'The vault data key is not available in memory'));
+    }
+    var iterations = p.iterations || PBKDF2_ITERATIONS;
+    var salt;
+    var iv;
+    try {
+      salt = p.salt || generateSalt();
+      if (base64ToBytes(salt).length !== SALT_BYTES) throw makeError('INVALID_VAULT', 'Invalid vault salt');
+      iv = randomIv();
+    } catch (err) {
+      rawDek.fill(0);
+      return Promise.reject(err);
+    }
+    return deriveKek(p.password, p.email, salt, iterations, secretKey)
+      .then(function (kek) {
+        return api.subtle.encrypt(
+          { name: 'AES-GCM', iv: iv, additionalData: utf8Bytes(DEK_WRAP_AAD) },
+          kek,
+          rawDek
+        );
+      })
+      .then(function (wrapped) {
+        rawDek.fill(0);
+        return {
+          version: VAULT_VERSION,
+          alg: ALG,
+          kdf: KDF,
+          iterations: iterations,
+          salt: salt,
+          iv: bytesToBase64(iv),
+          ciphertext: bytesToBase64(new Uint8Array(wrapped)),
+        };
+      });
+  }
+
+  /**
    * Derive the KEK and unwrap the 256-bit DEK from a v3 vault envelope.
    * @param {object} envelope
    * @param {CryptoKey} kek
@@ -816,6 +874,7 @@ define(function () {
     normalizeAccountEmail: normalizeAccountEmail,
     deriveKek: deriveKek,
     createVaultEnvelope: createVaultEnvelope,
+    rewrapVaultEnvelope: rewrapVaultEnvelope,
     unwrapDek: unwrapDek,
     getRawDekBytes: getRawDekBytes,
     encryptRecord: encryptRecord,

@@ -4,6 +4,7 @@
  */
 define([
   '../components/encrypted-store',
+  '../components/account-settings',
   '../util/transactions',
   '../util/money',
   '../util/toast',
@@ -11,7 +12,7 @@ define([
   'bootstrap',
   'hbs!templates/transaction-edit-modal',
   'hbs!templates/transaction-delete-modal',
-], function (store, transactionsUtil, money, toast, tagChips, bootstrap, editTpl, deleteTpl) {
+], function (store, accountSettings, transactionsUtil, money, toast, tagChips, bootstrap, editTpl, deleteTpl) {
   'use strict';
 
   /** @param {unknown} value @returns {string} */
@@ -68,7 +69,8 @@ define([
         showEditError(errorEl, 'Title is required');
         return;
       }
-      var parsed = money.parseAmountInput(amountValue);
+      var currency = accountSettings.get().currency;
+      var parsed = money.parseAmountInput(amountValue, currency);
       if (parsed.error) {
         showEditError(errorEl, parsed.error);
         return;
@@ -98,7 +100,8 @@ define([
             amountMinor: parsed.minor,
           },
           rules,
-          new Date().toISOString()
+          new Date().toISOString(),
+          currency
         )
         .then(function (updated) {
           return store.save('transaction', updated);
@@ -120,7 +123,7 @@ define([
 
     function openEditModal(transaction) {
       editBusy = false;
-      var amountText = money.minorToInput(transaction.amountMinor);
+      var amountText = money.minorToInput(transaction.amountMinor, accountSettings.get().currency);
       container.innerHTML = editTpl({
         occurredOn: transaction.occurredOn,
         title: transaction.title,

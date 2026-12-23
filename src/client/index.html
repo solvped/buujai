@@ -4,7 +4,23 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f26422" />
+    <meta name="color-scheme" content="light dark" />
     <title>Buujai</title>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('buujai.theme.v1');
+          var dark =
+            pref === 'dark' ||
+            (pref !== 'light' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+        } catch (e) {
+          /* storage/matchMedia unavailable: keep the light fallback */
+        }
+      })();
+    </script>
     <link rel="stylesheet" href="/vendor/bootstrap.min.css" />
     <link rel="stylesheet" href="/css/app.css" />
   </head>

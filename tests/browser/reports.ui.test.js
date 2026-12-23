@@ -45,7 +45,7 @@ describe('007 report overview — yearly overview', () => {
 
     expect(env.$$('.display-6').length).toBe(3);
     expect(appText(env)).toContain('3 transaction(s)');
-    expect(appText(env)).toContain('42,10 €');
+    expect(appText(env)).toContain('$42.10');
 
     const bar = env.Chart.instances.find((c) => c.type === 'bar');
     expect(bar).toBeTruthy();
@@ -78,7 +78,7 @@ describe('007 report overview — yearly overview', () => {
     const legendButton = env.$('#by-tag-card #tag-legend button[data-filter-tag]');
     expect(legendButton).toBeTruthy();
     expect(legendButton.textContent).toContain('groceries');
-    expect(legendButton.textContent).toContain('42,10 €');
+    expect(legendButton.textContent).toContain('$42.10');
     expect(env.$('#by-tag-card table')).toBeNull();
   });
 
@@ -89,10 +89,10 @@ describe('007 report overview — yearly overview', () => {
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$$('th[data-month]').length === 12, { label: 'month table' });
 
-    expect(env.$('tr[data-metric="expense"] td[data-month="3"]').textContent.trim()).toBe('42,10 €');
-    expect(env.$('tr[data-metric="net"] td[data-month="3"]').textContent.trim()).toBe('−42,10 €');
+    expect(env.$('tr[data-metric="expense"] td[data-month="3"]').textContent.trim()).toBe('$42.10');
+    expect(env.$('tr[data-metric="net"] td[data-month="3"]').textContent.trim()).toBe('−$42.10');
     expect(env.$('tr[data-metric="count"] td[data-month="3"]').textContent.trim()).toBe('1');
-    expect(env.$('tr[data-metric="expense"] td[data-month="2"]').textContent.trim()).toBe('0,00 €');
+    expect(env.$('tr[data-metric="expense"] td[data-month="2"]').textContent.trim()).toBe('$0.00');
     // Empty month column is muted but still clickable.
     expect(env.$('th[data-month="2"]').classList.contains('text-body-tertiary')).toBe(true);
     expect(env.$('tr[data-metric="expense"] td[data-month="2"]').classList.contains('text-body-tertiary')).toBe(true);
@@ -292,7 +292,7 @@ describe('007 report overview — yearly overview', () => {
     const others = env.$('#by-tag-card #tag-legend button[data-action="toggle-tags"]');
     expect(others).toBeTruthy();
     expect(others.textContent).toContain('Others');
-    expect(others.textContent).toContain('30,00 €');
+    expect(others.textContent).toContain('$30.00');
     expect(others.getAttribute('aria-expanded')).toBe('false');
     expect(others.querySelector('.app-tag-legend-icon--other')).toBeTruthy();
     expect(others.querySelector('.app-tag-legend-name').textContent.trim()).toBe('Others');
@@ -300,7 +300,7 @@ describe('007 report overview — yearly overview', () => {
     const untagged = env.$('#by-tag-card #tag-legend button[data-filter-untagged="true"]');
     expect(untagged).toBeTruthy();
     expect(untagged.textContent).toContain('Untagged');
-    expect(untagged.textContent).toContain('5,00 €');
+    expect(untagged.textContent).toContain('$5.00');
     expect(untagged.querySelector('.app-tag-legend-icon--untagged')).toBeTruthy();
     expect(untagged.querySelector('.app-tag-legend-name').textContent.trim()).toBe('Untagged');
   });
@@ -437,7 +437,7 @@ describe('007 report overview — yearly overview', () => {
       label: 'tag filter in URL',
     });
     await env.waitFor(
-      () => env.$('#tag-total .app-tag-total-value') && env.$('#tag-total .app-tag-total-value').textContent.includes('42,10'),
+      () => env.$('#tag-total .app-tag-total-value') && env.$('#tag-total .app-tag-total-value').textContent.includes('$42.10'),
       { label: 'tag filter applied locally' }
     );
     expect(env.fetchLog.length).toBe(callsBefore);
@@ -635,7 +635,7 @@ describe('007 report overview — yearly overview', () => {
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#by-tag-card #tag-legend button[data-filter-tag]'), { label: 'legend' });
     expect(env.$('#by-tag-card #tag-total .app-tag-total-label').textContent.trim()).toBe('Total Expenses');
-    expect(env.$('#by-tag-card #tag-total .app-tag-total-value').textContent.trim()).toBe('15,00 €');
+    expect(env.$('#by-tag-card #tag-total .app-tag-total-value').textContent.trim()).toBe('$15.00');
     const callsBefore = env.fetchLog.length;
 
     env.click(env.$('#by-tag-card [data-tag-series="income"]'));
@@ -647,10 +647,10 @@ describe('007 report overview — yearly overview', () => {
     let doughnut = activeCharts(env).find((c) => c.type === 'doughnut');
     expect(doughnut).toBeTruthy();
     const legendValues = env.$$('#by-tag-card #tag-legend button[data-filter-tag]').map((b) => b.textContent);
-    expect(legendValues.some((t) => t.includes('alpha') && t.includes('20,00 €'))).toBe(true);
-    expect(legendValues.some((t) => t.includes('beta') && t.includes('0,00 €'))).toBe(true);
+    expect(legendValues.some((t) => t.includes('alpha') && t.includes('$20.00'))).toBe(true);
+    expect(legendValues.some((t) => t.includes('beta') && t.includes('$0.00'))).toBe(true);
     expect(env.$('#by-tag-card #tag-total .app-tag-total-label').textContent.trim()).toBe('Total Income');
-    expect(env.$('#by-tag-card #tag-total .app-tag-total-value').textContent.trim()).toBe('20,00 €');
+    expect(env.$('#by-tag-card #tag-total .app-tag-total-value').textContent.trim()).toBe('$20.00');
 
     const previous = doughnut;
     env.click(env.$('#by-tag-card [data-tag-series="net"]'));
@@ -665,10 +665,10 @@ describe('007 report overview — yearly overview', () => {
     expect(netDoughnut).toBe(previous);
     expect(netDoughnut.data.datasets[0].data).toEqual([1000, 500]);
     const netLabels = env.$$('#by-tag-card #tag-legend button[data-filter-tag]').map((b) => b.textContent);
-    expect(netLabels.some((t) => t.includes('alpha') && t.includes('+10,00 €'))).toBe(true);
-    expect(netLabels.some((t) => t.includes('beta') && t.includes('\u22125,00 €'))).toBe(true);
+    expect(netLabels.some((t) => t.includes('alpha') && t.includes('+$10.00'))).toBe(true);
+    expect(netLabels.some((t) => t.includes('beta') && t.includes('\u2212$5.00'))).toBe(true);
     expect(env.$('#by-tag-card #tag-total .app-tag-total-label').textContent.trim()).toBe('Total Net');
-    expect(env.$('#by-tag-card #tag-total .app-tag-total-value').textContent.trim()).toBe('+5,00 €');
+    expect(env.$('#by-tag-card #tag-total .app-tag-total-value').textContent.trim()).toBe('+$5.00');
 
     const otherDb = openDatabase(':memory:');
     const onlyExpense = await seedTransaction(otherDb, {
@@ -691,7 +691,7 @@ describe('007 report overview — yearly overview', () => {
     expect(incomeOnlyEnv.$('#tag-series-empty').textContent).toContain('No');
     expect(incomeOnlyEnv.$('#tag-series-empty').textContent).toContain('by tag');
     expect(incomeOnlyEnv.$('#tag-total .app-tag-total-label').textContent.trim()).toBe('Total Income');
-    expect(incomeOnlyEnv.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('0,00 €');
+    expect(incomeOnlyEnv.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('$0.00');
     expect(incomeOnlyEnv.$('#tag-doughnut')).toBeNull();
     expect(
       incomeOnlyEnv.Chart.instances.filter((c) => c.type === 'doughnut' && !c.destroyed).length
@@ -854,7 +854,7 @@ describe('007 report overview — yearly overview', () => {
       await env.waitFor(
         () =>
           contextText(env) === 'Overview · ' + (YEAR - 1) &&
-          env.$('tr[data-metric="expense"] td[data-month="5"]').textContent.trim() === '20,00 €',
+          env.$('tr[data-metric="expense"] td[data-month="5"]').textContent.trim() === '$20.00',
         { label: 'previous year month table and context' }
       );
 
@@ -865,8 +865,8 @@ describe('007 report overview — yearly overview', () => {
       expect(doughnutBefore.updateCount).toBe(1);
       expect(activeCharts(env).filter((c) => c.type === 'bar')).toEqual([barBefore]);
       expect(activeCharts(env).filter((c) => c.type === 'doughnut')).toEqual([doughnutBefore]);
-      expect(env.$('.stat-card[data-stat="expense"] .display-6').textContent.trim()).toBe('20,00 €');
-      expect(env.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('20,00 €');
+      expect(env.$('.stat-card[data-stat="expense"] .display-6').textContent.trim()).toBe('$20.00');
+      expect(env.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('$20.00');
       expect(errors.filter((message) => /canvas/i.test(message))).toEqual([]);
 
       // Non-empty -> empty year is structural: charts are destroyed.
@@ -912,7 +912,7 @@ describe('007 report overview — yearly overview', () => {
     expect(index).toBeGreaterThan(-1);
     expect(bar.data.datasets[0].data[index]).toBe(4210);
     const monthCell = env.$('tr[data-metric="expense"] td[data-month="11"]');
-    expect(monthCell.textContent.trim()).toBe('42,10 €');
+    expect(monthCell.textContent.trim()).toBe('$42.10');
 
     // Doughnut labels/values match the compact tag legend.
     const doughnut = env.Chart.instances.find((c) => c.type === 'doughnut');
@@ -920,7 +920,7 @@ describe('007 report overview — yearly overview', () => {
     const legendButton = env.$('#by-tag-card #tag-legend button[data-filter-tag]');
     expect(legendButton).toBeTruthy();
     expect(legendButton.textContent).toContain('groceries');
-    expect(legendButton.textContent).toContain('42,10 €');
+    expect(legendButton.textContent).toContain('$42.10');
   });
 });
 
@@ -1189,7 +1189,7 @@ describe('007 report overview — monthly view & empty month', () => {
     expect(filterCard.querySelector('#clear-filters')).toBeTruthy();
 
     expect(env.$$('.stat-card').length).toBe(3);
-    expect(env.$$('.display-6').map((el) => el.textContent.trim())).toEqual(['0,00 €', '0,00 €', '0,00 €']);
+    expect(env.$$('.display-6').map((el) => el.textContent.trim())).toEqual(['$0.00', '$0.00', '$0.00']);
 
     const empty = env.$('.app-empty-state');
     expect(empty.textContent).toContain('No transactions in April ' + YEAR + '.');
@@ -1305,12 +1305,12 @@ describe('008 monthly report — transaction row actions', () => {
     await env.waitFor(
       () => {
         const row = env.$('#monthly-transactions-card tr[data-transaction-id="' + id + '"]');
-        return row && row.textContent.includes('42,30');
+        return row && row.textContent.includes('$42.30');
       },
       { label: 'row updated' }
     );
     await env.waitFor(
-      () => env.$('.stat-card[data-stat="expense"] .display-6').textContent.trim() === '42,30 €',
+      () => env.$('.stat-card[data-stat="expense"] .display-6').textContent.trim() === '$42.30',
       { label: 'totals refreshed' }
     );
   });
@@ -1597,7 +1597,7 @@ describe('016 report live updates — persistent shell & in-place updates', () =
     expect(before.doughnut.data.labels).toEqual(['groceries']);
     expect(before.doughnut.data.datasets[0].data).toEqual([4210]);
 
-    expect(env.$('.stat-card[data-stat="expense"] .display-6').textContent.trim()).toBe('42,10 €');
+    expect(env.$('.stat-card[data-stat="expense"] .display-6').textContent.trim()).toBe('$42.10');
     expect(appText(env)).toContain('1 transaction(s)');
     expect(env.$('input[data-tag-id="' + tag + '"]').checked).toBe(true);
     const legendButton = env.$('#tag-legend button[data-filter-tag="' + tag + '"]');
@@ -1922,7 +1922,7 @@ describe('016 report live updates — persistent shell & in-place updates', () =
 
     expect(env.$$('.display-6.app-value-pulse').length).toBeGreaterThan(0);
     const tagTotalValue = env.$('#tag-total .app-tag-total-value');
-    expect(tagTotalValue.textContent.trim()).toBe('42,10 €');
+    expect(tagTotalValue.textContent.trim()).toBe('$42.10');
     expect(tagTotalValue.classList.contains('app-value-pulse')).toBe(true);
     expect(env.$('#tag-legend').classList.contains('app-value-pulse')).toBe(true);
 
@@ -2056,10 +2056,10 @@ describe('016 report live updates — self-animating cards', () => {
     expect(env.$('#monthly-spending-card')).toBe(spendingCard);
     expect(env.$('#by-tag-card [data-tag-series="income"]').classList.contains('active')).toBe(true);
     expect(env.$('#tag-total .app-tag-total-label').textContent.trim()).toBe('Total Income');
-    expect(env.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('20,00 €');
+    expect(env.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('$20.00');
     const incomeLegend = env.$$('#by-tag-card #tag-legend button[data-filter-tag]').map((b) => b.textContent);
-    expect(incomeLegend.some((t) => t.includes('alpha') && t.includes('20,00 €'))).toBe(true);
-    expect(incomeLegend.some((t) => t.includes('beta') && t.includes('0,00 €'))).toBe(true);
+    expect(incomeLegend.some((t) => t.includes('alpha') && t.includes('$20.00'))).toBe(true);
+    expect(incomeLegend.some((t) => t.includes('beta') && t.includes('$0.00'))).toBe(true);
     expect(env.fetchLog.length).toBe(callsBefore);
 
     env.click(env.$('#by-tag-card [data-tag-series="net"]'));
@@ -2067,7 +2067,7 @@ describe('016 report live updates — self-animating cards', () => {
     expect(doughnut.updateCount).toBe(2);
     expect(doughnut.data.datasets[0].data).toEqual([1000, 500]);
     expect(env.$('#tag-total .app-tag-total-label').textContent.trim()).toBe('Total Net');
-    expect(env.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('+5,00 €');
+    expect(env.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('+$5.00');
     expect(bar.updateCount).toBe(0);
     expect(env.fetchLog.length).toBe(callsBefore);
 
@@ -2094,10 +2094,10 @@ describe('016 report live updates — self-animating cards', () => {
     expect(monthlyEnv.$('#monthly-daily-card')).toBe(dailyCard);
     expect(monthlyEnv.$('#monthly-by-tag-card')).toBe(byTagCard);
     expect(monthlyEnv.$('#tag-total .app-tag-total-label').textContent.trim()).toBe('Total Income');
-    expect(monthlyEnv.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('20,00 €');
+    expect(monthlyEnv.$('#tag-total .app-tag-total-value').textContent.trim()).toBe('$20.00');
     expect(monthlyEnv.$('#monthly-by-tag-card [data-tag-series="income"]').classList.contains('active')).toBe(true);
     const monthlyLegend = monthlyEnv.$$('#monthly-by-tag-card #tag-legend button[data-filter-tag]').map((b) => b.textContent);
-    expect(monthlyLegend.some((t) => t.includes('alpha') && t.includes('20,00 €'))).toBe(true);
+    expect(monthlyLegend.some((t) => t.includes('alpha') && t.includes('$20.00'))).toBe(true);
     expect(monthlyEnv.fetchLog.length).toBe(monthlyCalls);
   });
 

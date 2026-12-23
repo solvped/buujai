@@ -1,0 +1,22 @@
+<div class="modal fade" id="delete-account-modal" tabindex="-1" role="dialog" aria-labelledby="delete-account-title">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="delete-account-title">Delete account</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p><strong>This permanently deletes your account, vault, all data and all sessions.</strong> Your recovery kit will no longer work. This cannot be undone.</p>
+        <div class="mb-2">
+          <label class="form-label" for="delete-account-password">Confirm your password</label>
+          <input type="password" class="form-control" id="delete-account-password" autocomplete="current-password" />
+        </div>
+        <div id="delete-account-error" class="alert alert-danger py-2 d-none" role="alert"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="delete-account-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="delete-account-confirm" disabled>Delete account</button>
+      </div>
+    </div>
+  </div>
+</div>

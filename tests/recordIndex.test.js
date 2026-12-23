@@ -74,6 +74,17 @@ function redaction(over = {}) {
   };
 }
 
+function settings(over = {}) {
+  return {
+    v: 1,
+    kind: 'account_settings',
+    currency: 'CAD',
+    idleTimeoutMinutes: 30,
+    updatedAt: STAMP,
+    ...over,
+  };
+}
+
 function batch(over = {}) {
   return {
     v: 1,
@@ -673,6 +684,50 @@ describe('util/record-index', () => {
 
     // Sanity: the base operations covered all five kinds.
     expect(tag1 && tag2 && batch1 && rule1 && tx1 && red1).toBeTruthy();
+  });
+
+
+  test('enforces at most one account_settings record equivalently to validateAll', () => {
+    const firstId = nextId();
+    const secondId = nextId();
+    const index = indexModule.create(cacheMap([entry('account_settings', firstId, settings())]));
+    expect(indexModule.checkChanges(index, { puts: [], deletes: [] })).toBe(true);
+
+    const addSecond = { puts: [entry('account_settings', secondId, settings({ currency: 'EUR' }))], deletes: [] };
+    expectCorrupt(
+      () => indexModule.checkChanges(index, addSecond),
+      'Multiple account settings records'
+    );
+    let validateCaught = null;
+    try {
+      validateModel(applyModel(cacheMap([record('account_settings', firstId, settings())]), addSecond));
+    } catch (err) {
+      validateCaught = err;
+    }
+    expect(validateCaught).not.toBeNull();
+    expect(validateCaught.code).toBe('DATA_CORRUPT');
+    expect(validateCaught.message).toBe('Multiple account settings records');
+
+    // Updating the existing id is allowed.
+    const update = {
+      puts: [entry('account_settings', firstId, settings({ currency: 'JPY', idleTimeoutMinutes: null }))],
+      deletes: [],
+    };
+    expect(indexModule.checkChanges(index, update)).toBe(true);
+    indexModule.commit(index, update);
+    const model = applyModel(cacheMap([record('account_settings', firstId, settings())]), update);
+    expect(validateModel(model)).toBe(true);
+
+    // Deleting it is allowed; replacing it in one batch (delete + put) stays valid.
+    expect(indexModule.checkChanges(index, { puts: [], deletes: [firstId] })).toBe(true);
+    const replace = {
+      puts: [entry('account_settings', secondId, settings())],
+      deletes: [firstId],
+    };
+    expect(indexModule.checkChanges(index, replace)).toBe(true);
+    indexModule.commit(index, replace);
+    expect(snapshotIndex(index)).toEqual(snapshotIndex(indexModule.create(applyModel(model, replace))));
+    expect(validateModel(applyModel(model, replace))).toBe(true);
   });
 
   test('existing records.validateAll remains exported and behaves unchanged', () => {

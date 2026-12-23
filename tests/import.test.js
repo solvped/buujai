@@ -116,9 +116,14 @@ describe('number parsing', async () => {
     expect(parseAmount('1,234', 'auto').amountMinor).toBe(123400);
   });
 
-  test('rounds half away from zero on the third decimal', async () => {
-    expect(parseAmount('12.3456', 'dot').amountMinor).toBe(1235);
-    expect(parseAmount('12,3456', 'comma').amountMinor).toBe(1235);
+  test('rejects more fractional digits than allowed but accepts trailing zeros', async () => {
+    expect(parseAmount('12.3456', 'dot').error.code).toBe('INVALID_AMOUNT');
+    expect(parseAmount('12,3456', 'comma').error.code).toBe('INVALID_AMOUNT');
+    expect(parseAmount('12.3400', 'dot').amountMinor).toBe(1234);
+    expect(parseAmount('12,3400', 'comma').amountMinor).toBe(1234);
+    expect(parseAmount('42.5', 'dot', 0).error.code).toBe('INVALID_AMOUNT');
+    expect(parseAmount('42.00', 'dot', 0).amountMinor).toBe(42);
+    expect(parseAmount('42', 'dot', 0).amountMinor).toBe(42);
   });
 
   test('12,3456 with dot treats the comma as a thousands separator', async () => {
@@ -144,10 +149,13 @@ describe('number parsing', async () => {
   test('toMinorUnits without floating point', async () => {
     expect(toMinorUnits('1234', '.')).toBe(123400);
     expect(toMinorUnits('1234,56', ',')).toBe(123456);
-    expect(toMinorUnits('0.005', '.')).toBe(1);
-    expect(toMinorUnits('0.004', '.')).toBe(0);
+    expect(toMinorUnits('0.001', '.')).toBeNull();
+    expect(toMinorUnits('0.000', '.')).toBe(0);
     expect(toMinorUnits(',50', ',')).toBe(50);
     expect(toMinorUnits('12.', '.')).toBe(1200);
+    expect(toMinorUnits('1234', '.', 0)).toBe(1234);
+    expect(toMinorUnits('42.50', '.', 0)).toBeNull();
+    expect(toMinorUnits('42.00', '.', 0)).toBe(42);
   });
 
   test('detects the decimal format of a column', async () => {
@@ -317,6 +325,46 @@ describe('structure detection', async () => {
   });
 });
 
+describe('017 import currency option', async () => {
+  const base = {
+    delimiter: ';',
+    headerRow: 1,
+    mapping: { date: 0, title: 1, amount: 2, sign: null },
+    dateFormat: 'YYYY-MM-DD',
+    decimalFormat: 'dot',
+  };
+
+  test('defaults to CAD and stamps row currency + fingerprint', async () => {
+    const { rows } = await buildRows('date;title;amount\n2026-03-01;Shop;-12.34\n', base);
+    expect(rows[0].currency).toBe('CAD');
+    expect(rows[0].amountMinor).toBe(-1234);
+    expect(rows[0].fingerprint).toBe(
+      await fingerprint({ occurredOn: '2026-03-01', title: 'Shop', amountMinor: -1234, currency: 'CAD' })
+    );
+  });
+
+  test('JPY uses zero decimals and rejects fractional yen', async () => {
+    const { rows } = await buildRows(
+      'date;title;amount\n2026-03-01;Whole;-42\n2026-03-02;Fractional;-42.5\n',
+      { ...base, currency: 'JPY' }
+    );
+    expect(rows[0].status).toBe('ok');
+    expect(rows[0].amountMinor).toBe(-42);
+    expect(rows[0].currency).toBe('JPY');
+    expect(rows[1].status).toBe('error');
+    expect(rows[1].errors.map((e) => e.code)).toContain('INVALID_AMOUNT');
+  });
+
+  test('unknown currency falls back to CAD', async () => {
+    const { rows } = await buildRows('date;title;amount\n2026-03-01;Shop;-1.00\n', {
+      ...base,
+      currency: 'ZZZ',
+    });
+    expect(rows[0].currency).toBe('CAD');
+    expect(rows[0].amountMinor).toBe(-100);
+  });
+});
+
 describe('duplicate detection', async () => {
   const base = {
     delimiter: ',',
@@ -335,7 +383,7 @@ describe('duplicate detection', async () => {
 
   test('a row matching an existing transaction is a duplicate', async () => {
     const text = 'date,title,amount\n2026-03-01,REWE,-42.10\n';
-    const fp = await fingerprint({ occurredOn: '2026-03-01', title: 'REWE', amountMinor: -4210, currency: 'EUR' });
+    const fp = await fingerprint({ occurredOn: '2026-03-01', title: 'REWE', amountMinor: -4210, currency: 'CAD' });
     const { rows, summary } = await buildRows(text, base, { existingFingerprints: new Set([fp]) });
     expect(rows[0].status).toBe('duplicate');
     expect(summary.duplicates).toBe(1);

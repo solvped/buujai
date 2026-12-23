@@ -1,38 +1,59 @@
 /**
- * Settings view: account sessions, device controls and recovery-kit download.
+ * Settings view: account sessions, device controls, recovery-kit download,
+ * account settings (currency + inactivity), appearance, password change and
+ * the danger zone (delete data / delete account).
  */
 define([
   '../api',
   '../util/session',
   '../util/toast',
   '../util/format',
+  '../util/delete-data',
   '../components/vault',
   '../components/encrypted-store',
   '../components/recovery-kit',
+  '../components/account-settings',
+  '../util/theme',
   'bootstrap',
   'hbs!templates/settings',
   'hbs!templates/forget-device-modal',
   'hbs!templates/session-revoke-modal',
   'hbs!templates/session-forget-modal',
+  'hbs!templates/delete-data-modal',
+  'hbs!templates/delete-account-modal',
 ], function (
   api,
   session,
   toast,
   format,
+  deleteDataUtil,
   vault,
   store,
   recoveryKit,
+  accountSettings,
+  theme,
   bootstrap,
   settingsTpl,
   forgetDeviceTpl,
   sessionRevokeTpl,
-  sessionForgetTpl
+  sessionForgetTpl,
+  deleteDataTpl,
+  deleteAccountTpl
 ) {
   'use strict';
 
   var REMEMBERED_STATUS = 'This browser is remembered and unlocks automatically after a reload.';
   var NOT_REMEMBERED_STATUS =
     'This browser is not remembered. You will need your recovery kit (Secret Key) after signing in again.';
+  var IDLE_LABELS = {
+    2: '2 minutes',
+    5: '5 minutes',
+    15: '15 minutes',
+    30: '30 minutes',
+    60: '1 hour',
+    240: '4 hours',
+    480: '8 hours',
+  };
 
   /** @type {HTMLElement|null} */
   var el = null;
@@ -42,6 +63,7 @@ define([
     sessions: [],
     remembered: false,
     email: '',
+    passwordBusy: false,
   };
 
   function normalizeError(err) {
@@ -55,8 +77,76 @@ define([
     });
   }
 
+  function currencyOptions(selected) {
+    return accountSettings.SUPPORTED_CURRENCIES.map(function (code) {
+      var meta = format.CURRENCIES[code];
+      return {
+        value: code,
+        label: code + ' \u2014 ' + meta.name + ' (' + meta.symbol + ')',
+        selected: code === selected,
+      };
+    });
+  }
+
+  function idleTimeoutOptions(selected) {
+    var values = accountSettings.IDLE_TIMEOUT_OPTIONS.concat([null]);
+    return values.map(function (minutes) {
+      return {
+        value: minutes === null ? 'never' : String(minutes),
+        label: minutes === null ? 'Never' : IDLE_LABELS[minutes] || String(minutes) + ' minutes',
+        selected: minutes === selected,
+      };
+    });
+  }
+
+  function themeOptions(selected) {
+    return [
+      { value: 'system', label: 'System (default)', selected: selected === 'system' },
+      { value: 'light', label: 'Light', selected: selected === 'light' },
+      { value: 'dark', label: 'Dark', selected: selected === 'dark' },
+    ];
+  }
+
+  function setSelectValue(select, value) {
+    if (!select) return;
+    select.value = value;
+    Array.prototype.forEach.call(select.querySelectorAll('option'), function (option) {
+      var selected = option.getAttribute('value') === value;
+      option.selected = selected;
+      if (selected) {
+        if (!option.hasAttribute('selected')) option.setAttribute('selected', 'selected');
+      } else if (option.hasAttribute('selected')) {
+        option.removeAttribute('selected');
+      }
+    });
+  }
+
+  function setButtonBusy(button, label, busy) {
+    if (!button) return;
+    if (!busy) {
+      button.disabled = false;
+      button.textContent = label;
+      return;
+    }
+    button.disabled = true;
+    button.innerHTML =
+      '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>' +
+      escapeHtml(label);
+  }
+
+  function showAccountSettingsError(message) {
+    if (!el) return;
+    var box = el.querySelector('#account-settings-error');
+    if (!box) return;
+    box.innerHTML = message
+      ? '<div class="alert alert-danger py-2" role="alert">' + escapeHtml(message) + '</div>'
+      : '';
+  }
+
   function render() {
     if (!el) return;
+    var settings = accountSettings.get();
+    var themePref = theme.getPreference();
     var sessions = state.sessions.map(function (item) {
       return {
         id: item.id,
@@ -74,6 +164,9 @@ define([
       sessions: sessions,
       forgetDisabled: !state.remembered,
       deviceStatus: state.remembered ? REMEMBERED_STATUS : NOT_REMEMBERED_STATUS,
+      currencyOptions: currencyOptions(settings.currency),
+      idleTimeoutOptions: idleTimeoutOptions(settings.idleTimeoutMinutes),
+      themeOptions: themeOptions(themePref),
     });
     wire();
   }
@@ -99,6 +192,20 @@ define([
         state.loading = false;
         state.error = normalizeError(err);
         render();
+      });
+  }
+
+  function refreshSessions() {
+    return api.sessions
+      .list()
+      .then(function (data) {
+        if (!el) return;
+        state.sessions = Array.isArray(data && data.items) ? data.items : [];
+        state.loading = false;
+        render();
+      })
+      .catch(function () {
+        /* session refresh is best effort after password change */
       });
   }
 
@@ -261,7 +368,349 @@ define([
     });
   }
 
+  function submitPasswordChange() {
+    if (!el || state.passwordBusy) return;
+    var currentInput = el.querySelector('#current-password');
+    var newInput = el.querySelector('#new-password');
+    var confirmInput = el.querySelector('#confirm-password');
+    var errorBox = el.querySelector('#change-password-error');
+    var submit = el.querySelector('#change-password-submit');
+    var current = currentInput ? currentInput.value : '';
+    var next = newInput ? newInput.value : '';
+    var confirm = confirmInput ? confirmInput.value : '';
+    function fail(message) {
+      if (errorBox) {
+        errorBox.innerHTML =
+          '<div class="alert alert-danger py-2" role="alert">' + escapeHtml(message) + '</div>';
+      }
+    }
+    if (errorBox) errorBox.innerHTML = '';
+    if (current === '') {
+      fail('Current password is required');
+      return;
+    }
+    if (next.length < 8 || next.length > 200) {
+      fail('Password must be between 8 and 200 characters');
+      return;
+    }
+    if (next !== confirm) {
+      fail('Passwords do not match');
+      return;
+    }
+    if (next === current) {
+      fail('New password must be different from the current password');
+      return;
+    }
+
+    state.passwordBusy = true;
+    setButtonBusy(submit, 'Change password', true);
+    var envelope = null;
+    vault
+      .preparePasswordChange(next)
+      .then(function (env) {
+        envelope = env;
+        return api.account.changePassword({
+          currentPassword: current,
+          newPassword: next,
+          vault: env,
+        });
+      })
+      .then(function () {
+        return vault.applyPasswordChange(envelope);
+      })
+      .then(function () {
+        state.passwordBusy = false;
+        setButtonBusy(submit, 'Change password', false);
+        if (currentInput) currentInput.value = '';
+        if (newInput) newInput.value = '';
+        if (confirmInput) confirmInput.value = '';
+        if (errorBox) errorBox.innerHTML = '';
+        toast.show('Password changed');
+        return refreshSessions();
+      })
+      .catch(function (err) {
+        state.passwordBusy = false;
+        setButtonBusy(submit, 'Change password', false);
+        var code = err && err.code;
+        var message = err && err.message ? err.message : 'Could not change password';
+        if (code === 'INVALID_PASSWORD' && /current password/i.test(message)) {
+          message = 'Current password is incorrect.';
+        }
+        fail(message);
+      });
+  }
+
+  function openDeleteDataModal() {
+    var records = {
+      transactions: store.getAll('transaction'),
+      tags: store.getAll('tag'),
+      tagRules: store.getAll('tag_rule'),
+      redactionRules: store.getAll('redaction_rule'),
+      importBatches: store.getAll('import_batch'),
+    };
+    function cat(list) {
+      return { count: list.length, disabled: list.length === 0 };
+    }
+    var categories = {
+      transactions: cat(records.transactions),
+      tags: cat(records.tags),
+      tagRules: cat(records.tagRules),
+      redactionRules: cat(records.redactionRules),
+      importBatches: cat(records.importBatches),
+    };
+    showModal(deleteDataTpl, { categories: categories }, function (modalEl, modal) {
+      var busy = false;
+      var errorBox = modalEl.querySelector('#delete-data-error');
+      var confirm = modalEl.querySelector('#delete-data-confirm');
+      var passwordInput = modalEl.querySelector('#delete-data-password');
+      var cancel = modalEl.querySelector('#delete-data-cancel');
+      var closeBtn = modalEl.querySelector('.btn-close');
+      var checkboxes = [
+        modalEl.querySelector('#delete-data-transactions'),
+        modalEl.querySelector('#delete-data-tags'),
+        modalEl.querySelector('#delete-data-tag-rules'),
+        modalEl.querySelector('#delete-data-redaction-rules'),
+        modalEl.querySelector('#delete-data-import-batches'),
+      ];
+
+      function setError(message) {
+        if (!errorBox) return;
+        if (message) {
+          errorBox.textContent = message;
+          errorBox.classList.remove('d-none');
+        } else {
+          errorBox.textContent = '';
+          errorBox.classList.add('d-none');
+        }
+      }
+      function updateConfirm() {
+        var anyChecked = checkboxes.some(function (box) {
+          return box && !box.disabled && box.checked;
+        });
+        var hasPassword = passwordInput && passwordInput.value !== '';
+        if (confirm) confirm.disabled = busy || !anyChecked || !hasPassword;
+      }
+      checkboxes.forEach(function (box) {
+        if (box) box.addEventListener('change', updateConfirm);
+      });
+      if (passwordInput) {
+        passwordInput.addEventListener('input', updateConfirm);
+        passwordInput.addEventListener('change', updateConfirm);
+      }
+      updateConfirm();
+      function close() {
+        if (!busy) modal.hide();
+      }
+      if (cancel) cancel.addEventListener('click', close);
+      if (closeBtn) closeBtn.addEventListener('click', close);
+      if (!confirm) return;
+      confirm.addEventListener('click', function () {
+        if (busy || confirm.disabled) return;
+        var selected = {
+          transactions: modalEl.querySelector('#delete-data-transactions').checked,
+          tags: modalEl.querySelector('#delete-data-tags').checked,
+          tagRules: modalEl.querySelector('#delete-data-tag-rules').checked,
+          redactionRules: modalEl.querySelector('#delete-data-redaction-rules').checked,
+          importBatches: modalEl.querySelector('#delete-data-import-batches').checked,
+        };
+        var password = passwordInput ? passwordInput.value : '';
+        busy = true;
+        setError('');
+        setButtonBusy(confirm, 'Delete selected data', true);
+        api.session
+          .verify({ password: password })
+          .then(function () {
+            var batch = deleteDataUtil.buildBatch(records, selected);
+            return store.applyBatch(batch);
+          })
+          .then(function () {
+            busy = false;
+            modal.hide();
+            toast.show('Selected data deleted');
+            render();
+          })
+          .catch(function (err) {
+            busy = false;
+            setButtonBusy(confirm, 'Delete selected data', false);
+            var code = err && err.code;
+            var message =
+              code === 'INVALID_PASSWORD'
+                ? 'Incorrect password'
+                : err && err.message
+                  ? err.message
+                  : 'Could not delete data';
+            setError(message);
+            updateConfirm();
+          });
+      });
+    });
+  }
+
+  function openDeleteAccountModal() {
+    showModal(deleteAccountTpl, {}, function (modalEl, modal) {
+      var busy = false;
+      var errorBox = modalEl.querySelector('#delete-account-error');
+      var confirm = modalEl.querySelector('#delete-account-confirm');
+      var passwordInput = modalEl.querySelector('#delete-account-password');
+      var cancel = modalEl.querySelector('#delete-account-cancel');
+      var closeBtn = modalEl.querySelector('.btn-close');
+
+      function setError(message) {
+        if (!errorBox) return;
+        if (message) {
+          errorBox.textContent = message;
+          errorBox.classList.remove('d-none');
+        } else {
+          errorBox.textContent = '';
+          errorBox.classList.add('d-none');
+        }
+      }
+      function updateConfirm() {
+        if (confirm) {
+          confirm.disabled = busy || !passwordInput || passwordInput.value === '';
+        }
+      }
+      if (passwordInput) {
+        passwordInput.addEventListener('input', updateConfirm);
+        passwordInput.addEventListener('change', updateConfirm);
+      }
+      updateConfirm();
+      function close() {
+        if (!busy) modal.hide();
+      }
+      if (cancel) cancel.addEventListener('click', close);
+      if (closeBtn) closeBtn.addEventListener('click', close);
+      if (!confirm) return;
+      confirm.addEventListener('click', function () {
+        if (busy || confirm.disabled) return;
+        var password = passwordInput ? passwordInput.value : '';
+        busy = true;
+        setError('');
+        setButtonBusy(confirm, 'Delete account', true);
+        api.account
+          .delete({ password: password })
+          .then(function () {
+            try {
+              vault.forgetDevice();
+            } catch (err) {
+              /* best effort */
+            }
+            vault.lock();
+            store.clear();
+            session.clear();
+            session.clearNotice();
+            return session.refresh().catch(function () {});
+          })
+          .then(function () {
+            busy = false;
+            modal.hide();
+            if (window.history && typeof window.history.replaceState === 'function') {
+              window.history.replaceState(null, '', '#/setup');
+              if (typeof window.Event === 'function') {
+                window.dispatchEvent(new window.Event('hashchange'));
+              }
+            } else {
+              window.location.hash = '#/setup';
+            }
+            toast.show('Account deleted');
+          })
+          .catch(function (err) {
+            busy = false;
+            setButtonBusy(confirm, 'Delete account', false);
+            var code = err && err.code;
+            var message =
+              code === 'INVALID_PASSWORD'
+                ? 'Incorrect password'
+                : err && err.message
+                  ? err.message
+                  : 'Could not delete account';
+            setError(message);
+            updateConfirm();
+          });
+      });
+    });
+  }
+
+  function wireNewCards() {
+    var themeSelect = el.querySelector('#theme-select');
+    if (themeSelect) {
+      themeSelect.addEventListener('change', function () {
+        theme.setPreference(themeSelect.value);
+        setSelectValue(themeSelect, theme.getPreference());
+      });
+    }
+
+    var currencySelect = el.querySelector('#currency-select');
+    if (currencySelect) {
+      currencySelect.addEventListener('change', function () {
+        var previous = accountSettings.get().currency;
+        showAccountSettingsError('');
+        accountSettings
+          .setCurrency(currencySelect.value)
+          .then(function (next) {
+            setSelectValue(currencySelect, next.currency);
+            toast.show('Currency updated');
+          })
+          .catch(function (err) {
+            setSelectValue(currencySelect, previous);
+            var message = normalizeError(err).message;
+            showAccountSettingsError(message);
+            toast.show(message);
+          });
+      });
+    }
+
+    var idleSelect = el.querySelector('#idle-timeout-select');
+    if (idleSelect) {
+      idleSelect.addEventListener('change', function () {
+        var previous = accountSettings.get().idleTimeoutMinutes;
+        var raw = idleSelect.value;
+        var minutes = raw === 'never' ? null : Number(raw);
+        showAccountSettingsError('');
+        accountSettings
+          .setIdleTimeout(minutes)
+          .then(function (next) {
+            setSelectValue(
+              idleSelect,
+              next.idleTimeoutMinutes === null ? 'never' : String(next.idleTimeoutMinutes)
+            );
+            toast.show('Inactivity timeout updated');
+          })
+          .catch(function (err) {
+            setSelectValue(idleSelect, previous === null ? 'never' : String(previous));
+            var message = normalizeError(err).message;
+            showAccountSettingsError(message);
+          });
+      });
+    }
+
+    var passwordForm = el.querySelector('#change-password-form');
+    if (passwordForm) {
+      passwordForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        submitPasswordChange();
+      });
+    }
+    var passwordSubmit = el.querySelector('#change-password-submit');
+    if (passwordSubmit) {
+      passwordSubmit.addEventListener('click', function (event) {
+        event.preventDefault();
+        submitPasswordChange();
+      });
+    }
+
+    var deleteDataButton = el.querySelector('#delete-data-button');
+    if (deleteDataButton) {
+      deleteDataButton.addEventListener('click', openDeleteDataModal);
+    }
+    var deleteAccountButton = el.querySelector('#delete-account-button');
+    if (deleteAccountButton) {
+      deleteAccountButton.addEventListener('click', openDeleteAccountModal);
+    }
+  }
+
   function wire() {
+    wireNewCards();
     var retry = el.querySelector('#settings-retry');
     if (retry) retry.addEventListener('click', load);
     var download = el.querySelector('#download-recovery-kit-button');
@@ -321,12 +770,14 @@ define([
       sessions: [],
       remembered: false,
       email: '',
+      passwordBusy: false,
     };
     load();
   }
 
   function unmount() {
     el = null;
+    state.passwordBusy = false;
   }
 
   return { mount: mount, unmount: unmount };

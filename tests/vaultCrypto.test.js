@@ -248,6 +248,47 @@ describe('010 vault crypto — records & trusted device', () => {
     expect(crypto.isValidTrustedDeviceRecord({})).toBe(false);
   });
 
+
+  test('rewrapVaultEnvelope re-wraps the same raw DEK with a new password and fresh salt/IV', async () => {
+    const envelope = await fixtureEnvelope();
+    const newPassword = 'a brand new password';
+    const rawBefore = crypto.getRawDekBytes(envelope.dekKey);
+    expect(rawBefore.length).toBe(32);
+    const rewrapped = await crypto.rewrapVaultEnvelope({
+      password: newPassword,
+      email: EMAIL,
+      secretKey: envelope.secretKey,
+      dekKey: envelope.dekKey,
+    });
+    expect(rewrapped.version).toBe(3);
+    expect(rewrapped.alg).toBe('AES-GCM');
+    expect(rewrapped.kdf).toBe('2SKD-PBKDF2-SHA-256+HKDF-SHA-256');
+    expect(rewrapped.iterations).toBe(650000);
+    expect(rewrapped.salt).not.toBe(envelope.salt);
+    expect(rewrapped.iv).not.toBe(envelope.iv);
+    expect(rewrapped.ciphertext).not.toBe(envelope.ciphertext);
+    expect(crypto.base64ToBytes(rewrapped.salt).length).toBe(16);
+    expect(crypto.base64ToBytes(rewrapped.iv).length).toBe(12);
+    expect(crypto.base64ToBytes(rewrapped.ciphertext).length).toBe(48);
+
+    const oldKek = await crypto.deriveKek(PASSWORD, EMAIL, rewrapped.salt, rewrapped.iterations, envelope.secretKey);
+    await expect(crypto.unwrapDek(rewrapped, oldKek)).rejects.toBeTruthy();
+
+    const newKek = await crypto.deriveKek(newPassword, EMAIL, rewrapped.salt, rewrapped.iterations, envelope.secretKey);
+    const newDek = await crypto.unwrapDek(rewrapped, newKek);
+    expect(crypto.getRawDekBytes(newDek)).toEqual(rawBefore);
+
+    // Existing record ciphertext still decrypts with the re-wrapped DEK.
+    const id = crypto.generateRecordId();
+    const payload = { v: 1, kind: 'tag', name: 'existing', color: '#198754', createdAt: new Date().toISOString() };
+    const env = await crypto.encryptRecord(id, payload, envelope.dekKey);
+    expect(await crypto.decryptRecord(id, env, newDek)).toEqual(payload);
+
+    await expect(
+      crypto.rewrapVaultEnvelope({ password: newPassword, email: EMAIL, secretKey: envelope.secretKey })
+    ).rejects.toBeTruthy();
+  });
+
   test('sha256Hex fingerprint matches the 001 formula and normalizeTitle', async () => {
     const tx = { occurredOn: '2026-03-01', title: '  RE WE  ', amountMinor: -4210, currency: 'EUR' };
     const expected = new Bun.CryptoHasher('sha256')

@@ -71,5 +71,81 @@
     <p class="mb-0">Your recovery kit contains your Secret Key. Keep it somewhere safe and offline. You need it with your password to unlock your data on a new browser.</p>
   </section>
 
+  <section class="app-card" id="account-settings-card">
+    <div class="app-card-head">
+      <h2 class="app-card-title">Account settings</h2>
+    </div>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label" for="currency-select">Currency</label>
+        <select class="form-select" id="currency-select">
+          {{#each currencyOptions}}
+            <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
+          {{/each}}
+        </select>
+        <div class="form-text">All amounts, reports and new imports use this currency. Existing amounts are not converted.</div>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="idle-timeout-select">Inactivity timeout</label>
+        <select class="form-select" id="idle-timeout-select">
+          {{#each idleTimeoutOptions}}
+            <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
+          {{/each}}
+        </select>
+        <div class="form-text">You are signed out after this period without activity, with a 60-second warning. Never disables inactivity sign-out (the 30-day session limit still applies).</div>
+      </div>
+    </div>
+    <div id="account-settings-error" class="mt-3" role="alert"></div>
+  </section>
+
+  <section class="app-card" id="appearance-card">
+    <div class="app-card-head">
+      <h2 class="app-card-title">Appearance</h2>
+    </div>
+    <div class="mb-0">
+      <label class="form-label" for="theme-select">Theme</label>
+      <select class="form-select" id="theme-select">
+        {{#each themeOptions}}
+          <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
+        {{/each}}
+      </select>
+      <div class="form-text">System follows your browser or device colour scheme. This preference is stored on this device only.</div>
+    </div>
+  </section>
+
+  <section class="app-card" id="password-card">
+    <div class="app-card-head">
+      <h2 class="app-card-title">Password</h2>
+    </div>
+    <p class="text-body-secondary">Changing your password keeps your Secret Key and encrypted data. Other browsers will be signed out and need the new password.</p>
+    <form id="change-password-form" novalidate>
+      <div class="mb-3">
+        <label class="form-label" for="current-password">Current password</label>
+        <input type="password" class="form-control" id="current-password" autocomplete="current-password" />
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="new-password">New password</label>
+        <input type="password" class="form-control" id="new-password" autocomplete="new-password" />
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="confirm-password">Confirm new password</label>
+        <input type="password" class="form-control" id="confirm-password" autocomplete="new-password" />
+      </div>
+      <div id="change-password-error" class="mb-3" role="alert"></div>
+      <button type="submit" class="btn btn-primary" id="change-password-submit">Change password</button>
+    </form>
+  </section>
+
+  <section class="app-card" id="danger-zone-card">
+    <div class="app-card-head">
+      <h2 class="app-card-title">Danger zone</h2>
+    </div>
+    <p class="text-body-secondary">Delete selected categories of your data (your account, vault and account settings remain), or permanently delete your account and everything in it.</p>
+    <div class="d-flex flex-wrap gap-2">
+      <button type="button" class="btn btn-outline-danger" id="delete-data-button">Delete data</button>
+      <button type="button" class="btn btn-outline-danger" id="delete-account-button">Delete account</button>
+    </div>
+  </section>
+
   <div id="settings-modals"></div>
 </div>

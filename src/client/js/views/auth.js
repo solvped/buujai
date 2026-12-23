@@ -6,9 +6,11 @@ define(
   [
     '../api',
     '../util/crypto',
+    '../util/format',
     '../util/session',
     '../util/toast',
     '../components/vault',
+    '../components/account-settings',
     '../components/recovery-kit',
     'bootstrap',
     'hbs!templates/partials/auth-hero',
@@ -20,9 +22,11 @@ define(
   function (
     api,
     crypto,
+    format,
     session,
     toast,
     vault,
+    accountSettings,
     recoveryKit,
     bootstrap,
     authHeroTpl,
@@ -150,7 +154,12 @@ define(
           fail('Password must be at least 8 characters');
           return;
         }
-        submitSetup(email, password);
+        var currencyInput = el.querySelector('#setup-currency');
+        var currency =
+          currencyInput && format.isSupportedCurrency(currencyInput.value)
+            ? currencyInput.value
+            : format.DEFAULT_CURRENCY;
+        submitSetup(email, password, currency);
         return;
       }
 
@@ -181,7 +190,7 @@ define(
       return '';
     }
 
-    function submitSetup(email, password) {
+    function submitSetup(email, password, currency) {
       busy = true;
       resetLinkVisible = false;
       render();
@@ -192,11 +201,19 @@ define(
           var accountEmail = user && user.email ? user.email : email;
           return vault.prepareCreate(password, accountEmail).then(function (result) {
             busy = false;
-            openRecoveryKitModal(Object.assign({ status: 'create' }, result), function () {
-              session.setUser(user, data ? data.expiresAt : null);
-              session.clearNotice();
-              window.location.hash = readNext();
-            });
+            var idleTimeoutMinutes = data && data.idleTimeoutMinutes !== undefined ? data.idleTimeoutMinutes : 30;
+            openRecoveryKitModal(
+              Object.assign({ status: 'create' }, result),
+              function () {
+                accountSettings
+                  .ensure({ currency: currency || format.DEFAULT_CURRENCY, idleTimeoutMinutes: 30 })
+                  .catch(function () {});
+                session.setUser(user, data ? data.expiresAt : null, idleTimeoutMinutes);
+                session.clearNotice();
+                window.location.hash = readNext();
+              },
+              { initialSettings: { currency: currency || format.DEFAULT_CURRENCY, idleTimeoutMinutes: 30 } }
+            );
           });
         })
         .catch(function (err) {
@@ -226,27 +243,35 @@ define(
         .then(function (result) {
           busy = false;
           var user = loginData && loginData.user ? loginData.user : null;
+          var idleTimeoutMinutes =
+            loginData && loginData.idleTimeoutMinutes !== undefined ? loginData.idleTimeoutMinutes : 30;
           if (result.status === 'ready') {
-            session.setUser(user, loginData ? loginData.expiresAt : null);
+            session.setUser(user, loginData ? loginData.expiresAt : null, idleTimeoutMinutes);
             session.clearNotice();
             window.location.hash = readNext();
             return;
           }
           if (result.status === 'corrupt' || result.status === 'unsupported') {
-            session.setUser(user, loginData ? loginData.expiresAt : null);
+            session.setUser(user, loginData ? loginData.expiresAt : null, idleTimeoutMinutes);
             session.clearNotice();
             window.location.hash = readNext();
             return;
           }
           if (result.status === 'create' || result.status === 'migration') {
-            openRecoveryKitModal(result, function (commitResult) {
-              session.setUser(user, loginData ? loginData.expiresAt : null);
-              session.clearNotice();
-              if (result.status === 'migration' && (result.legacyRulesSkipped || (commitResult && commitResult.legacyRulesSkipped))) {
-                toast.show('Legacy redaction rules could not be decrypted and were skipped.');
-              }
-              window.location.hash = readNext();
-            });
+            openRecoveryKitModal(
+              result,
+              function (commitResult) {
+                session.setUser(user, loginData ? loginData.expiresAt : null, idleTimeoutMinutes);
+                session.clearNotice();
+                if (result.status === 'migration' && (result.legacyRulesSkipped || (commitResult && commitResult.legacyRulesSkipped))) {
+                  toast.show('Legacy redaction rules could not be decrypted and were skipped.');
+                }
+                window.location.hash = readNext();
+              },
+              result.status === 'create'
+                ? { initialSettings: { currency: format.DEFAULT_CURRENCY, idleTimeoutMinutes: 30 } }
+                : null
+            );
             return;
           }
           busy = false;
@@ -269,7 +294,11 @@ define(
             return;
           }
           if ((code === 'DATA_CORRUPT' || code === 'VAULT_CORRUPT') && loginData) {
-            session.setUser(loginData.user || null, loginData.expiresAt || null);
+            session.setUser(
+              loginData.user || null,
+              loginData.expiresAt || null,
+              loginData.idleTimeoutMinutes
+            );
             session.clearNotice();
             window.location.hash = readNext();
             return;
@@ -303,7 +332,7 @@ define(
       }
     }
 
-    function openRecoveryKitModal(result, onCommitted) {
+    function openRecoveryKitModal(result, onCommitted, commitOptions) {
       if (!el) return;
       var email = result.email || vault.getEmail() || '';
       var formatted = result.secretKeyFormatted || vault.getSecretKeyFormatted() || '';
@@ -363,7 +392,9 @@ define(
           var promise =
             current.kind === 'migration'
               ? vault.commitMigration({ rememberDevice: rememberDevice })
-              : vault.commitCreate({ rememberDevice: rememberDevice });
+              : vault.commitCreate(
+                  Object.assign({}, commitOptions || {}, { rememberDevice: rememberDevice })
+                );
           promise
             .then(function (commitResult) {
               current.busy = false;

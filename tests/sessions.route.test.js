@@ -124,10 +124,15 @@ describe('011 session metadata & user agent capture', () => {
     expect(res.status).toBe(200);
     expect(db.query('SELECT last_seen_at FROM sessions WHERE id = ?').get(row.id).last_seen_at).toBe(recent);
 
-    // Older than 60s: touched to now.
-    const old = new Date(Date.now() - 61_000).toISOString();
+    // GET /api/session is a non-touching status probe.
+    let old = new Date(Date.now() - 61_000).toISOString();
     db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(old, row.id);
     res = await req('GET', '/api/session', undefined, { cookie });
+    expect(res.status).toBe(200);
+    expect(db.query('SELECT last_seen_at FROM sessions WHERE id = ?').get(row.id).last_seen_at).toBe(old);
+
+    // An authenticated user-driven request (GET /api/sessions) touches to now.
+    res = await req('GET', '/api/sessions', undefined, { cookie });
     expect(res.status).toBe(200);
     const touched = db.query('SELECT last_seen_at FROM sessions WHERE id = ?').get(row.id).last_seen_at;
     expect(touched).not.toBe(old);

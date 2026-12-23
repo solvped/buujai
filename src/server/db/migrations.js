@@ -305,6 +305,18 @@ function sessionForgetUp(db) {
   db.run('UPDATE sessions SET revoked_forget = 0 WHERE revoked_forget IS NULL');
 }
 
+/**
+ * 017 session-idle-timeout: per-account inactivity timeout (minutes; NULL =
+ * Never). SQLite backfills existing rows with the column default 30.
+ * @param {import('bun:sqlite').Database} db
+ */
+function sessionIdleTimeoutUp(db) {
+  const columns = columnsOf(db, 'users');
+  if (!columns.includes('idle_timeout_minutes')) {
+    db.run('ALTER TABLE users ADD COLUMN idle_timeout_minutes INTEGER DEFAULT 30');
+  }
+}
+
 /** @type {Array<{version: number, name: string, up: (db: import('bun:sqlite').Database) => ({vacuum?: boolean}|void)}>} */
 export const MIGRATIONS = [
   { version: 1, name: 'baseline', up: baselineUp },
@@ -312,6 +324,7 @@ export const MIGRATIONS = [
   { version: 3, name: 'zero-knowledge-store', up: zeroKnowledgeStoreUp },
   { version: 4, name: 'account-sessions', up: accountSessionsUp },
   { version: 5, name: 'session-forget', up: sessionForgetUp },
+  { version: 6, name: 'session-idle-timeout', up: sessionIdleTimeoutUp },
 ];
 
 /** Latest migration version known to this app. */

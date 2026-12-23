@@ -7,6 +7,7 @@
  */
 define([
   '../components/encrypted-store',
+  '../components/account-settings',
   '../util/reports',
   '../util/money',
   '../util/query',
@@ -28,6 +29,7 @@ define([
   'hbs!templates/partials/pagination',
 ], function (
   store,
+  accountSettings,
   reportsUtil,
   money,
   query,
@@ -56,7 +58,7 @@ define([
 
   /** @type {HTMLElement|null} */
   var el = null;
-  var cache = { years: null, tags: null, transactions: null };
+  var cache = { years: null, tags: null, transactions: null, currency: null };
   var state = {
     year: null,
     month: null,
@@ -226,6 +228,7 @@ define([
     cache.years = reportsUtil.availableYears(transactions);
     cache.tags = tags;
     cache.transactions = transactions;
+    cache.currency = accountSettings.get().currency;
   }
 
   function load() {
@@ -264,7 +267,11 @@ define([
 
   function fetchReport() {
     var filter = reportsUtil.resolveFilter(cache.tags || [], state.filter);
-    var options = { year: state.year, filter: filter };
+    var options = {
+      year: state.year,
+      filter: filter,
+      currency: cache.currency || accountSettings.get().currency,
+    };
     if (state.month) {
       options.month = state.month;
       options.limit = state.page.limit;
@@ -1074,7 +1081,7 @@ define([
       return series === 'expense' ? m.expenseMinor : series === 'income' ? m.incomeMinor : m.netMinor;
     });
     var label = seriesLabel(series);
-    var color = chart.PALETTE[series];
+    var color = chart.getPalette()[series];
 
     chart.bar(canvas, {
       labels: windowed.map(function (m) {
@@ -1145,7 +1152,7 @@ define([
       }),
       values: values,
       currency: data.currency,
-      color: chart.PALETTE[series],
+      color: chart.getPalette()[series],
       label: label,
       signed: series === 'net',
       beginAtZero: series !== 'net',
@@ -1175,13 +1182,13 @@ define([
     rows.forEach(function (row) {
       labels.push(row.name);
       values.push(tagLegend.seriesValue(row, series));
-      colors.push(row.color || chart.PALETTE.untagged);
+      colors.push(row.color || chart.getPalette().untagged);
     });
     var untaggedValue = tagLegend.seriesValue(untagged, series);
     if (untagged && untaggedValue !== 0) {
       labels.push('Untagged');
       values.push(untaggedValue);
-      colors.push(chart.PALETTE.untagged);
+      colors.push(chart.getPalette().untagged);
     }
     var total = values.reduce(function (sum, value) {
       return sum + value;

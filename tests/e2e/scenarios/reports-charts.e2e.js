@@ -77,7 +77,7 @@ export default {
       tagTotal.includes(String(Math.floor(MARCH_EXPENSE_MINOR / 100))),
       '#tag-total contains the seeded March total integer part'
     );
-    assert.ok(/€|EUR/.test(tagTotal), '#tag-total is currency-formatted');
+    assert.ok(/[$¥€£]|CAD/.test(tagTotal), '#tag-total is currency-formatted');
     await ctx.screenshot('monthly');
   },
 };

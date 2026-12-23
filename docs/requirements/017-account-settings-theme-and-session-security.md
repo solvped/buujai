@@ -1,6 +1,6 @@
 # 017 — Account settings, theme, session inactivity & data controls
 
-> Status: draft
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `001-csv-import.md`, `003-reporting.md`, `004-auth.md`,
 > `006-ui-refresh.md`, `010-zero-knowledge-encryption.md`,
@@ -25,8 +25,9 @@
 > Decisions confirmed with the user:
 > - Inactivity limit: any click/key/scroll/navigation or API call resets the
 >   timer; a 60-second warning with **Stay signed in** precedes sign-out; the
->   account setting offers **15 min / 30 min (default) / 1 hour / 4 hours /
->   8 hours / Never**.
+>   account setting offers **2 min / 5 min / 15 min / 30 min (default) / 1 hour
+>   / 4 hours / 8 hours / Never** (2 and 5 min added in Revision 017.1 for
+>   testing).
 > - Theme: follows the browser/OS colour scheme by default, with a per-device
 >   **System / Light / Dark** override in Settings.
 > - Currency: stored in an encrypted `account_settings` record (zero-knowledge,
@@ -90,8 +91,8 @@ WebCrypto and `localStorage`.
   parsing for `CAD`, `USD`, `AUD`, `EUR`, `GBP`, `JPY` with per-currency minor
   unit exponent (JPY 0 decimals, others 2). All display, report output and new
   imports use the account currency; `tx.currency` is ignored for display.
-- **Session inactivity:** account setting `idleTimeoutMinutes` ∈ `{15, 30, 60,
-  240, 480, null}` (`null` = Never), default `30`, mirrored to the server
+- **Session inactivity:** account setting `idleTimeoutMinutes` ∈ `{2, 5, 15,
+  30, 60, 240, 480, null}` (`null` = Never), default `30`, mirrored to the server
   (`users.idle_timeout_minutes`, migration `6`). Server rejects/expires a
   session whose `last_seen_at` is older than the timeout; `GET /api/session`
   does not touch `last_seen_at`; new `POST /api/session/activity` heartbeats and
@@ -163,8 +164,8 @@ WebCrypto and `localStorage`.
   transactions and new imports use it.
 - As a user, I want to be signed out after a period of inactivity (default 30
   minutes) and warned 60 seconds beforehand, so an unattended session does not
-  stay open. I want to choose 15 min / 30 min / 1 hour / 4 hours / 8 hours /
-  Never in Settings.
+  stay open. I want to choose 2 min / 5 min / 15 min / 30 min / 1 hour /
+  4 hours / 8 hours / Never in Settings.
 - As a user, I want to change my password from Settings by entering my current
   and new password (twice), without a forgot-password flow.
 - As a user, I want to delete selected categories of my data, or delete my
@@ -227,9 +228,10 @@ WebCrypto and `localStorage`.
 ### Flow — inactivity warning & sign-out
 
 Definitions:
-- `IDLE_TIMEOUT_OPTIONS` = `15`, `30`, `60`, `240`, `480`, `null` (minutes;
-  `null` = Never). Default `30`.
-- `IDLE_WARNING_MS = 60000` (60 s before expiry).
+- `IDLE_TIMEOUT_OPTIONS` = `2`, `5`, `15`, `30`, `60`, `240`, `480`, `null`
+  (minutes; `null` = Never). Default `30`.
+- `IDLE_WARNING_MS = 60000` (60 s before expiry; for a 2-minute timeout the
+  warning therefore opens with 1 minute remaining).
 - `ACTIVITY_HEARTBEAT_INTERVAL_MS = 10000` (client throttle for
   `POST /api/session/activity`).
 - `IDLE_ACTIVITY_STORAGE_KEY = 'buujai.activity.v1'`;
@@ -328,11 +330,11 @@ Server side:
    - `#currency-select` (options in §Currency settings), helper text "All
      amounts, reports and new imports use this currency. Existing amounts are
      not converted."
-   - `#idle-timeout-select` values `15`, `30`, `60`, `240`, `480`, `never`
-     (labels `15 minutes`, `30 minutes`, `1 hour`, `4 hours`, `8 hours`,
-     `Never`), helper text "You are signed out after this period without
-     activity, with a 60-second warning. Never disables inactivity sign-out
-     (the 30-day session limit still applies)."
+   - `#idle-timeout-select` values `2`, `5`, `15`, `30`, `60`, `240`, `480`,
+     `never` (labels `2 minutes`, `5 minutes`, `15 minutes`, `30 minutes`,
+     `1 hour`, `4 hours`, `8 hours`, `Never`), helper text "You are signed out
+     after this period without activity, with a 60-second warning. Never
+     disables inactivity sign-out (the 30-day session limit still applies)."
 2. Changing `#currency-select`: validate supported code; upsert the encrypted
    `account_settings` record with the new currency (keeping
    `idleTimeoutMinutes`), update the in-memory settings cache, toast
@@ -508,7 +510,7 @@ Add to `src/client/js/util/records.js` `recordKinds` (alongside `tag`,
 | `v` | integer | yes | `1` (current `RECORD_FORMAT_VERSION`) |
 | `kind` | string | yes | `'account_settings'` |
 | `currency` | string | yes | one of `CAD`, `USD`, `AUD`, `EUR`, `GBP`, `JPY` |
-| `idleTimeoutMinutes` | integer \| null | yes | one of `15`, `30`, `60`, `240`, `480`, or `null` (= Never) |
+| `idleTimeoutMinutes` | integer \| null | yes | one of `2`, `5`, `15`, `30`, `60`, `240`, `480`, or `null` (= Never) |
 | `updatedAt` | string (ISO-8601) | yes | client timestamp, updated on every save |
 
 Validation:
@@ -534,7 +536,7 @@ Constants (`js/components/account-settings.js`):
 | -------- | ----- |
 | `SUPPORTED_CURRENCIES` | `['CAD', 'USD', 'AUD', 'EUR', 'GBP', 'JPY']` |
 | `DEFAULT_CURRENCY` | `'CAD'` |
-| `IDLE_TIMEOUT_OPTIONS` | `[15, 30, 60, 240, 480]` (minutes) plus `null` = Never |
+| `IDLE_TIMEOUT_OPTIONS` | `[2, 5, 15, 30, 60, 240, 480]` (minutes) plus `null` = Never |
 | `DEFAULT_IDLE_TIMEOUT_MINUTES` | `30` |
 | `IDLE_WARNING_MS` | `60000` |
 | `ACTIVITY_HEARTBEAT_INTERVAL_MS` | `10000` |
@@ -549,7 +551,7 @@ Append to `src/server/db/migrations.js` (never edit migrations `1`–`5`):
 - `users` gains:
   | Field | Type | Required | Notes |
   | ----- | ---- | -------- | ----- |
-  | `idle_timeout_minutes` | integer \| null | no (default 30) | minutes; `NULL` = Never; permitted values `15, 30, 60, 240, 480, NULL` |
+  | `idle_timeout_minutes` | integer \| null | no (default 30) | minutes; `NULL` = Never; permitted values `2, 5, 15, 30, 60, 240, 480, NULL` |
 - Idempotent via `columnsOf(db, 'users')`: add column
   `INTEGER DEFAULT 30` when missing, then `UPDATE users SET
   idle_timeout_minutes = 30 WHERE idle_timeout_minutes IS NULL` must **not**
@@ -640,8 +642,8 @@ frontend `api` module; `session.activity` is added under `session`.
 
 - **Frontend call:** `api.account.setIdleTimeout({ minutes })`
 - **Auth:** required session cookie; origin check.
-- **Request:** `{ "minutes": 30 }` where `minutes` is one of `15, 30, 60,
-  240, 480` or `null`. Unknown keys or invalid values (strings, other ints,
+- **Request:** `{ "minutes": 30 }` where `minutes` is one of `2, 5, 15, 30,
+  60, 240, 480` or `null`. Unknown keys or invalid values (strings, other ints,
   missing `minutes`) → `422 INVALID_IDLE_TIMEOUT`. Malformed JSON → `400
   MALFORMED_JSON`.
 - **Behaviour:** updates the account's `users.idle_timeout_minutes`; does not
@@ -1067,8 +1069,9 @@ existing formatting tests), `tests/domain.test.js`/`tests/records.test.js`,
       `30`, `schema_migrations` contains `1..6`, sessions/users are preserved,
       and re-opening is idempotent. (`tests/migrations.test.js`)
 - [ ] `[api]` Given an account with `idle_timeout_minutes = 30` and a session
-      whose `last_seen_at` is 31 minutes old, when `GET /api/tags` with that
-      cookie, then `401 UNAUTHENTICATED` and the session row is deleted; with
+      whose `last_seen_at` is 31 minutes old, when any authenticated endpoint
+      (e.g. `GET /api/records`) is called with that cookie, then `401
+      UNAUTHENTICATED` and the session row is deleted; with
       `idle_timeout_minutes = NULL` the same request succeeds; with
       `GET /api/session` it returns `200 authenticated:false` (not 401) and
       does not touch `last_seen_at`. (`tests/session.route.test.js`)
@@ -1089,7 +1092,9 @@ existing formatting tests), `tests/domain.test.js`/`tests/records.test.js`,
 - [ ] `[api]` Given `PUT /api/account/idle-timeout` with `{minutes: 60}`, then
       `200 { idleTimeoutMinutes: 60 }`, `users.idle_timeout_minutes = 60`, and
       a session idle for 45 minutes is still valid while idle for 61 minutes is
-      `401`; `{minutes: null}` succeeds and disables idle expiry;
+      `401`; `{minutes: 2}` and `{minutes: 5}` succeed (a session idle 3
+      minutes under `2` is `401`, idle 4 minutes under `5` is valid);
+      `{minutes: null}` succeeds and disables idle expiry;
       `{minutes: 45}`/string/missing/extra keys → `422 INVALID_IDLE_TIMEOUT`;
       no cookie → `401`; origin mismatch → `403`.
 - [ ] `[api]` Given `POST /api/account/password` with the correct current
@@ -1164,12 +1169,15 @@ existing formatting tests), `tests/domain.test.js`/`tests/records.test.js`,
       request), toast `Currency updated` shows, and navigating to reports
       displays `€1,234.56`-style values; changing to JPY formats `¥` with no
       decimals and reports/import use JPY.
-- [ ] `[browser]` Given `#/settings`, changing `#idle-timeout-select` to
-      `1 hour` sends `PUT /api/account/idle-timeout { minutes: 60 }`, saves the
-      encrypted record with `idleTimeoutMinutes: 60`, updates idle tracker
-      state, and shows toast `Inactivity timeout updated`; selecting `Never`
-      sends `{ minutes: null }` and stores `null`; server failure reverts the
-      select and leaves the record unchanged.
+- [ ] `[browser]` Given `#/settings`, `#idle-timeout-select` lists options in
+      order `2 minutes`, `5 minutes`, `15 minutes`, `30 minutes`, `1 hour`,
+      `4 hours`, `8 hours`, `Never`; changing it to `1 hour` sends `PUT
+      /api/account/idle-timeout { minutes: 60 }`, saves the encrypted record
+      with `idleTimeoutMinutes: 60`, updates idle tracker state, and shows
+      toast `Inactivity timeout updated`; selecting `2 minutes` sends `{
+      minutes: 2 }` and stores `2`; selecting `Never` sends `{ minutes: null }`
+      and stores `null`; server failure reverts the select and leaves the
+      record unchanged.
 - [ ] `[browser]` Given an encrypted `account_settings` record with
       `idleTimeoutMinutes: 60` and server user value 30, when the vault becomes
       ready after boot/login, then the client calls `PUT
@@ -1183,6 +1191,11 @@ existing formatting tests), `tests/domain.test.js`/`tests/records.test.js`,
 
 ### Browser — idle session `[browser]`
 
+- [ ] `[browser]` Given an authenticated app with idle timeout `2` minutes and
+      a deterministic test clock (`idle.setClock`/`tick`), when time advances
+      60 s, then `#idle-warning-modal` opens with `#idle-warning-countdown`
+      `60`; at 120 s with no click the inactivity sign-out flow runs. (Also
+      covered at 30 min in the next criterion.)
 - [ ] `[browser]` Given an authenticated app with idle timeout 30 minutes and
       a deterministic test clock (`idle.setClock`/`tick`), when time advances
       to 29 minutes with no activity, then `#idle-warning-modal` is shown with
@@ -1252,17 +1265,17 @@ existing formatting tests), `tests/domain.test.js`/`tests/records.test.js`,
       when count 0; `#delete-data-confirm` is disabled until a category is
       checked and password typed.
 - [ ] `[browser]` Given delete-data categories Transactions + Tag rules
-      selected with correct password, then `DELETE`/batch requests only carry
-      opaque record ids; after success transactions are gone, tag rules are
-      gone, remaining transactions keep manual tags but lose rule-sourced tag
-      assignments, tags/redaction rules/import history remain, the
-      `account_settings` record and vault remain, `validateAll` passes, modal
-      closes and toast `Selected data deleted` shows.
+      selected with correct password, then batch requests only carry opaque
+      record ids; after success all transactions and tag rules are gone, tags,
+      redaction rules and import history remain, the `account_settings` record
+      and vault remain, `validateAll` passes, modal closes and toast `Selected
+      data deleted` shows. Given Tag rules alone selected, remaining
+      transactions keep manual tags but lose rule-sourced tag assignments.
 - [ ] `[browser]` Given delete-data Tags selected, then tags and tag rules are
       deleted and all transaction tag assignments removed; given Import
       history selected, then batches are deleted and remaining transactions
       have `importBatchId: null`; given Redaction rules selected, only those
-      records are deleted; combinations above stay valid.
+      records are deleted; combinations stay valid.
 - [ ] `[browser]` Given delete-data with wrong password, then `POST
       /api/session/verify` rejects `401 INVALID_PASSWORD`, `#delete-data-error`
       shows `Incorrect password`, no records are deleted, modal stays open,
@@ -1292,11 +1305,10 @@ existing formatting tests), `tests/domain.test.js`/`tests/records.test.js`,
       Danger zone at bottom read clearly; idle warning modal is focused and
       readable; setup currency field fits the auth card; delete modals are
       clear and scroll on small screens.
-- [ ] `[browser-manual]` Real-browser timing check: stay idle on a page for
-      the configured timeout (use 15 min setting) → warning at 60 s, sign-out
-      at zero; clicking Stay signed in resets; activity in another tab resets
-      the warning; sleeping/waking a laptop leads to login with no decrypted
-      data visible.
+- [ ] `[browser-manual]` Real-browser timing check: stay idle on a page with
+      the `2 minutes` setting → warning at 60 s, sign-out at zero; clicking
+      Stay signed in resets; activity in another tab resets the warning;
+      sleeping/waking a laptop leads to login with no decrypted data visible.
 
 ## Browser acceptance tests
 
@@ -1391,6 +1403,33 @@ existing formatting tests), `tests/domain.test.js`/`tests/records.test.js`,
      needed (architect updates conventions).
    - Report whether bench was run (only if benchmarked paths changed; no new
      `[bench]` criteria here).
+
+## Revision 017.1 — short inactivity options for testing
+
+Status: implemented.
+
+- Add **2 minutes** and **5 minutes** to the allowed inactivity timeout values
+  specifically to make testing practical without waiting 15+ minutes.
+- `IDLE_TIMEOUT_OPTIONS` becomes `[2, 5, 15, 30, 60, 240, 480]` in **all four
+  places** (keep them in sync): `src/client/js/util/idle.js`,
+  `src/client/js/util/records.js` (record validation),
+  `src/server/services/auth.js`, and the Settings select labels
+  (`js/views/settings.js` `IDLE_LABELS`; also `AccountSettings` constants
+  re-export from `idle.js`). `null`/`Never` unchanged; default remains `30`.
+- `PUT /api/account/idle-timeout`, `account_settings` record validation and
+  `PUT`/`POST` flows accept `2` and `5`; rejected values unchanged
+  (`422 INVALID_IDLE_TIMEOUT` / `INVALID_RECORD`).
+- No schema change: migration `6` stores the integer as given; the permitted
+  values are enforced in the services/validation.
+- The 60-second warning still applies to all non-null timeouts, so a 2-minute
+  timeout warns with 1 minute remaining (and an activity heartbeat every 10 s
+  is well within the 2-minute window; the server lazily touches `last_seen_at`
+  every 60 s and `POST /api/session/activity` updates it unconditionally).
+- Tests: `tests/format.test.js` expects `[2, 5, 15, 30, 60, 240, 480]`;
+  records validation accepts 2/5 and still rejects e.g. 3/45; account/idle API
+  tests for 2/5; Settings browser test lists the two new options and selects
+  `2 minutes`; idle browser test at 2 minutes (warning at 60 s, sign-out at
+  120 s via deterministic clock); `[browser-manual]` uses 2 min.
 
 ## Open questions
 

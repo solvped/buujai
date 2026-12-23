@@ -7,13 +7,22 @@ define(['./redaction'], function (redaction) {
   'use strict';
 
   var RECORD_FORMAT_VERSION = 1;
-  var recordKinds = ['tag', 'tag_rule', 'transaction', 'redaction_rule', 'import_batch'];
+  var recordKinds = [
+    'tag',
+    'tag_rule',
+    'transaction',
+    'redaction_rule',
+    'import_batch',
+    'account_settings',
+  ];
 
   var COLOR_RE = /^#[0-9a-fA-F]{6}$/;
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   var FINGERPRINT_RE = /^[0-9a-f]{64}$/;
   var CURRENCY_RE = /^[A-Z]{3}$/;
   var RECORD_ID_RE = /^[0-9a-f]{32}$/;
+  var ACCOUNT_CURRENCIES = ['CAD', 'USD', 'AUD', 'EUR', 'GBP', 'JPY'];
+  var IDLE_TIMEOUT_OPTIONS = [2, 5, 15, 30, 60, 240, 480];
 
   var MATCH_TYPES = ['regex', 'contains', 'starts_with', 'ends_with', 'equals'];
   var ALLOWED_FLAGS = ['i', 'm', 's', 'u'];
@@ -267,6 +276,29 @@ define(['./redaction'], function (redaction) {
     if (!validation.ok) throw invalid(validation.code, validation.message);
   }
 
+  function validateAccountSettings(payload) {
+    checkKeys(payload, ['v', 'kind', 'currency', 'idleTimeoutMinutes', 'updatedAt']);
+    if (typeof payload.currency !== 'string' || ACCOUNT_CURRENCIES.indexOf(payload.currency) === -1) {
+      throw invalid(
+        'INVALID_RECORD',
+        'currency must be one of ' + ACCOUNT_CURRENCIES.join(', ')
+      );
+    }
+    var idle = payload.idleTimeoutMinutes;
+    var idleValid =
+      idle === null ||
+      (typeof idle === 'number' && Number.isInteger(idle) && IDLE_TIMEOUT_OPTIONS.indexOf(idle) !== -1);
+    if (!idleValid) {
+      throw invalid(
+        'INVALID_RECORD',
+        'idleTimeoutMinutes must be null or one of ' + IDLE_TIMEOUT_OPTIONS.join(', ')
+      );
+    }
+    if (!isIsoTimestamp(payload.updatedAt)) {
+      throw invalid('INVALID_RECORD', 'updatedAt must be an ISO timestamp');
+    }
+  }
+
   function validateImportBatch(payload) {
     checkKeys(
       payload,
@@ -355,6 +387,9 @@ define(['./redaction'], function (redaction) {
       case 'import_batch':
         validateImportBatch(payload);
         break;
+      case 'account_settings':
+        validateAccountSettings(payload);
+        break;
       default:
         throw invalid('INVALID_KIND', 'Unknown record kind');
     }
@@ -412,6 +447,7 @@ define(['./redaction'], function (redaction) {
     var tagNames = {};
     var batches = {};
     var positions = {};
+    var accountSettingsCount = 0;
 
     entries.forEach(function (entry) {
       if (!isRecordId(entry.id)) throw invalid('DATA_CORRUPT', 'Invalid record id');
@@ -433,6 +469,12 @@ define(['./redaction'], function (redaction) {
         tags[entry.id] = payload;
       }
       if (payload.kind === 'import_batch') batches[entry.id] = payload;
+      if (payload.kind === 'account_settings') {
+        accountSettingsCount += 1;
+        if (accountSettingsCount > 1) {
+          throw invalid('DATA_CORRUPT', 'Multiple account settings records');
+        }
+      }
       if (payload.kind === 'redaction_rule') {
         var posKey = String(payload.position);
         if (positions[posKey]) throw invalid('DATA_CORRUPT', 'Duplicate redaction rule position');

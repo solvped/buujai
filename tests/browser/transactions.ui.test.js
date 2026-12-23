@@ -73,7 +73,7 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     await env.waitFor(
       () => {
         const tr = row(env, id);
-        return tr && tr.textContent.includes('REWE Markt') && tr.textContent.includes('42,30');
+        return tr && tr.textContent.includes('REWE Markt') && tr.textContent.includes('$42.30');
       },
       { label: 'row updated' }
     );

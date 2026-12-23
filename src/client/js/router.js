@@ -18,8 +18,11 @@ define(
     './views/reports',
     './views/auth',
     './util/session',
+    './util/idle',
     './components/vault',
     './components/encrypted-store',
+    './components/account-settings',
+    './components/idle',
     './api',
     'bootstrap',
     'hbs!templates/partials/app-nav',
@@ -38,8 +41,11 @@ define(
     reportsView,
     authView,
     session,
+    idleUtil,
     vault,
     store,
+    accountSettings,
+    idle,
     api,
     bootstrap,
     appNavTpl,
@@ -55,6 +61,7 @@ define(
     var FORGOTTEN_NOTICE =
       'This device was forgotten by another session. Sign in with your recovery kit.';
     var SESSION_ENDED_NOTICE = 'Your session ended. Please sign in again.';
+    var IDLE_EXPIRED_NOTICE = 'Your session expired due to inactivity. Please sign in again.';
 
     var NAV_ITEMS = [
       { key: 'overview', label: 'Overview', href: '#/reports', icon: 'overview' },
@@ -233,8 +240,85 @@ define(
       }
     }
 
+    function writeLogoutStorage(at) {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem(
+            idleUtil.IDLE_LOGOUT_STORAGE_KEY,
+            String(at === undefined ? Date.now() : at)
+          );
+        }
+      } catch (err) {
+        /* storage blocked */
+      }
+    }
+
+    function stopIdle() {
+      try {
+        idle.stop();
+      } catch (err) {
+        /* ignore */
+      }
+    }
+
+    function startIdle() {
+      var minutes = session.getState().idleTimeoutMinutes;
+      if (idle.getState().active) {
+        idle.setTimeoutMinutes(minutes);
+        return;
+      }
+      idle.start({
+        timeoutMinutes: minutes,
+        onExpire: handleIdleExpire,
+      });
+    }
+
+    function syncIdle(hash) {
+      var state = session.getState();
+      if (state.authenticated && !isAuthPath(hash)) startIdle();
+      else stopIdle();
+    }
+
+    function handleIdleExpire(info) {
+      var remote = !!(info && info.remote);
+      stopWatcher();
+      try {
+        idle.stop();
+      } catch (err) {
+        /* ignore */
+      }
+      if (!remote) writeLogoutStorage(info && info.at !== undefined ? info.at : Date.now());
+      function finish() {
+        vault.lock();
+        store.clear();
+        session.clear();
+        var hash = normalizeHash();
+        var path = pathOf(hash);
+        var target = '#/login';
+        if (path !== '#/login' && path !== '#/setup') {
+          target += '?next=' + encodeURIComponent(hash.replace(/^#/, ''));
+        }
+        session.setNotice(IDLE_EXPIRED_NOTICE);
+        lastRendered = null;
+        if (window.location.hash === target) {
+          if (mountElRef) resolveAndRender(mountElRef);
+        } else {
+          window.location.hash = target;
+        }
+      }
+      if (remote) {
+        finish();
+        return;
+      }
+      api.session
+        .logout()
+        .catch(function () {})
+        .then(finish);
+    }
+
     function handleLogout() {
       stopWatcher();
+      stopIdle();
       api.session
         .logout()
         .catch(function () {})
@@ -269,6 +353,7 @@ define(
 
     function handleForgotten() {
       stopWatcher();
+      stopIdle();
       forgetLocalDeviceBestEffort();
       vault.lock();
       store.clear();
@@ -278,10 +363,33 @@ define(
 
     function handleSessionEnded() {
       stopWatcher();
+      stopIdle();
       vault.lock();
       store.clear();
       session.clear();
       redirectToLoginWithNotice(SESSION_ENDED_NOTICE);
+    }
+
+    function handleSetupRequired() {
+      stopWatcher();
+      stopIdle();
+      forgetLocalDeviceBestEffort();
+      vault.lock();
+      store.clear();
+      session.clear();
+      lastRendered = null;
+      if (window.location.hash !== '#/setup') {
+        window.location.hash = '#/setup';
+      }
+      if (mountElRef) resolveAndRender(mountElRef);
+    }
+
+    function reconcileIdleTimeout() {
+      try {
+        accountSettings.syncIdleTimeout().catch(function () {});
+      } catch (err) {
+        /* ignore */
+      }
     }
 
     function handleUnauthenticated(code) {
@@ -295,6 +403,7 @@ define(
         }
         if (!session.getState().authenticated) return;
         stopWatcher();
+        stopIdle();
         vault.lock();
         store.clear();
         session.clear();
@@ -365,6 +474,10 @@ define(
           if (watcher.checking === promise) watcher.checking = null;
           if (generation !== watcher.generation || !watcher.active) return next;
           if (!wasAuthenticated) return next;
+          if (next && next.setupRequired) {
+            handleSetupRequired();
+            return next;
+          }
           if (next && next.forgotten) {
             handleForgotten();
             return next;
@@ -462,6 +575,7 @@ define(
         hash = target;
       }
       syncWatcher(hash);
+      syncIdle(hash);
 
       if (!isImportHash(hash) && importView.hasStagedBatch()) {
         importView.confirmDiscard(
@@ -502,6 +616,7 @@ define(
 
       if (vault.isReady()) {
         lastRendered = hash;
+        reconcileIdleTimeout();
         renderView(mountEl, hash);
         return;
       }
@@ -516,6 +631,7 @@ define(
           if (seq !== renderSeq) return;
           if (result.status === 'ready') {
             lastRendered = hash;
+            reconcileIdleTimeout();
             renderView(mountEl, hash);
             return;
           }
@@ -547,11 +663,20 @@ define(
     function start(mountEl) {
       mountElRef = mountEl;
       api.onUnauthenticated(handleUnauthenticated);
+      session.subscribe(function (state) {
+        if (state.authenticated && idle.getState().active) {
+          idle.setTimeoutMinutes(state.idleTimeoutMinutes);
+        }
+      });
       window.addEventListener('hashchange', function () {
         resolveAndRender(mountEl);
       });
       return session.refresh().then(
         function (state) {
+          if (state && state.setupRequired) {
+            handleSetupRequired();
+            return;
+          }
           if (state && state.forgotten) {
             handleForgotten();
             return;

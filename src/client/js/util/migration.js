@@ -227,6 +227,18 @@ define(['./crypto', './redaction', './records', './import'], function (crypto, r
             // Drop any partially allocated rules (none were added to mapped).
           }
         }
+        // Migrated accounts get the default account settings record (CAD / 30).
+        var settingsId = newId(used);
+        mapped.push({
+          id: settingsId,
+          payload: {
+            v: 1,
+            kind: 'account_settings',
+            currency: 'CAD',
+            idleTimeoutMinutes: 30,
+            updatedAt: stamp,
+          },
+        });
         records.validateAll(mapped);
         return { records: mapped, legacyRulesSkipped: legacyRulesSkipped };
       });

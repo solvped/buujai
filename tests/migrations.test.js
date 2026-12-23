@@ -129,17 +129,22 @@ function create009Schema(db) {
 const NOW = '2026-03-01T10:00:00.000Z';
 
 describe('010 server schema upgrade framework', () => {
-  test('fresh database applies migrations 1-3 and drops empty legacy tables', () => {
+  test('fresh database applies migrations 1-6 and drops empty legacy tables', () => {
     const db = openDatabase(':memory:');
     const migrations = db.query('SELECT * FROM schema_migrations ORDER BY version').all();
-    expect(migrations.map((m) => m.version)).toEqual([1, 2, 3, 4, 5]);
+    expect(migrations.map((m) => m.version)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(migrations.map((m) => m.name)).toEqual([
       'baseline',
       'pii-redaction',
       'zero-knowledge-store',
       'account-sessions',
       'session-forget',
+      'session-idle-timeout',
     ]);
+    const userColsInfo = db.query('PRAGMA table_info(users)').all();
+    const idleCol = userColsInfo.find((c) => c.name === 'idle_timeout_minutes');
+    expect(idleCol).toBeTruthy();
+    expect(Number(idleCol.dflt_value)).toBe(30);
     const sessionColsInfo = db.query('PRAGMA table_info(sessions)').all();
     const sessionCols = sessionColsInfo.map((c) => c.name);
     expect(sessionCols).toContain('user_agent');
@@ -246,7 +251,7 @@ describe('010 server schema upgrade framework', () => {
       expect(db.query('SELECT COUNT(*) AS c FROM transactions').get().c).toBe(1);
       expect(db.query('SELECT COUNT(*) AS c FROM redaction_vault').get().c).toBe(1);
       expect(db.query("SELECT value FROM app_meta WHERE key = 'data_migration'").get().value).toBe('pending');
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(5);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(6);
       db.close();
     } finally {
       cleanup(dir);
@@ -293,7 +298,7 @@ describe('010 server schema upgrade framework', () => {
       db = openDatabase(file);
       db.close();
       db = openDatabase(file);
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(5);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(6);
       expect(tableNames(db)).not.toContain('transactions');
       db.close();
     } finally {
@@ -343,12 +348,13 @@ describe('010 server schema upgrade framework', () => {
       expect(row.created_at).toBe('2026-03-02T11:00:00.000Z');
       expect(row.revoked_at).toBeNull();
       expect(row.revoked_forget).toBe(0);
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(5);
+      expect(db.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBe(30);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(6);
       db.close();
 
       const reopened = openDatabase(file);
       expect(reopened.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
-      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(5);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(6);
       reopened.close();
     } finally {
       cleanup(dir);
@@ -405,17 +411,81 @@ describe('010 server schema upgrade framework', () => {
       expect(row.last_seen_at).toBe('2026-03-02T11:00:00.000Z');
       expect(row.revoked_at).toBeNull();
       expect(row.revoked_forget).toBe(0);
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(5);
+      expect(db.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBe(30);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(6);
       db.close();
 
       const reopened = openDatabase(file);
       expect(reopened.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
-      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(5);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(6);
       expect(reopened.query('SELECT revoked_at, revoked_forget FROM sessions').get()).toEqual({
         revoked_at: null,
         revoked_forget: 0,
       });
       reopened.close();
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('migration 6 adds users.idle_timeout_minutes default 30 to an existing version-5 database and preserves rows', () => {
+    const { dir, file } = tempDbPath();
+    try {
+      const raw = new Database(file, { create: true });
+      raw.run('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)');
+      for (const m of [
+        [1, 'baseline'],
+        [2, 'pii-redaction'],
+        [3, 'zero-knowledge-store'],
+        [4, 'account-sessions'],
+        [5, 'session-forget'],
+      ]) {
+        raw.query('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(m[0], m[1], NOW);
+      }
+      raw.run(`CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`);
+      raw.run(`CREATE TABLE sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE,
+        user_agent TEXT NOT NULL DEFAULT 'Unknown browser',
+        last_seen_at TEXT,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        revoked_forget INTEGER NOT NULL DEFAULT 0
+      )`);
+      raw.query("INSERT INTO users (email, password_hash, created_at) VALUES ('old@example.com', 'hash', ?)").run(NOW);
+      raw
+        .query(
+          "INSERT INTO sessions (user_id, token_hash, user_agent, last_seen_at, created_at, expires_at) VALUES (1, 'token-hash-marker', 'Old Browser', ?, ?, ?)"
+        )
+        .run('2026-03-02T11:00:00.000Z', '2026-03-02T11:00:00.000Z', '2027-03-02T11:00:00.000Z');
+      raw.close();
+
+      const db = openDatabase(file);
+      const cols = db.query('PRAGMA table_info(users)').all().map((c) => c.name);
+      expect(cols).toContain('idle_timeout_minutes');
+      expect(db.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBe(30);
+      expect(db.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(6);
+      expect(db.query("SELECT name FROM schema_migrations WHERE version = 6").get().name).toBe('session-idle-timeout');
+      db.close();
+
+      const reopened = openDatabase(file);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(6);
+      expect(reopened.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBe(30);
+      // An intentional Never (NULL) value survives a reopen untouched.
+      reopened.query("UPDATE users SET idle_timeout_minutes = NULL WHERE email = 'old@example.com'").run();
+      reopened.close();
+      const again = openDatabase(file);
+      expect(again.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBeNull();
+      again.close();
     } finally {
       cleanup(dir);
     }

@@ -1,25 +1,73 @@
 /**
  * Display-only formatting helpers. Money is stored as integer minor units.
+ * Currency formatting is deterministic (fixed symbols/separators, never browser
+ * locale) per spec 017.
  */
 define(function () {
   'use strict';
 
-  var SYMBOLS = { EUR: '\u20ac', USD: '$', GBP: '\u00a3', JPY: '\u00a5' };
+  var DEFAULT_CURRENCY = 'CAD';
+
+  var CURRENCIES = {
+    CAD: { code: 'CAD', name: 'Canadian dollar', symbol: '$', decimals: 2 },
+    USD: { code: 'USD', name: 'US dollar', symbol: '$', decimals: 2 },
+    AUD: { code: 'AUD', name: 'Australian dollar', symbol: '$', decimals: 2 },
+    EUR: { code: 'EUR', name: 'Euro', symbol: '\u20ac', decimals: 2 },
+    GBP: { code: 'GBP', name: 'British pound', symbol: '\u00a3', decimals: 2 },
+    JPY: { code: 'JPY', name: 'Japanese yen', symbol: '\u00a5', decimals: 0 },
+  };
+
+  var SUPPORTED_CURRENCIES = ['CAD', 'USD', 'AUD', 'EUR', 'GBP', 'JPY'];
 
   /**
-   * Format integer minor units for display, e.g. `-4210` -> `−42,10 €`.
+   * @param {unknown} code
+   * @returns {boolean}
+   */
+  function isSupportedCurrency(code) {
+    return typeof code === 'string' && SUPPORTED_CURRENCIES.indexOf(code) !== -1;
+  }
+
+  /**
+   * Resolve a currency code to its metadata, falling back to CAD.
+   * @param {unknown} currency
+   * @returns {{code: string, name: string, symbol: string, decimals: number}}
+   */
+  function getCurrency(currency) {
+    if (typeof currency === 'string' && Object.prototype.hasOwnProperty.call(CURRENCIES, currency)) {
+      return CURRENCIES[currency];
+    }
+    return CURRENCIES[DEFAULT_CURRENCY];
+  }
+
+  /**
+   * Format integer minor units for display, e.g. `123456, 'CAD'` -> `$1,234.56`,
+   * `1234, 'JPY'` -> `¥1,234`, `-123456, 'EUR'` -> `−€1,234.56`.
+   * Unsupported/missing currency falls back to CAD formatting.
    * @param {number} minor
    * @param {string} [currency]
    * @returns {string}
    */
   function formatMinor(minor, currency) {
-    var negative = minor < 0;
-    var abs = Math.abs(minor);
-    var units = Math.floor(abs / 100);
-    var cents = abs % 100;
-    var grouped = String(units).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-    var symbol = SYMBOLS[currency] || (currency ? currency + ' ' : '');
-    return (negative ? '\u2212' : '') + grouped + ',' + String(cents).padStart(2, '0') + ' ' + symbol;
+    var meta = getCurrency(currency);
+    var value = Number.isFinite(minor) ? Math.trunc(minor) : 0;
+    var negative = value < 0;
+    var abs = Math.abs(value);
+    var whole;
+    var fraction = '';
+    if (meta.decimals > 0) {
+      var scale = Math.pow(10, meta.decimals);
+      whole = Math.floor(abs / scale);
+      fraction = String(abs % scale).padStart(meta.decimals, '0');
+    } else {
+      whole = abs;
+    }
+    var grouped = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (
+      (negative ? '\u2212' : '') +
+      meta.symbol +
+      grouped +
+      (meta.decimals > 0 ? '.' + fraction : '')
+    );
   }
 
   /**
@@ -56,5 +104,14 @@ define(function () {
     );
   }
 
-  return { formatMinor: formatMinor, codeLabel: codeLabel, formatDateTime: formatDateTime };
+  return {
+    DEFAULT_CURRENCY: DEFAULT_CURRENCY,
+    CURRENCIES: CURRENCIES,
+    SUPPORTED_CURRENCIES: SUPPORTED_CURRENCIES,
+    isSupportedCurrency: isSupportedCurrency,
+    getCurrency: getCurrency,
+    formatMinor: formatMinor,
+    codeLabel: codeLabel,
+    formatDateTime: formatDateTime,
+  };
 });

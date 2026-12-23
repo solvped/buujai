@@ -60,37 +60,59 @@ define(['./format'], function (format) {
 
   /**
    * Parse a plain dot-decimal amount string (no thousands separators) into
-   * exact integer minor units, without floating point.
+   * exact integer minor units, without floating point. Uses the currency's
+   * minor-unit exponent (JPY has 0 decimals, default CAD has 2).
    * @param {unknown} text
+   * @param {string} [currency]
    * @returns {{minor: number} | {error: string}}
    */
-  function parseAmountInput(text) {
+  function parseAmountInput(text, currency) {
+    var meta = format.getCurrency(currency);
+    var decimals = meta.decimals;
     var raw = String(text == null ? '' : text).trim();
-    if (!/^-?\d+(\.\d{1,2})?$/.test(raw)) {
-      return { error: 'Enter an amount like -42.10' };
+    var errorText =
+      decimals === 0 ? 'Enter a whole yen amount like -42' : 'Enter an amount like -42.10';
+    var pattern = decimals > 0 ? new RegExp('^-?\\d+(\\.\\d{1,' + decimals + '})?$') : /^-?\d+$/;
+    if (!pattern.test(raw)) {
+      return { error: errorText };
     }
     var negative = raw.charAt(0) === '-';
     var unsigned = negative ? raw.slice(1) : raw;
     var parts = unsigned.split('.');
     var intPart = parts[0];
     var fracPart = parts[1] || '';
-    var minor = parseInt(intPart, 10) * 100 + parseInt(fracPart.padEnd(2, '0') || '0', 10);
-    if (!Number.isSafeInteger(minor)) return { error: 'Enter an amount like -42.10' };
+    var scale = decimals > 0 ? Math.pow(10, decimals) : 1;
+    var minor =
+      parseInt(intPart, 10) * scale +
+      (decimals > 0 ? parseInt(fracPart.padEnd(decimals, '0') || '0', 10) : 0);
+    if (!Number.isSafeInteger(minor)) return { error: errorText };
     return { minor: negative && minor !== 0 ? -minor : minor };
   }
 
   /**
    * Format integer minor units as a plain dot-decimal input string.
    * @param {number} minor
-   * @returns {string} e.g. `-4210` → `"-42.10"`
+   * @param {string} [currency]
+   * @returns {string} e.g. `-4210, 'CAD'` → `"-42.10"`, `42, 'JPY'` → `"42"`
    */
-  function minorToInput(minor) {
+  function minorToInput(minor, currency) {
+    var meta = format.getCurrency(currency);
+    var decimals = meta.decimals;
     var value = Number.isFinite(minor) ? Math.trunc(minor) : 0;
     var negative = value < 0;
     var abs = Math.abs(value);
-    var intPart = Math.floor(abs / 100);
-    var fracPart = abs % 100;
-    return (negative ? '-' : '') + String(intPart) + '.' + String(fracPart).padStart(2, '0');
+    if (decimals === 0) {
+      return (negative ? '-' : '') + String(abs);
+    }
+    var scale = Math.pow(10, decimals);
+    var intPart = Math.floor(abs / scale);
+    var fracPart = abs % scale;
+    return (
+      (negative ? '-' : '') +
+      String(intPart) +
+      '.' +
+      String(fracPart).padStart(decimals, '0')
+    );
   }
 
   return {

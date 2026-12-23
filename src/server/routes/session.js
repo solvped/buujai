@@ -10,12 +10,15 @@ import {
   createSession,
   findSession,
   deleteSession,
+  touchSessionActivity,
+  getAccountIdleTimeout,
   cookieHeader,
   clearCookieHeader,
   parseSessionCookie,
   userCount,
   isHttpsRequest,
   MAX_USER_AGENT_LENGTH,
+  DEFAULT_IDLE_TIMEOUT_MINUTES,
   resolveUserAgent,
 } from '../services/auth.js';
 
@@ -88,11 +91,16 @@ function migrationRequired(db) {
  */
 export async function getSession(req, { db }) {
   const token = parseSessionCookie(req.headers.get('cookie'));
-  const session = findSession(db, token);
+  // Status probe: never touches last_seen_at so background polling cannot keep
+  // an idle session alive.
+  const session = findSession(db, token, { touch: false });
   const setupRequired = userCount(db) === 0;
   const flags = setupRequired
     ? { vaultExists: false, migrationRequired: false }
     : { vaultExists: vaultExists(db), migrationRequired: migrationRequired(db) };
+  const idleTimeoutMinutes = setupRequired
+    ? DEFAULT_IDLE_TIMEOUT_MINUTES
+    : getAccountIdleTimeout(db);
 
   if (session && !session.revoked) {
     return ok({
@@ -101,6 +109,7 @@ export async function getSession(req, { db }) {
       setupRequired: false,
       user: session.user,
       expiresAt: session.expiresAt,
+      idleTimeoutMinutes,
       ...flags,
     });
   }
@@ -110,6 +119,7 @@ export async function getSession(req, { db }) {
     setupRequired,
     user: null,
     expiresAt: null,
+    idleTimeoutMinutes,
     ...flags,
   });
 }
@@ -156,7 +166,7 @@ export async function setup(req, { db }) {
 
   const user = { id: result.userId, email, createdAt: result.createdAt };
   return jsonWithCookie(
-    { user, expiresAt: result.session.expiresAt },
+    { user, expiresAt: result.session.expiresAt, idleTimeoutMinutes: DEFAULT_IDLE_TIMEOUT_MINUTES },
     cookieHeader(result.session.token, { secure }),
     201
   );
@@ -205,10 +215,14 @@ export async function login(req, { db }) {
 
   const secure = isHttpsRequest(req);
   const session = createSession(db, user.id, userAgent);
+  const idleTimeoutMinutes = user.idle_timeout_minutes === undefined
+    ? DEFAULT_IDLE_TIMEOUT_MINUTES
+    : user.idle_timeout_minutes;
   return jsonWithCookie(
     {
       user: { id: user.id, email: user.email, createdAt: user.created_at },
       expiresAt: session.expiresAt,
+      idleTimeoutMinutes,
     },
     cookieHeader(session.token, { secure }),
     200
@@ -249,6 +263,19 @@ export async function verify(req, { db, user }) {
     throw new ApiError('INVALID_PASSWORD', 'Incorrect password', 401);
   }
   return ok({ valid: true });
+}
+
+/**
+ * `POST /api/session/activity` (authenticated) — record user activity for the
+ * current session unconditionally (bypasses the 60 s lazy throttle) without
+ * extending `expires_at`.
+ * @param {Request} req
+ * @param {{db: import('bun:sqlite').Database, session: {id: number}}} ctx
+ * @returns {Promise<Response>}
+ */
+export async function activity(req, { db, session }) {
+  const lastSeenAt = touchSessionActivity(db, session.id);
+  return ok({ lastSeenAt });
 }
 
 /**

@@ -15,7 +15,7 @@ function toastTexts(env) {
   return env.$$('.toast-body').map((el) => el.textContent.trim());
 }
 
-const ALLOWED = /^\/api\/(session|sessions|vault|records|migration)(\/|\?|$)/;
+const ALLOWED = /^\/api\/(session|sessions|account|vault|records|migration)(\/|\?|$)/;
 
 describe('010 frontend zero-knowledge network surface — UI acceptance', () => {
   test('all CRUD/import/scrub/edit requests stay on allowed endpoints and leak no plaintext', async () => {
@@ -133,8 +133,13 @@ describe('010 frontend zero-knowledge network surface — UI acceptance', () => 
     }
     expect(storageDump).not.toContain(env.password);
     const keys = Object.keys(env.window.localStorage).filter((k) => typeof env.window.localStorage.getItem(k) === 'string');
+    const allowedStorageKeys = [
+      clientCrypto.TRUSTED_DEVICE_STORAGE_KEY,
+      'buujai.activity.v1',
+      'buujai.theme.v1',
+    ];
     for (const key of keys) {
-      expect(key).toBe(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
+      expect(allowedStorageKeys).toContain(key);
     }
     expect(env.window.localStorage.getItem('buujai.redaction.key.v1')).toBeNull();
     expect(storeFor(env).getAll('transaction').length).toBe(2);

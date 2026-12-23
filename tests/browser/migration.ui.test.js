@@ -143,7 +143,7 @@ describe('010 legacy migration — browser acceptance', () => {
     expect(store.getAll('transaction').find((t) => t.title === 'Legacy Cafe').tags).toEqual([]);
 
     // Reports totals include the migrated data.
-    expect(env.$('#app').textContent).toContain('17,34 €');
+    expect(env.$('#app').textContent).toContain('$17.34');
 
     await env.goto('#/transactions');
     await env.waitFor(() => env.$('#app').textContent.includes('Legacy REWE'), { label: 'migrated transactions' });

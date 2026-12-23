@@ -195,6 +195,29 @@ export async function createEnv(opts) {
     }
   }
   installGlobals(win);
+  if (opts && opts.localStorageData) {
+    for (const [key, value] of Object.entries(opts.localStorageData)) {
+      try {
+        win.localStorage.setItem(key, String(value));
+      } catch {
+        /* storage blocked */
+      }
+    }
+  }
+  if (opts && opts.matchMediaDark !== undefined) {
+    const wantsDark = !!opts.matchMediaDark;
+    win.matchMedia = function (query) {
+      const matches = /prefers-color-scheme:\s*dark/.test(String(query)) ? wantsDark : false;
+      return {
+        matches: matches,
+        media: String(query),
+        addEventListener: function () {},
+        removeEventListener: function () {},
+        addListener: function () {},
+        removeListener: function () {},
+      };
+    };
+  }
   // happy-dom has no canvas backend; Chart.js is stubbed, so just return a stub.
   win.HTMLCanvasElement.prototype.getContext = function () {
     return {};

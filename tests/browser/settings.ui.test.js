@@ -41,6 +41,10 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
       'settings-alert',
       'sessions-card',
       'recovery-kit-card',
+      'account-settings-card',
+      'appearance-card',
+      'password-card',
+      'danger-zone-card',
       'settings-modals',
     ]);
   });

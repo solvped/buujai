@@ -205,6 +205,49 @@ describe('016 report live updates — tokens, templates & docs', () => {
     expect(read('templates/partials/pagination.hbs')).toContain('data-pagination');
   });
 
+  test('017 app.css defines light + dark tokens, --buu-on-accent and Bootstrap mappings', () => {
+    const css = read('css/app.css');
+    expect(css).toMatch(/:root\s*\{[\s\S]*--buu-on-accent:\s*#ffffff\s*;/);
+    const dark = /\[data-bs-theme="dark"\]\s*\{([\s\S]*?)\n\}/.exec(css);
+    expect(dark).toBeTruthy();
+    const block = dark[1];
+    for (const expected of [
+      ['--buu-bg', '#121418'],
+      ['--buu-surface', '#1b1e24'],
+      ['--buu-surface-subtle', '#232730'],
+      ['--buu-surface-hover', '#2b2420'],
+      ['--buu-border', '#2c313a'],
+      ['--buu-border-strong', '#3a414d'],
+      ['--buu-ink', '#f2f4f7'],
+      ['--buu-ink-soft', '#c3c9d4'],
+      ['--buu-muted', '#8f98a8'],
+      ['--buu-accent', '#ff7a45'],
+      ['--buu-accent-strong', '#f06a2e'],
+      ['--buu-accent-hover', '#ff814f'],
+      ['--buu-accent-soft', '#3a2419'],
+      ['--buu-accent-soft-2', '#4d2c1c'],
+      ['--buu-on-accent', '#16181d'],
+    ]) {
+      const pattern = new RegExp(expected[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*:\\s*' + expected[1] + '\\s*;');
+      expect(pattern.test(block), expected[0]).toBe(true);
+    }
+    expect(block).toMatch(/color-scheme\s*:\s*dark/);
+    expect(block).toMatch(/--bs-body-bg\s*:\s*var\(--buu-bg\)/);
+    expect(block).toMatch(/--bs-body-color\s*:\s*var\(--buu-ink\)/);
+  });
+
+  test('017 index.html keeps the light fallback and applies the early theme script before CSS', () => {
+    const html = read('index.html');
+    expect(html).toMatch(/<html\s+lang="en"\s+data-bs-theme="light"/);
+    const scriptIndex = html.indexOf('buujai.theme.v1');
+    const bootstrapIndex = html.indexOf('/vendor/bootstrap.min.css');
+    const appIndex = html.indexOf('/css/app.css');
+    expect(scriptIndex).toBeGreaterThan(-1);
+    expect(scriptIndex).toBeLessThan(bootstrapIndex);
+    expect(bootstrapIndex).toBeLessThan(appIndex);
+    expect(html).toContain('prefers-color-scheme: dark');
+  });
+
   test('docs/style-guide.md and AGENTS.md document live report updates, update(hash) and in-place charts', () => {
     const agents = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
     const style = fs.readFileSync(path.join(ROOT, 'docs/style-guide.md'), 'utf8');

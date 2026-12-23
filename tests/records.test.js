@@ -69,6 +69,16 @@ function redactionPayload(over = {}) {
     ...over,
   };
 }
+function settingsPayload(over = {}) {
+  return {
+    v: 1,
+    kind: 'account_settings',
+    currency: 'CAD',
+    idleTimeoutMinutes: 30,
+    updatedAt: STAMP,
+    ...over,
+  };
+}
 function batchPayload(over = {}) {
   return {
     v: 1,
@@ -96,6 +106,50 @@ describe('010 record codecs & validation', () => {
     expect(records.validateRecord('transaction', txPayload())).toBe(true);
     expect(records.validateRecord('redaction_rule', redactionPayload())).toBe(true);
     expect(records.validateRecord('import_batch', batchPayload())).toBe(true);
+    expect(records.validateRecord('account_settings', settingsPayload())).toBe(true);
+    expect(records.validateRecord('account_settings', settingsPayload({ currency: 'JPY' }))).toBe(true);
+    expect(records.validateRecord('account_settings', settingsPayload({ idleTimeoutMinutes: null }))).toBe(true);
+  });
+
+  test('validates account_settings currency, idle timeout and fields', () => {
+    for (const currency of ['CAD', 'USD', 'AUD', 'EUR', 'GBP', 'JPY']) {
+      expect(records.validateRecord('account_settings', settingsPayload({ currency }))).toBe(true);
+    }
+    for (const minutes of [2, 5, 15, 30, 60, 240, 480, null]) {
+      expect(records.validateRecord('account_settings', settingsPayload({ idleTimeoutMinutes: minutes }))).toBe(true);
+    }
+    for (const bad of [settingsPayload({ currency: 'eur' }), settingsPayload({ currency: 'CHF' })]) {
+      expect(() => records.validateRecord('account_settings', bad)).toThrow();
+    }
+    for (const bad of [3, 45, 0, -30, '30', 30.5, true]) {
+      expect(() => records.validateRecord('account_settings', settingsPayload({ idleTimeoutMinutes: bad }))).toThrow();
+    }
+    const missing = settingsPayload();
+    delete missing.updatedAt;
+    expect(() => records.validateRecord('account_settings', missing)).toThrow();
+    expect(() => records.validateRecord('account_settings', settingsPayload({ extra: 1 }))).toThrow();
+    expect(() => records.validateRecord('account_settings', settingsPayload({ updatedAt: 'nope' }))).toThrow();
+  });
+
+  test('validateAll rejects multiple account_settings records with DATA_CORRUPT and accepts one', () => {
+    expect(
+      records.validateAll([
+        { id: id('1'), payload: settingsPayload() },
+        { id: id('2'), payload: tagPayload({ name: 't' }) },
+      ])
+    ).toBe(true);
+    let caught = null;
+    try {
+      records.validateAll([
+        { id: id('1'), payload: settingsPayload() },
+        { id: id('2'), payload: settingsPayload({ currency: 'EUR' }) },
+      ]);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).not.toBeNull();
+    expect(caught.code).toBe('DATA_CORRUPT');
+    expect(caught.message).toBe('Multiple account settings records');
   });
 
   test('rejects wrong v/kind, missing/unknown fields and bad values', () => {
@@ -123,6 +177,7 @@ describe('010 record codecs & validation', () => {
     expect(() => records.validateRecord('import_batch', batchPayload({ status: 'staged' }))).toThrow();
     expect(() => records.validateRecord('import_batch', batchPayload({ filename: '' }))).toThrow();
     expect(() => records.validateRecord('import_batch', batchPayload({ warnings: {} }))).toThrow();
+    expect(() => records.validateRecord('account_settings', settingsPayload({ currency: 'EUR', extra: true }))).toThrow();
   });
 
   test('validateAll rejects duplicate tag names and dangling references', () => {

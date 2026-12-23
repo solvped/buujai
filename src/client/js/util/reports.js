@@ -2,12 +2,18 @@
  * Pure client-side report aggregation (ports 003/007 report math).
  * Accepts decrypted transaction/tag arrays and produces the exact API shapes.
  */
-define(function () {
+define(['./format'], function (format) {
   'use strict';
 
   var MIN_YEAR = 1900;
   var MAX_YEAR = 2200;
-  var CURRENCY = 'EUR';
+  var DEFAULT_CURRENCY = 'CAD';
+  var CURRENCY = DEFAULT_CURRENCY;
+
+  function resolveCurrency(opts) {
+    if (opts && format.isSupportedCurrency(opts.currency)) return opts.currency;
+    return DEFAULT_CURRENCY;
+  }
 
   function reportError(code, message, status, details) {
     var err = new Error(message);
@@ -348,6 +354,7 @@ define(function () {
     var year = args.opts.year;
     if (!Number.isInteger(year)) year = parseYear(year);
     var filter = ensureFilter(tags, args.opts.filter);
+    var currency = resolveCurrency(args.opts);
     var from = year + '-01-01';
     var to = (year + 1) + '-01-01';
 
@@ -383,7 +390,7 @@ define(function () {
 
     return {
       year: year,
-      currency: CURRENCY,
+      currency: currency,
       filter: { tags: filter.tags, untagged: filter.untagged },
       months: months,
       totals: totals,
@@ -402,6 +409,7 @@ define(function () {
     var month = args.opts.month;
     if (!Number.isInteger(month)) month = parseMonth(month);
     var filter = ensureFilter(tags, args.opts.filter);
+    var currency = resolveCurrency(args.opts);
     var paging = parsePagination({ limit: args.opts.limit, offset: args.opts.offset });
     var limit = paging.limit;
     var offset = paging.offset;
@@ -433,7 +441,7 @@ define(function () {
       year: year,
       month: month,
       monthKey: year + '-' + pad2(month),
-      currency: CURRENCY,
+      currency: currency,
       filter: { tags: filter.tags, untagged: filter.untagged },
       totals: totalsFor(transactions, from, to, filter),
       byTag: tagTotalsFor(transactions, tags, from, to, filter),
@@ -450,6 +458,7 @@ define(function () {
     MIN_YEAR: MIN_YEAR,
     MAX_YEAR: MAX_YEAR,
     CURRENCY: CURRENCY,
+    DEFAULT_CURRENCY: DEFAULT_CURRENCY,
     parseYear: parseYear,
     parseMonth: parseMonth,
     parsePagination: parsePagination,

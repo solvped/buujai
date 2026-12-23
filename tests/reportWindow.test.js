@@ -57,7 +57,7 @@ describe('007.1 tag legend view-model helpers', () => {
     const rows = legendRows();
     const expense = tagLegend.buildLegend(rows, null, { series: 'expense', currency: 'EUR' });
     expect(expense.tags.map((t) => t.name)).toEqual(['zeta', 'beta', 'eta', 'epsilon', 'alpha']);
-    expect(expense.tags.map((t) => t.valueDisplay)).toEqual(['40,00 €', '30,00 €', '25,00 €', '20,00 €', '10,00 €']);
+    expect(expense.tags.map((t) => t.valueDisplay)).toEqual(['€40.00', '€30.00', '€25.00', '€20.00', '€10.00']);
 
     const income = tagLegend.buildLegend(rows, null, { series: 'income', currency: 'EUR' });
     expect(income.tags.map((t) => t.name).slice(0, 2)).toEqual(['gamma', 'alpha']);
@@ -75,8 +75,8 @@ describe('007.1 tag legend view-model helpers', () => {
     expect(expense.tags).toHaveLength(5);
     expect(expense.showOthers).toBe(true);
     expect(expense.showCollapse).toBe(false);
-    expect(expense.others.valueDisplay).toBe('10,00 €');
-    expect(expense.untagged.valueDisplay).toBe('5,00 €');
+    expect(expense.others.valueDisplay).toBe('€10.00');
+    expect(expense.untagged.valueDisplay).toBe('€5.00');
     expect(expense.untagged.transactionCount).toBe(2);
     expect(expense.total).toBe(13500 + 500);
 
@@ -86,11 +86,11 @@ describe('007.1 tag legend view-model helpers', () => {
       expanded: false,
     });
     expect(net.tags.map((t) => t.name)).toEqual(['gamma', 'alpha', 'delta', 'epsilon', 'eta']);
-    expect(net.tags[0].valueDisplay).toBe('+75,00 €');
-    expect(net.tags[2].valueDisplay).toBe('\u22125,00 €');
+    expect(net.tags[0].valueDisplay).toBe('+€75.00');
+    expect(net.tags[2].valueDisplay).toBe('\u2212€5.00');
     // Hidden beta (-3000) + zeta (-4000) = -7000.
-    expect(net.others.valueDisplay).toBe('\u221270,00 €');
-    expect(net.untagged.valueDisplay).toBe('\u22125,00 €');
+    expect(net.others.valueDisplay).toBe('\u2212€70.00');
+    expect(net.untagged.valueDisplay).toBe('\u2212€5.00');
   });
 
   test('expanded shows all tags with Show fewer and no Others', () => {

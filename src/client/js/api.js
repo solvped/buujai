@@ -11,6 +11,8 @@ define(function () {
 
   /** @type {Function|null} */
   var unauthenticatedHandler = null;
+  /** @type {Function|null} */
+  var activityHandler = null;
 
   /**
    * Register the callback invoked when any API call returns
@@ -19,6 +21,53 @@ define(function () {
    */
   function onUnauthenticated(fn) {
     unauthenticatedHandler = fn;
+  }
+
+  /**
+   * Register (or clear with null) the callback invoked after a successful
+   * user-driven request. Status polls/heartbeat/login/logout/setup are
+   * excluded. Intended for the idle tracker.
+   * @param {Function|null} fn
+   * @returns {function(): void} unregister
+   */
+  function onActivity(fn) {
+    activityHandler = typeof fn === 'function' ? fn : null;
+    return function () {
+      if (activityHandler === fn) activityHandler = null;
+    };
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} path
+   * @returns {boolean}
+   */
+  function countsAsActivity(method, path) {
+    var pathname = String(path || '').split('?')[0];
+    if (method === 'GET' && pathname === '/api/session') return false;
+    if (
+      method === 'POST' &&
+      (pathname === '/api/session/activity' ||
+        pathname === '/api/session/logout' ||
+        pathname === '/api/session/login' ||
+        pathname === '/api/session/setup')
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} path
+   */
+  function notifyActivity(method, path) {
+    if (!activityHandler || !countsAsActivity(method, path)) return;
+    try {
+      activityHandler();
+    } catch (err) {
+      /* listener errors must not break requests */
+    }
   }
 
   /**
@@ -35,7 +84,10 @@ define(function () {
       options.body = JSON.stringify(body);
     }
     return fetch(path, options).then(function (res) {
-      if (res.status === 204) return null;
+      if (res.status === 204) {
+        notifyActivity(method, path);
+        return null;
+      }
       return res.text().then(function (text) {
         var payload = null;
         if (text) {
@@ -55,6 +107,7 @@ define(function () {
           }
           return Promise.reject({ code: error.code, message: error.message, details: error.details });
         }
+        notifyActivity(method, path);
         return payload ? payload.data : null;
       });
     });
@@ -108,6 +161,37 @@ define(function () {
     /** @param {{password: string}} payload */
     verify: function (payload) {
       return request('POST', '/api/session/verify', { password: payload.password });
+    },
+    activity: function () {
+      return request('POST', '/api/session/activity');
+    },
+  };
+
+  var account = {
+    /** @param {{minutes: number|null}} payload */
+    setIdleTimeout: function (payload) {
+      return request('PUT', '/api/account/idle-timeout', { minutes: payload.minutes });
+    },
+    /** @param {{currentPassword: string, newPassword: string, vault: object}} payload */
+    changePassword: function (payload) {
+      var v = payload.vault || {};
+      return request('POST', '/api/account/password', {
+        currentPassword: payload.currentPassword,
+        newPassword: payload.newPassword,
+        vault: {
+          version: v.version,
+          alg: v.alg,
+          kdf: v.kdf,
+          iterations: v.iterations,
+          salt: v.salt,
+          iv: v.iv,
+          ciphertext: v.ciphertext,
+        },
+      });
+    },
+    /** @param {{password: string}} payload */
+    delete: function (payload) {
+      return request('POST', '/api/account/delete', { password: payload.password });
     },
   };
 
@@ -188,7 +272,9 @@ define(function () {
   return {
     request: request,
     onUnauthenticated: onUnauthenticated,
+    onActivity: onActivity,
     session: session,
+    account: account,
     sessions: sessions,
     vault: vault,
     records: records,
