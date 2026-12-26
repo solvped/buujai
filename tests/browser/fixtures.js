@@ -91,26 +91,49 @@ async function maybeReloadEnvStore(target, fixture) {
 
 export async function seedRecord(target, kind, fields, opts = {}) {
   const db = dbOf(target);
-  const fixture = await requireFixture(target);
-  const id = await insertEncryptedRecord(db, fixture, kind, fields, opts);
+  let fixture;
+  const explicitUserId = opts.userId !== undefined ? opts.userId : null;
+  if (explicitUserId !== null) {
+    fixture = await fixtureForDb(db, explicitUserId);
+    if (!fixture) {
+      const userRow = db.query('SELECT email FROM users WHERE id = ?').get(explicitUserId);
+      fixture = await ensureFixtureVault(db, {
+        email: userRow && userRow.email ? userRow.email : emailOf(target),
+        userId: explicitUserId,
+      });
+    }
+    if (!fixture) throw new Error('No fixture vault available for user ' + explicitUserId);
+  } else {
+    fixture = await requireFixture(target);
+  }
+  const insertOpts = explicitUserId !== null ? Object.assign({}, opts, { userId: explicitUserId }) : opts;
+  const id = await insertEncryptedRecord(db, fixture, kind, fields, insertOpts);
   await maybeReloadEnvStore(target, fixture);
   return id;
 }
 
-export async function seedTag(target, name, color = '#198754') {
-  return seedRecord(target, 'tag', {
-    name,
-    color,
-    createdAt: now(),
-  });
+export async function seedTag(target, name, color = '#198754', opts = {}) {
+  return seedRecord(
+    target,
+    'tag',
+    {
+      name,
+      color,
+      createdAt: now(),
+    },
+    opts
+  );
 }
 
 const priorityByDb = new WeakMap();
 
-async function nextPriorityFor(db, fixture) {
+async function nextPriorityFor(db, fixture, userId) {
   if (!priorityByDb.has(db)) {
     let max = 0;
-    const rows = db.query('SELECT * FROM encrypted_records').all();
+    const rows =
+      userId === undefined || userId === null
+        ? db.query('SELECT * FROM encrypted_records').all()
+        : db.query('SELECT * FROM encrypted_records WHERE user_id = ?').all(userId);
     for (const row of rows) {
       try {
         const payload = await clientCrypto.decryptRecord(row.id, row, fixture.dekKey);
@@ -136,12 +159,12 @@ export async function seedRule(target, opts) {
   const db = dbOf(target);
   const fixture = await requireFixture(target);
   let priority = rule.priority;
-  if (priority === undefined) priority = await nextPriorityFor(db, fixture);
+  if (priority === undefined) priority = await nextPriorityFor(db, fixture, rule.userId);
   const stamp = now();
   const caseSensitive =
     rule.caseSensitive === 1 || rule.caseSensitive === true;
   const enabled = !(rule.enabled === 0 || rule.enabled === false);
-  return seedRecord(target, 'tag_rule', {
+  const fields = {
     tagId: rule.tagId,
     match: rule.match,
     pattern: rule.pattern,
@@ -151,7 +174,13 @@ export async function seedRule(target, opts) {
     enabled,
     createdAt: stamp,
     updatedAt: stamp,
-  });
+  };
+  return seedRecord(
+    target,
+    'tag_rule',
+    fields,
+    rule.userId !== undefined ? { userId: rule.userId } : undefined
+  );
 }
 
 function normalizeTitle(title) {
@@ -168,11 +197,16 @@ async function computeFingerprint(tx) {
 }
 
 export async function seedAccountSettings(target, opts = {}) {
-  return seedRecord(target, 'account_settings', {
-    currency: opts.currency === undefined ? 'CAD' : opts.currency,
-    idleTimeoutMinutes: opts.idleTimeoutMinutes === undefined ? 30 : opts.idleTimeoutMinutes,
-    updatedAt: opts.updatedAt || now(),
-  });
+  return seedRecord(
+    target,
+    'account_settings',
+    {
+      currency: opts.currency === undefined ? 'CAD' : opts.currency,
+      idleTimeoutMinutes: opts.idleTimeoutMinutes === undefined ? 30 : opts.idleTimeoutMinutes,
+      updatedAt: opts.updatedAt || now(),
+    },
+    opts.userId !== undefined ? { userId: opts.userId } : undefined
+  );
 }
 
 export function setUserIdleTimeout(db, minutes) {
@@ -199,7 +233,12 @@ export async function seedTransaction(target, opts) {
     tags: tx.tags || [],
     createdAt: tx.createdAt || now(),
   };
-  return seedRecord(target, 'transaction', fields);
+  return seedRecord(
+    target,
+    'transaction',
+    fields,
+    tx.userId !== undefined ? { userId: tx.userId } : undefined
+  );
 }
 
 export async function seedRedactionRule(target, opts) {
@@ -218,13 +257,29 @@ export async function seedRedactionRule(target, opts) {
     createdAt: rule.createdAt || stamp,
     updatedAt: rule.updatedAt || stamp,
   };
-  return seedRecord(target, 'redaction_rule', fields);
+  return seedRecord(
+    target,
+    'redaction_rule',
+    fields,
+    rule.userId !== undefined ? { userId: rule.userId } : undefined
+  );
 }
 
-export async function assignTag(target, transactionId, tagId, source = 'rule', createdAt = now()) {
+export async function assignTag(
+  target,
+  transactionId,
+  tagId,
+  source = 'rule',
+  createdAt = now(),
+  userId = undefined
+) {
   const db = dbOf(target);
-  const fixture = await requireFixture(target);
-  const record = await readEncryptedRecord(db, fixture, transactionId);
+  const fixture =
+    userId !== undefined
+      ? await fixtureForDb(db, userId)
+      : await requireFixture(target);
+  if (!fixture) throw new Error('No fixture vault available for user ' + userId);
+  const record = await readEncryptedRecord(db, fixture, transactionId, userId);
   if (!record) throw new Error('Transaction not found: ' + transactionId);
   const payload = Object.assign({}, record);
   delete payload.id;
@@ -235,7 +290,7 @@ export async function assignTag(target, transactionId, tagId, source = 'rule', c
   } else {
     payload.tags.push({ tagId, source, createdAt });
   }
-  await updateEncryptedRecord(db, fixture, transactionId, payload);
+  await updateEncryptedRecord(db, fixture, transactionId, payload, userId);
   await maybeReloadEnvStore(target, fixture);
 }
 
@@ -247,12 +302,17 @@ export async function assignTag(target, transactionId, tagId, source = 'rule', c
 export async function seedVault(env, opts = {}) {
   const db = env.db;
   const email = opts.email || env.email || emailOf(env);
+  const userId = opts.userId !== undefined ? opts.userId : env.auth ? env.auth.userId : undefined;
   let fixture = null;
-  if (readVaultRow(db)) {
-    fixture = await fixtureForDb(db);
+  if (readVaultRow(db, userId, email)) {
+    fixture = await fixtureForDb(db, userId, email);
     if (!fixture) fixture = await getFixtureVault(email, opts.password || FIXTURE_PASSWORD);
   } else {
-    fixture = await ensureFixtureVault(db, { email, password: opts.password || FIXTURE_PASSWORD });
+    fixture = await ensureFixtureVault(db, {
+      email,
+      password: opts.password || FIXTURE_PASSWORD,
+      userId,
+    });
   }
   env.fixture = fixture;
   if (opts.trustedDevice !== false) {
@@ -521,19 +581,19 @@ export async function seedPasskeyUser(db, opts = {}) {
     email,
   });
   const now = new Date().toISOString();
-  const existing = db.query('SELECT * FROM users ORDER BY id LIMIT 1').get();
+  const existing = db.query('SELECT * FROM users WHERE email = ?').get(email);
   let userId;
   if (existing) {
     userId = existing.id;
-    db.query("UPDATE users SET email = ?, password_hash = '', webauthn_user_handle = ? WHERE id = ?").run(
-      email,
-      userHandle,
-      userId
-    );
+    db.query(
+      "UPDATE users SET password_hash = '', webauthn_user_handle = ?, status = 'active', last_active_at = COALESCE(last_active_at, created_at) WHERE id = ?"
+    ).run(userHandle, userId);
   } else {
     const inserted = db
-      .query("INSERT INTO users (email, password_hash, created_at, webauthn_user_handle) VALUES (?, '', ?, ?)")
-      .run(email, now, userHandle);
+      .query(
+        "INSERT INTO users (email, password_hash, created_at, webauthn_user_handle, status, last_active_at) VALUES (?, '', ?, ?, 'active', ?)"
+      )
+      .run(email, now, userHandle, now);
     userId = Number(inserted.lastInsertRowid);
   }
   const insertedCred = db
@@ -579,14 +639,16 @@ export async function seedLegacyPasswordUser(db, opts = {}) {
   const email = String(opts.email || 'test@example.com').trim().toLowerCase();
   const password = opts.password || FIXTURE_PASSWORD;
   const passwordHash = await hashPassword(password);
-  const existing = db.query('SELECT * FROM users ORDER BY id LIMIT 1').get();
+  const existing = db.query('SELECT * FROM users WHERE email = ?').get(email);
   if (existing) {
-    db.query('UPDATE users SET email = ?, password_hash = ? WHERE id = ?').run(email, passwordHash, existing.id);
+    db.query("UPDATE users SET password_hash = ?, status = COALESCE(status, 'active'), last_active_at = COALESCE(last_active_at, created_at) WHERE id = ?").run(passwordHash, existing.id);
     return db.query('SELECT * FROM users WHERE id = ?').get(existing.id);
   }
   const now = new Date().toISOString();
   const inserted = db
-    .query('INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)')
-    .run(email, passwordHash, now);
+    .query(
+      "INSERT INTO users (email, password_hash, created_at, status, last_active_at) VALUES (?, ?, ?, 'active', ?)"
+    )
+    .run(email, passwordHash, now, now);
   return db.query('SELECT * FROM users WHERE id = ?').get(Number(inserted.lastInsertRowid));
 }

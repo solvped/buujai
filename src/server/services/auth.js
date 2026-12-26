@@ -341,6 +341,7 @@ export function createSession(db, userId, userAgent, opts = {}) {
       'INSERT INTO sessions (user_id, token_hash, user_agent, created_at, last_seen_at, expires_at, recovery_login) VALUES (?, ?, ?, ?, ?, ?, ?)'
     )
     .run(userId, tokenHash, normalizedAgent, createdAt, createdAt, expiresAt, recoveryLogin);
+  db.query('UPDATE users SET last_active_at = ? WHERE id = ?').run(createdAt, userId);
   return {
     id: Number(result.lastInsertRowid),
     token,
@@ -371,13 +372,14 @@ export function findSessionRecord(db, token, options = {}) {
     .query(
       `SELECT s.id, s.user_id, s.user_agent, s.created_at, s.last_seen_at, s.expires_at,
               s.revoked_at, s.revoked_forget, s.recovery_login, u.email,
-              u.created_at AS user_created_at, u.idle_timeout_minutes
+              u.created_at AS user_created_at, u.idle_timeout_minutes, u.status AS user_status
          FROM sessions s
          JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ?`
     )
     .get(tokenHash);
   if (!row) return null;
+  if (row.user_status !== 'active') return null;
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
   if (row.expires_at <= nowIso) {
@@ -408,6 +410,7 @@ export function findSessionRecord(db, token, options = {}) {
   if (opts.touch !== false) {
     if (!Number.isFinite(lastSeenMs) || nowMs - lastSeenMs >= SESSION_TOUCH_INTERVAL_MS) {
       db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(nowIso, row.id);
+      db.query('UPDATE users SET last_active_at = ? WHERE id = ?').run(nowIso, row.user_id);
       lastSeenAt = nowIso;
     }
   }
@@ -556,9 +559,12 @@ export function deleteExpiredSessions(db) {
  * @param {number} sessionId
  * @returns {string} the new `last_seen_at` ISO timestamp
  */
-export function touchSessionActivity(db, sessionId) {
+export function touchSessionActivity(db, sessionId, userId) {
   const nowIso = new Date().toISOString();
   db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(nowIso, sessionId);
+  if (userId !== undefined && userId !== null) {
+    db.query('UPDATE users SET last_active_at = ? WHERE id = ?').run(nowIso, userId);
+  }
   return nowIso;
 }
 
@@ -568,11 +574,85 @@ export function touchSessionActivity(db, sessionId) {
  * @param {import('bun:sqlite').Database} db
  * @returns {number|null}
  */
-export function getAccountIdleTimeout(db) {
-  const row = db.query('SELECT idle_timeout_minutes FROM users ORDER BY id LIMIT 1').get();
+export function getAccountIdleTimeout(db, userId) {
+  if (userId === undefined || userId === null) return DEFAULT_IDLE_TIMEOUT_MINUTES;
+  const row = db.query('SELECT idle_timeout_minutes FROM users WHERE id = ?').get(userId);
   if (!row) return DEFAULT_IDLE_TIMEOUT_MINUTES;
   if (row.idle_timeout_minutes === undefined) return DEFAULT_IDLE_TIMEOUT_MINUTES;
   return row.idle_timeout_minutes;
+}
+
+/**
+ * Find an account by its normalized email.
+ * @param {import('bun:sqlite').Database} db
+ * @param {string} email
+ * @returns {object|null}
+ */
+export function findUserByEmail(db, email) {
+  return db.query('SELECT * FROM users WHERE email = ?').get(normalizeEmail(email)) || null;
+}
+
+/**
+ * Find an account by id.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
+ * @returns {object|null}
+ */
+export function findUserById(db, userId) {
+  return db.query('SELECT * FROM users WHERE id = ?').get(userId) || null;
+}
+
+/**
+ * The lowest-id account (the legacy data migration owner), or null.
+ * @param {import('bun:sqlite').Database} db
+ * @returns {number|null}
+ */
+export function migrationOwnerId(db) {
+  try {
+    const row = db.query('SELECT id FROM users ORDER BY id ASC LIMIT 1').get();
+    return row ? Number(row.id) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the given account is the migration owner.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
+ * @returns {boolean}
+ */
+export function isMigrationOwner(db, userId) {
+  const owner = migrationOwnerId(db);
+  return owner !== null && Number(owner) === Number(userId);
+}
+
+/**
+ * Whether legacy plaintext migration is still pending (install-global).
+ * @param {import('bun:sqlite').Database} db
+ * @returns {boolean}
+ */
+export function isMigrationPending(db) {
+  try {
+    const table = db
+      .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'app_meta'")
+      .get();
+    if (!table) return false;
+    const row = db.query("SELECT value FROM app_meta WHERE key = 'data_migration'").get();
+    return !!row && row.value === 'pending';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether migration is pending for this specific account (owner only).
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
+ * @returns {boolean}
+ */
+export function isMigrationRequiredForUser(db, userId) {
+  return isMigrationOwner(db, userId) && isMigrationPending(db);
 }
 
 /**
@@ -600,9 +680,9 @@ export function updatePasswordAndVault(db, opts) {
     const now = new Date().toISOString();
     db.query('UPDATE users SET password_hash = ? WHERE id = ?').run(opts.passwordHash, opts.userId);
     db.query(
-      `INSERT INTO data_vault (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
+      `INSERT INTO data_vault (user_id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
          version = excluded.version,
          alg = excluded.alg,
          kdf = excluded.kdf,
@@ -612,6 +692,7 @@ export function updatePasswordAndVault(db, opts) {
          ciphertext = excluded.ciphertext,
          updated_at = excluded.updated_at`
     ).run(
+      opts.userId,
       vault.version,
       vault.alg,
       vault.kdf,
@@ -634,25 +715,54 @@ export function updatePasswordAndVault(db, opts) {
  * @param {number} userId
  */
 export function deleteAccountData(db, userId) {
+  /** @type {any} */
+  let result = { deleted: false };
   db.transaction(() => {
-    db.query('DELETE FROM encrypted_records').run();
-    db.query('DELETE FROM data_vault').run();
-    db.query('DELETE FROM sessions').run();
+    const user = db.query('SELECT id FROM users WHERE id = ?').get(userId);
+    if (!user) return;
+    const wasOwner = isMigrationOwner(db, userId);
+    const pending = isMigrationPending(db);
+    const counts = {
+      vault: db.query('DELETE FROM data_vault WHERE user_id = ?').run(userId).changes,
+      records: db.query('DELETE FROM encrypted_records WHERE user_id = ?').run(userId).changes,
+      sessions: db.query('DELETE FROM sessions WHERE user_id = ?').run(userId).changes,
+      passkeys: 0,
+      challenges: 0,
+      recoveryCodes: 0,
+    };
     try {
-      db.query('DELETE FROM webauthn_challenges WHERE user_id = ?').run(userId);
-      db.query('DELETE FROM recovery_codes WHERE user_id = ?').run(userId);
-      db.query('DELETE FROM webauthn_credentials WHERE user_id = ?').run(userId);
+      counts.challenges = db.query('DELETE FROM webauthn_challenges WHERE user_id = ?').run(userId).changes;
+      counts.recoveryCodes = db.query('DELETE FROM recovery_codes WHERE user_id = ?').run(userId).changes;
+      counts.passkeys = db.query('DELETE FROM webauthn_credentials WHERE user_id = ?').run(userId).changes;
     } catch {
       /* older schema without passkeys tables */
     }
-    db.query('DELETE FROM users WHERE id = ?').run(userId);
-    db.query(
-      "INSERT INTO app_meta (key, value) VALUES ('data_migration', 'done') ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-    ).run();
-    for (const table of LEGACY_ACCOUNT_TABLES) {
-      db.run(`DROP TABLE IF EXISTS ${table}`);
+    try {
+      db.query('UPDATE invites SET used_by_user_id = NULL WHERE used_by_user_id = ?').run(userId);
+    } catch {
+      /* older schema without invites */
     }
+    db.query('DELETE FROM users WHERE id = ?').run(userId);
+    const finalizedLegacy = wasOwner && pending;
+    if (finalizedLegacy) {
+      for (const table of LEGACY_ACCOUNT_TABLES) {
+        db.run(`DROP TABLE IF EXISTS ${table}`);
+      }
+      db.query(
+        "INSERT INTO app_meta (key, value) VALUES ('data_migration', 'done') ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+      ).run();
+    }
+    result = { deleted: true, userId: Number(userId), finalizedLegacy, ...counts };
   })();
+  if (result.finalizedLegacy) {
+    try {
+      db.run('PRAGMA secure_delete = ON');
+      db.run('VACUUM');
+    } catch {
+      /* best effort */
+    }
+  }
+  return result;
 }
 
 /**
@@ -665,7 +775,7 @@ export function userCount(db) {
 }
 
 /**
- * The single account row (or null before setup).
+ * The lowest-id account row (legacy helper; null when no account exists).
  * @param {import('bun:sqlite').Database} db
  * @returns {object|null}
  */
@@ -691,15 +801,16 @@ export function hasPasskeys(db, userId) {
 }
 
 /**
- * Resolve the account auth mode: `'passkey'` when any passkey credential
+ * Resolve an account's auth mode: `'passkey'` when any passkey credential
  * exists, else `'password'` when the account has a non-empty password hash,
- * else `null` (no account).
+ * else `null` (no such account).
  * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
  * @returns {'password'|'passkey'|null}
  */
-export function resolveAuthMode(db) {
-  if (userCount(db) === 0) return null;
-  const user = getAccountRow(db);
+export function resolveAuthMode(db, userId) {
+  if (userId === undefined || userId === null) return null;
+  const user = db.query('SELECT id, password_hash FROM users WHERE id = ?').get(userId);
   if (!user) return null;
   if (hasPasskeys(db, user.id)) return 'passkey';
   if (user.password_hash !== '') return 'password';
@@ -735,9 +846,9 @@ export function updateVaultAndRevokeOtherSessions(db, opts) {
   return db.transaction(() => {
     const now = new Date().toISOString();
     db.query(
-      `INSERT INTO data_vault (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
+      `INSERT INTO data_vault (user_id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
          version = excluded.version,
          alg = excluded.alg,
          kdf = excluded.kdf,
@@ -747,6 +858,7 @@ export function updateVaultAndRevokeOtherSessions(db, opts) {
          ciphertext = excluded.ciphertext,
          updated_at = excluded.updated_at`
     ).run(
+      opts.userId,
       vault.version,
       vault.alg,
       vault.kdf,

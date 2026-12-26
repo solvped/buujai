@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../src/server/db/index.js';
 import { createFetchHandler } from '../src/server/index.js';
 import { createSession } from '../src/server/services/auth.js';
+import { seedInvite } from './helpers/auth.js';
 
 function setup() {
   const db = openDatabase(':memory:');
@@ -17,6 +18,7 @@ function setup() {
       })
     );
   };
+  req.db = db;
   return { db, req, fetch };
 }
 
@@ -30,9 +32,12 @@ function cookieFrom(res) {
 }
 
 async function setupAccount(req, payload = {}) {
+  const email = payload.email || 'me@example.com';
+  const invite = seedInvite(req.db, { email });
   const res = await req('POST', '/api/session/setup', {
-    email: 'me@example.com',
+    email,
     password: 'test-passphrase-2026',
+    invite,
     ...payload,
   });
   const parsed = await body(res);
@@ -90,6 +95,7 @@ describe('011 session metadata & user agent capture', () => {
       const res = await req('POST', '/api/session/setup', {
         email: 'me@example.com',
         password: 'test-passphrase-2026',
+        invite: seedInvite(db, { email: 'me@example.com' }),
         userAgent,
       });
       expect(res.status).toBe(422);

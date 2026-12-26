@@ -52,7 +52,11 @@ export async function seedSession(state, opts = {}) {
 
   const passwordHash = await hashPassword(password);
   const auth = seedAuth(db, { email, passwordHash });
-  const fixture = await ensureFixtureVault(db, { email: auth.email, password });
+  const fixture = await ensureFixtureVault(db, {
+    email: auth.email,
+    password,
+    userId: auth.userId,
+  });
   if (!fixture) throw new Error('e2e seed: fixture vault unavailable');
 
   if (withAuth) {
@@ -70,6 +74,7 @@ export async function seedSession(state, opts = {}) {
   if (withTrustedDevice && page) {
     const markerKey = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;
     const legacyKey = clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY;
+    const rememberedKey = clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY;
     if (!page.url().startsWith(baseURL)) {
       await page.goto(baseURL + '/css/app.css', { waitUntil: 'load' });
     }
@@ -119,6 +124,14 @@ export async function seedSession(state, opts = {}) {
             payload.markerKey,
             JSON.stringify({ version: 2, vaultFingerprint: payload.fingerprint })
           );
+          localStorage.setItem(
+            payload.rememberedKey,
+            JSON.stringify({
+              version: 1,
+              email: payload.email,
+              vaultFingerprint: payload.fingerprint,
+            })
+          );
           return true;
         } catch {
           return false;
@@ -127,7 +140,9 @@ export async function seedSession(state, opts = {}) {
       {
         markerKey,
         legacyKey,
+        rememberedKey,
         fingerprint: fixture.fingerprint,
+        email: fixture.email || auth.email,
         dekBase64: fixture.dekBytes,
       }
     );

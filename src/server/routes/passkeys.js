@@ -6,6 +6,7 @@ import { ApiError } from '../lib/errors.js';
 import { ok, readJson, tooManyAttempts } from '../lib/http.js';
 import {
   hashPassword,
+  isMigrationOwner,
   isPasskeyAccount,
   validateNewPassword,
   verifyPassword,
@@ -139,7 +140,7 @@ export async function list(req, { db, user }) {
   return ok({
     items,
     total: items.length,
-    authMode: resolveAuthMode(db),
+    authMode: resolveAuthMode(db, user.id),
     recoveryCodesRemaining: countUnusedRecoveryCodes(db, user.id),
   });
 }
@@ -159,7 +160,7 @@ export async function registerOptions(req, ctx) {
     throw new ApiError('INVALID_REQUEST', 'Request body must be a JSON object', 422);
   }
   const account = loadAccount(db, user.id);
-  if (migrationRequired(db)) {
+  if (migrationRequired(db) && isMigrationOwner(db, user.id)) {
     throw new ApiError(
       'MIGRATION_REQUIRED',
       'Legacy data migration must be completed before adding a passkey.',
@@ -261,7 +262,7 @@ export async function registerVerify(req, ctx) {
     throw new ApiError('INVALID_REQUEST', 'Request must contain challengeId, response and name', 422);
   }
   const account = loadAccount(db, user.id);
-  if (migrationRequired(db)) {
+  if (migrationRequired(db) && isMigrationOwner(db, user.id)) {
     throw new ApiError(
       'MIGRATION_REQUIRED',
       'Legacy data migration must be completed before adding a passkey.',

@@ -51,4 +51,28 @@ describe('025 README', () => {
     // `bun install` and `bun test` are Bun built-ins / package test script.
     expect(scripts.test).toContain('bun test');
   });
+
+  test('README documents the local contributor invite CLI and has no production Fly command steps', () => {
+    const text = read('README.md');
+    expect(text).toContain('bun run accounts -- invite --email');
+    expect(text).toContain('BUUJAI_PUBLIC_URL');
+    expect(text).not.toMatch(/fly\s+ssh/);
+  });
+});
+
+describe('029 agent guideline documentation', () => {
+  test('AGENTS.md §Process and both agent prompts require asking when unsure', () => {
+    const files = [
+      'AGENTS.md',
+      '.opencode/agents/javascript-developer.md',
+      '.opencode/agents/javascript-architect.md',
+    ];
+    for (const file of files) {
+      const text = read(file).toLowerCase();
+      expect(text, file).toMatch(/question`?\s+tool/);
+      expect(text, file).toMatch(/unsure/);
+      expect(text, file).toMatch(/ambiguous/);
+      expect(text, file).toMatch(/ask/);
+    }
+  });
 });

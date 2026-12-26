@@ -47,22 +47,27 @@ function assertQuota(records, chars, quota) {
 
 /**
  * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
  * @returns {{records: number, chars: number}}
  */
-function currentTotals(db) {
+function currentTotals(db, userId) {
   const row = db
-    .query('SELECT COUNT(*) AS c, COALESCE(SUM(LENGTH(ciphertext)), 0) AS chars FROM encrypted_records')
-    .get();
+    .query(
+      'SELECT COUNT(*) AS c, COALESCE(SUM(LENGTH(ciphertext)), 0) AS chars FROM encrypted_records WHERE user_id = ?'
+    )
+    .get(userId);
   return { records: Number(row.c) || 0, chars: Number(row.chars) || 0 };
 }
 
 /**
- * Fetch existing ciphertext character lengths for a set of record ids.
+ * Fetch existing ciphertext character lengths for a set of record ids belonging
+ * to one owner.
  * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
  * @param {string[]} ids
  * @returns {Map<string, number>}
  */
-function existingCipherLengths(db, ids) {
+function existingCipherLengths(db, userId, ids) {
   /** @type {Map<string, number>} */
   const map = new Map();
   if (!ids.length) return map;
@@ -72,8 +77,10 @@ function existingCipherLengths(db, ids) {
     const part = unique.slice(i, i + 400);
     const placeholders = part.map(() => '?').join(',');
     const rows = db
-      .query(`SELECT id, LENGTH(ciphertext) AS len FROM encrypted_records WHERE id IN (${placeholders})`)
-      .all(...part);
+      .query(
+        `SELECT id, LENGTH(ciphertext) AS len FROM encrypted_records WHERE user_id = ? AND id IN (${placeholders})`
+      )
+      .all(userId, ...part);
     for (const row of rows) map.set(row.id, Number(row.len) || 0);
   }
   return map;
@@ -141,7 +148,7 @@ function recordJson(row) {
  * @param {{query: URLSearchParams, db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function list(req, { query, db }) {
+export async function list(req, { query, db, user }) {
   let limit = 500;
   const limitRaw = query.get('limit');
   if (limitRaw !== null && limitRaw !== '') {
@@ -159,8 +166,12 @@ export async function list(req, { query, db }) {
   }
   const rows =
     cursor !== null && cursor !== ''
-      ? db.query('SELECT * FROM encrypted_records WHERE id > ? ORDER BY id ASC LIMIT ?').all(cursor, limit + 1)
-      : db.query('SELECT * FROM encrypted_records ORDER BY id ASC LIMIT ?').all(limit + 1);
+      ? db
+          .query('SELECT * FROM encrypted_records WHERE user_id = ? AND id > ? ORDER BY id ASC LIMIT ?')
+          .all(user.id, cursor, limit + 1)
+      : db
+          .query('SELECT * FROM encrypted_records WHERE user_id = ? ORDER BY id ASC LIMIT ?')
+          .all(user.id, limit + 1);
 
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
@@ -175,9 +186,11 @@ export async function list(req, { query, db }) {
  * @param {{params: Record<string,string>, db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function get(req, { params, db }) {
+export async function get(req, { params, db, user }) {
   assertRecordId(params.id);
-  const row = db.query('SELECT * FROM encrypted_records WHERE id = ?').get(params.id);
+  const row = db
+    .query('SELECT * FROM encrypted_records WHERE user_id = ? AND id = ?')
+    .get(user.id, params.id);
   if (!row) throw new ApiError('RECORD_NOT_FOUND', `Record ${params.id} not found`, 404);
   return ok(recordJson(row));
 }
@@ -188,7 +201,7 @@ export async function get(req, { params, db }) {
  * @param {{params: Record<string,string>, db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function put(req, { params, db, recordQuota }) {
+export async function put(req, { params, db, recordQuota, user }) {
   assertRecordId(params.id);
   const body = await readJson(req, {
     maxBytes: MAX_RECORD_BODY_BYTES,
@@ -205,10 +218,10 @@ export async function put(req, { params, db, recordQuota }) {
   const quota = quotaOf(recordQuota);
   const now = new Date().toISOString();
   const row = db.transaction(() => {
-    const totals = currentTotals(db);
+    const totals = currentTotals(db, user.id);
     const existing = db
-      .query('SELECT LENGTH(ciphertext) AS len FROM encrypted_records WHERE id = ?')
-      .get(params.id);
+      .query('SELECT LENGTH(ciphertext) AS len FROM encrypted_records WHERE user_id = ? AND id = ?')
+      .get(user.id, params.id);
     let recordsAfter = totals.records;
     let charsAfter = totals.chars;
     if (existing) {
@@ -219,14 +232,16 @@ export async function put(req, { params, db, recordQuota }) {
     }
     assertQuota(recordsAfter, charsAfter, quota);
     db.query(
-      `INSERT INTO encrypted_records (id, iv, ciphertext, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
+      `INSERT INTO encrypted_records (user_id, id, iv, ciphertext, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, id) DO UPDATE SET
          iv = excluded.iv,
          ciphertext = excluded.ciphertext,
          updated_at = excluded.updated_at`
-    ).run(params.id, body.iv, body.ciphertext, now);
-    return db.query('SELECT * FROM encrypted_records WHERE id = ?').get(params.id);
+    ).run(user.id, params.id, body.iv, body.ciphertext, now);
+    return db
+      .query('SELECT * FROM encrypted_records WHERE user_id = ? AND id = ?')
+      .get(user.id, params.id);
   })();
   return ok(recordJson(row));
 }
@@ -237,9 +252,9 @@ export async function put(req, { params, db, recordQuota }) {
  * @param {{params: Record<string,string>, db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function remove(req, { params, db }) {
+export async function remove(req, { params, db, user }) {
   assertRecordId(params.id);
-  db.query('DELETE FROM encrypted_records WHERE id = ?').run(params.id);
+  db.query('DELETE FROM encrypted_records WHERE user_id = ? AND id = ?').run(user.id, params.id);
   return noContent();
 }
 
@@ -267,7 +282,7 @@ function validateBatchPut(put) {
  * @param {{db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function batch(req, { db, recordQuota }) {
+export async function batch(req, { db, recordQuota, user }) {
   const body = await readJson(req, {
     maxBytes: MAX_BATCH_BODY_BYTES,
     tooLargeCode: 'BATCH_TOO_LARGE',
@@ -315,8 +330,8 @@ export async function batch(req, { db, recordQuota }) {
   const now = new Date().toISOString();
   let deleted = 0;
   db.transaction(() => {
-    const totals = currentTotals(db);
-    const existing = existingCipherLengths(db, [...deletes, ...puts.map((p) => p.id)]);
+    const totals = currentTotals(db, user.id);
+    const existing = existingCipherLengths(db, user.id, [...deletes, ...puts.map((p) => p.id)]);
     let recordsAfter = totals.records;
     let charsAfter = totals.chars;
     for (const id of deletes) {
@@ -335,19 +350,19 @@ export async function batch(req, { db, recordQuota }) {
     }
     assertQuota(recordsAfter, charsAfter, quota);
 
-    const del = db.query('DELETE FROM encrypted_records WHERE id = ?');
+    const del = db.query('DELETE FROM encrypted_records WHERE user_id = ? AND id = ?');
     for (const id of deletes) {
-      deleted += del.run(id).changes;
+      deleted += del.run(user.id, id).changes;
     }
     const upsert = db.query(
-      `INSERT INTO encrypted_records (id, iv, ciphertext, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
+      `INSERT INTO encrypted_records (user_id, id, iv, ciphertext, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, id) DO UPDATE SET
          iv = excluded.iv,
          ciphertext = excluded.ciphertext,
          updated_at = excluded.updated_at`
     );
-    for (const put of puts) upsert.run(put.id, put.iv, put.ciphertext, now);
+    for (const put of puts) upsert.run(user.id, put.id, put.iv, put.ciphertext, now);
   })();
 
   return ok({ put: puts.length, deleted });

@@ -36,7 +36,13 @@ export function markersForDataset(dataset, fixture) {
  */
 export async function seedDataset(opts) {
   const { db, crypto, fixture, dataset } = opts;
-  if (opts.replace !== false) db.run('DELETE FROM encrypted_records');
+  let ownerId = opts.userId;
+  if (ownerId === undefined || ownerId === null) {
+    const row = db.query('SELECT id FROM users ORDER BY id LIMIT 1').get();
+    ownerId = row ? Number(row.id) : null;
+  }
+  if (ownerId === null) throw new Error('seedDataset: no owner user exists');
+  if (opts.replace !== false) db.query('DELETE FROM encrypted_records WHERE user_id = ?').run(ownerId);
 
   const all = [];
   for (const kind of ['tag', 'tag_rule', 'transaction', 'redaction_rule', 'import_batch']) {
@@ -58,10 +64,10 @@ export async function seedDataset(opts) {
 
   const now = '2026-12-01T00:00:00.000Z';
   const insert = db.prepare(
-    'INSERT OR REPLACE INTO encrypted_records (id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?)'
+    'INSERT OR REPLACE INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)'
   );
   const run = db.transaction((list) => {
-    for (const row of list) insert.run(row.id, row.iv, row.ciphertext, now);
+    for (const row of list) insert.run(ownerId, row.id, row.iv, row.ciphertext, now);
   });
   run(rows);
 

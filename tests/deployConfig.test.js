@@ -131,6 +131,14 @@ describe('fly.toml', () => {
     expect(fly).toMatch(/^\s*BUUJAI_TRUST_PROXY = "1"\s*$/m);
   });
 
+  test('sets an https BUUJAI_PUBLIC_URL for operator CLI invite links', () => {
+    const envSection = fly.match(/\[env\]\n([\s\S]*?)\n\[/);
+    expect(envSection).toBeTruthy();
+    const match = envSection[1].match(/^\s*BUUJAI_PUBLIC_URL = "(https:\/\/[^"]+)"\s*$/m);
+    expect(match).toBeTruthy();
+    expect(match[1]).toMatch(/^https:\/\/[^/\s]+/);
+  });
+
   test('configures one small shared-cpu-1x VM', () => {
     expect((fly.match(/^\[\[vm\]\]\s*$/m) || []).length).toBe(1);
     expect(fly).toMatch(/^\s*size = "shared-cpu-1x"\s*$/m);

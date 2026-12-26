@@ -58,9 +58,9 @@ async function insertEncrypted(harness, recordId, payload) {
   const env = await harness.modules.crypto.encryptRecord(recordId, payload, harness.fixture.dekKey);
   harness.db
     .query(
-      'INSERT OR REPLACE INTO encrypted_records (id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?)'
+      'INSERT OR REPLACE INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)'
     )
-    .run(recordId, env.iv, env.ciphertext, STAMP);
+    .run(harness.auth.userId, recordId, env.iv, env.ciphertext, STAMP);
 }
 
 function tagPayload(name, over = {}) {
@@ -542,7 +542,7 @@ describe('store cache writes, validation and rollback', () => {
 
 describe('store load ordering, phase stats and concurrency', () => {
   async function freshHarnessWithNoRecords(harness) {
-    harness.db.run('DELETE FROM encrypted_records');
+    harness.db.query('DELETE FROM encrypted_records WHERE user_id = ?').run(harness.auth.userId);
     harness.modules.store.clear();
   }
 
@@ -556,9 +556,9 @@ describe('store load ordering, phase stats and concurrency', () => {
       // id1 has invalid ciphertext; id2 is a newer unsupported payload.
       harness.db
         .query(
-          'INSERT OR REPLACE INTO encrypted_records (id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?)'
+          'INSERT OR REPLACE INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)'
         )
-        .run(id1, Buffer.from('123456789012').toString('base64'), Buffer.from('not-a-valid-ciphertext').toString('base64'), STAMP);
+        .run(harness.auth.userId, id1, Buffer.from('123456789012').toString('base64'), Buffer.from('not-a-valid-ciphertext').toString('base64'), STAMP);
       await insertEncrypted(harness, id2, tagPayload('newer', { v: 2 }));
       let caught = null;
       try {
@@ -584,9 +584,9 @@ describe('store load ordering, phase stats and concurrency', () => {
       await insertEncrypted(harness, id1, tagPayload('newer', { v: 2 }));
       harness.db
         .query(
-          'INSERT OR REPLACE INTO encrypted_records (id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?)'
+          'INSERT OR REPLACE INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)'
         )
-        .run(id2, Buffer.from('123456789012').toString('base64'), Buffer.from('not-a-valid-ciphertext').toString('base64'), STAMP);
+        .run(harness.auth.userId, id2, Buffer.from('123456789012').toString('base64'), Buffer.from('not-a-valid-ciphertext').toString('base64'), STAMP);
       let caught = null;
       try {
         await store.load(harness.fixture.dekKey);

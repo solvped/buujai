@@ -79,6 +79,7 @@ define(
     // Order matters: auth routes before `#/`; the catch-all `#/` must come last.
     var ROUTES = [
       { hash: '#/login', view: authView },
+      { hash: '#/join', view: authView },
       { hash: '#/setup', view: authView },
       { hash: '#/import', view: importView },
       { hash: '#/transactions', view: transactionsView },
@@ -123,7 +124,7 @@ define(
 
     function isAuthPath(hash) {
       var path = pathOf(hash);
-      return path === '#/login' || path === '#/setup';
+      return path === '#/login' || path === '#/join' || path === '#/setup';
     }
 
     function matchRoute(hash) {
@@ -176,16 +177,13 @@ define(
       var path = pathOf(hash);
       var state = session.getState();
 
-      if (state.setupRequired) {
-        return path === '#/setup' ? null : '#/setup';
+      if (state.authenticated) {
+        if (path === '#/login' || path === '#/join' || path === '#/setup') return '#/';
+        return null;
       }
-      if (!state.authenticated) {
-        if (path === '#/login') return null;
-        if (path === '#/setup') return '#/login';
-        return '#/login?next=' + encodeURIComponent(hash.replace(/^#/, ''));
-      }
-      if (path === '#/login' || path === '#/setup') return '#/';
-      return null;
+      if (path === '#/login' || path === '#/join') return null;
+      if (path === '#/setup') return '#/join';
+      return '#/login?next=' + encodeURIComponent(hash.replace(/^#/, ''));
     }
 
     function renderChrome(hash) {
@@ -300,7 +298,7 @@ define(
         var hash = normalizeHash();
         var path = pathOf(hash);
         var target = '#/login';
-        if (path !== '#/login' && path !== '#/setup') {
+        if (path !== '#/login' && path !== '#/setup' && path !== '#/join') {
           target += '?next=' + encodeURIComponent(hash.replace(/^#/, ''));
         }
         session.setNotice(IDLE_EXPIRED_NOTICE);
@@ -377,21 +375,6 @@ define(
       store.clear();
       session.clear();
       redirectToLoginWithNotice(SESSION_ENDED_NOTICE);
-    }
-
-    function handleSetupRequired() {
-      stopWatcher();
-      stopIdle();
-      stepUp.clearRecoveryGrant();
-      forgetLocalDeviceBestEffort();
-      vault.lock();
-      store.clear();
-      session.clear();
-      lastRendered = null;
-      if (window.location.hash !== '#/setup') {
-        window.location.hash = '#/setup';
-      }
-      if (mountElRef) resolveAndRender(mountElRef);
     }
 
     function reconcileIdleTimeout() {
@@ -485,10 +468,6 @@ define(
           if (watcher.checking === promise) watcher.checking = null;
           if (generation !== watcher.generation || !watcher.active) return next;
           if (!wasAuthenticated) return next;
-          if (next && next.setupRequired) {
-            handleSetupRequired();
-            return next;
-          }
           if (next && next.forgotten) {
             handleForgotten();
             return next;
@@ -670,10 +649,6 @@ define(
       });
       return session.refresh().then(
         function (state) {
-          if (state && state.setupRequired) {
-            handleSetupRequired();
-            return;
-          }
           if (state && state.forgotten) {
             handleForgotten();
             return;

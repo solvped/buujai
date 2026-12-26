@@ -8,6 +8,8 @@ import {
   verifyPassword,
   verifyUnknownPassword,
   isPasskeyAccount,
+  findUserByEmail,
+  isMigrationRequiredForUser,
 } from '../services/auth.js';
 import {
   checkPasswordAccountLock,
@@ -145,12 +147,12 @@ export function validateVaultPayload(body) {
 /**
  * `GET /api/vault`
  * @param {Request} req
- * @param {{db: import('bun:sqlite').Database}} ctx
+ * @param {{db: import('bun:sqlite').Database, user: {id: number}}} ctx
  * @returns {Promise<Response>}
  */
-export async function get(req, { db }) {
-  const row = db.query('SELECT * FROM data_vault WHERE id = 1').get();
-  const migration = migrationRequired(db);
+export async function get(req, { db, user }) {
+  const row = db.query('SELECT * FROM data_vault WHERE user_id = ?').get(user.id);
+  const migration = isMigrationRequiredForUser(db, user.id);
   if (!row) return ok({ exists: false, migrationRequired: migration });
   return ok({ ...vaultJson(row), migrationRequired: migration });
 }
@@ -158,17 +160,17 @@ export async function get(req, { db }) {
 /**
  * `PUT /api/vault`
  * @param {Request} req
- * @param {{db: import('bun:sqlite').Database}} ctx
+ * @param {{db: import('bun:sqlite').Database, user: {id: number}}} ctx
  * @returns {Promise<Response>}
  */
-export async function save(req, { db }) {
+export async function save(req, { db, user }) {
   const body = await readJson(req);
   const payload = validateVaultPayload(body);
   const now = new Date().toISOString();
   db.query(
-    `INSERT INTO data_vault (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
-     VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
+    `INSERT INTO data_vault (user_id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET
        version = excluded.version,
        alg = excluded.alg,
        kdf = excluded.kdf,
@@ -178,6 +180,7 @@ export async function save(req, { db }) {
        ciphertext = excluded.ciphertext,
        updated_at = excluded.updated_at`
   ).run(
+    user.id,
     payload.version,
     payload.alg,
     payload.kdf,
@@ -188,8 +191,8 @@ export async function save(req, { db }) {
     now,
     now
   );
-  const row = db.query('SELECT * FROM data_vault WHERE id = 1').get();
-  return ok({ ...vaultJson(row), migrationRequired: migrationRequired(db) });
+  const row = db.query('SELECT * FROM data_vault WHERE user_id = ?').get(user.id);
+  return ok({ ...vaultJson(row), migrationRequired: isMigrationRequiredForUser(db, user.id) });
 }
 
 /**
@@ -224,9 +227,7 @@ export async function reset(req, ctx) {
   const clientLimited = checkPasswordClientLimit(ctx);
   if (clientLimited) return clientLimited;
 
-  const account = db
-    .query('SELECT id, password_hash FROM users WHERE email = ?')
-    .get(email);
+  const account = findUserByEmail(db, email);
   const invalid = () => new ApiError('INVALID_CREDENTIALS', 'Invalid email or password', 401);
   if (!account) {
     await verifyUnknownPassword(password);
@@ -251,11 +252,14 @@ export async function reset(req, ctx) {
     throw invalid();
   }
   recordSuccessfulPasswordAttempt(ctx, account.id);
+  if (account.status === 'suspended') {
+    throw new ApiError('ACCOUNT_SUSPENDED', 'This account has been suspended.', 403);
+  }
 
   db.transaction(() => {
-    db.query('DELETE FROM data_vault WHERE id = 1').run();
-    db.query('DELETE FROM encrypted_records').run();
-    db.query('DELETE FROM sessions').run();
+    db.query('DELETE FROM data_vault WHERE user_id = ?').run(account.id);
+    db.query('DELETE FROM encrypted_records WHERE user_id = ?').run(account.id);
+    db.query('DELETE FROM sessions WHERE user_id = ?').run(account.id);
   })();
 
   return new Response(null, {
@@ -297,9 +301,9 @@ export async function resetPasskey(req, ctx) {
   }
   requireStepUp(ctx, session, body.stepUpToken);
   db.transaction(() => {
-    db.query('DELETE FROM data_vault WHERE id = 1').run();
-    db.query('DELETE FROM encrypted_records').run();
-    db.query('DELETE FROM sessions').run();
+    db.query('DELETE FROM data_vault WHERE user_id = ?').run(user.id);
+    db.query('DELETE FROM encrypted_records WHERE user_id = ?').run(user.id);
+    db.query('DELETE FROM sessions WHERE user_id = ?').run(user.id);
   })();
   if (ctx.stepUpStore) ctx.stepUpStore.clearUser(user.id);
   return new Response(null, {

@@ -360,6 +360,69 @@ describe('022 device-key-store — contract', () => {
     expect(await deviceStore.save(null, FINGERPRINT)).toBe(false);
   });
 
+  test('remembered-account hint is stored, validated, synchronized and cleared with the marker', async () => {
+    const key = await makeKey();
+    const hintKey = crypto.REMEMBERED_ACCOUNT_STORAGE_KEY;
+    expect(hintKey).toBe('buujai.rememberedAccount.v1');
+    expect(await deviceStore.save(key, FINGERPRINT, ' Me@Example.com ')).toBe(true);
+    const rawHint = storage.getItem(hintKey);
+    expect(JSON.parse(rawHint)).toEqual({
+      version: 1,
+      email: 'me@example.com',
+      vaultFingerprint: FINGERPRINT,
+    });
+    expect(Object.keys(JSON.parse(rawHint)).sort()).toEqual(['email', 'vaultFingerprint', 'version']);
+    expect(rawHint).not.toContain('secret');
+    expect(deviceStore.getRememberedAccount()).toEqual({
+      email: 'me@example.com',
+      vaultFingerprint: FINGERPRINT,
+    });
+    expect(deviceStore.getRememberedEmail()).toBe('me@example.com');
+
+    // rememberEmail requires a matching marker and valid email/fingerprint.
+    expect(deviceStore.rememberEmail('other@example.com', FINGERPRINT)).toBe(true);
+    expect(deviceStore.getRememberedEmail()).toBe('other@example.com');
+    expect(deviceStore.rememberEmail('not-an-email', FINGERPRINT)).toBe(false);
+    expect(deviceStore.rememberEmail('x@example.com', OTHER_FINGERPRINT)).toBe(false);
+    expect(deviceStore.getRememberedEmail()).toBe('other@example.com');
+
+    // Corrupt JSON / invalid shape is removed and ignored.
+    storage.setItem(hintKey, '{not json');
+    expect(deviceStore.getRememberedEmail()).toBeNull();
+    expect(storage.getItem(hintKey)).toBeNull();
+    storage.setItem(hintKey, JSON.stringify({ version: 1, email: 'bad', vaultFingerprint: FINGERPRINT }));
+    expect(deviceStore.getRememberedAccount()).toBeNull();
+    expect(storage.getItem(hintKey)).toBeNull();
+    expect(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeTruthy();
+
+    // Hint vs marker fingerprint mismatch clears marker, key and hint.
+    deviceStore.rememberEmail('me@example.com', FINGERPRINT);
+    storage.setItem(
+      hintKey,
+      JSON.stringify({ version: 1, email: 'me@example.com', vaultFingerprint: OTHER_FINGERPRINT })
+    );
+    expect(deviceStore.getRememberedAccount()).toBeNull();
+    expect(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(storage.getItem(hintKey)).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(fakeIdb.peek('keys', 'vault')).toBeUndefined();
+
+    // Missing marker removes a stale hint.
+    await deviceStore.save(key, FINGERPRINT, 'me@example.com');
+    storage.removeItem(crypto.TRUSTED_DEVICE_STORAGE_KEY);
+    expect(deviceStore.getRememberedEmail()).toBeNull();
+    expect(storage.getItem(hintKey)).toBeNull();
+
+    // clear() removes all three; load mismatch clears the hint too.
+    await deviceStore.save(key, FINGERPRINT, 'me@example.com');
+    await deviceStore.clear();
+    expect(storage.getItem(hintKey)).toBeNull();
+    await deviceStore.save(key, FINGERPRINT, 'me@example.com');
+    expect(await deviceStore.load(OTHER_FINGERPRINT)).toBeNull();
+    expect(storage.getItem(hintKey)).toBeNull();
+    expect(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+  });
+
   test('unsupported IndexedDB disables support and all async operations resolve safely', async () => {
     Object.defineProperty(globalThis, 'indexedDB', {
       value: undefined,

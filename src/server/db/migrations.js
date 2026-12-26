@@ -393,6 +393,115 @@ function passkeysUp(db) {
   db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_recovery_codes_code_id ON recovery_codes(code_id);');
 }
 
+/**
+ * 028 multi-account: account lifecycle columns, invites and owner-scoped vault
+ * and record tables. Existing single-account vault/records are assigned to the
+ * lowest-id existing user; data without any owner fails loudly.
+ * @param {import('bun:sqlite').Database} db
+ */
+function multiAccountUp(db) {
+  const userColumns = columnsOf(db, 'users');
+  if (!userColumns.includes('status')) {
+    db.run("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
+  }
+  if (!userColumns.includes('suspended_at')) {
+    db.run('ALTER TABLE users ADD COLUMN suspended_at TEXT');
+  }
+  if (!userColumns.includes('last_active_at')) {
+    db.run('ALTER TABLE users ADD COLUMN last_active_at TEXT');
+  }
+  db.query('UPDATE users SET last_active_at = created_at WHERE last_active_at IS NULL').run();
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS invites (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      code_hash        TEXT    NOT NULL UNIQUE,
+      email            TEXT    NOT NULL,
+      note             TEXT,
+      created_at       TEXT    NOT NULL,
+      expires_at       TEXT    NOT NULL,
+      used_at          TEXT,
+      used_by_user_id  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      revoked_at       TEXT
+    );
+  `);
+  db.run('CREATE INDEX IF NOT EXISTS idx_invites_email ON invites(email);');
+  db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_invites_code_hash ON invites(code_hash);');
+
+  const ownerRow = db.query('SELECT id FROM users ORDER BY id ASC LIMIT 1').get();
+  const ownerId = ownerRow ? ownerRow.id : null;
+
+  const vaultColumns = columnsOf(db, 'data_vault');
+  if (!vaultColumns.includes('user_id')) {
+    const vaultCount = vaultColumns.length
+      ? db.query('SELECT COUNT(*) AS c FROM data_vault').get().c
+      : 0;
+    if (vaultCount > 0 && ownerId === null) {
+      throw migrationError(
+        'Cannot migrate data_vault without an owning user (no users row exists)',
+        'MIGRATION_FAILED'
+      );
+    }
+    db.run('DROP TABLE IF EXISTS data_vault_new');
+    db.run(`
+      CREATE TABLE data_vault_new (
+        user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        version    INTEGER NOT NULL,
+        alg        TEXT    NOT NULL,
+        kdf        TEXT    NOT NULL,
+        iterations INTEGER NOT NULL,
+        salt       TEXT    NOT NULL,
+        iv         TEXT    NOT NULL,
+        ciphertext TEXT    NOT NULL,
+        created_at TEXT    NOT NULL,
+        updated_at TEXT    NOT NULL
+      );
+    `);
+    if (vaultColumns.length && vaultCount > 0) {
+      db.query(
+        `INSERT INTO data_vault_new
+           (user_id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+         SELECT ?, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at
+           FROM data_vault ORDER BY id ASC`
+      ).run(ownerId);
+    }
+    db.run('DROP TABLE IF EXISTS data_vault');
+    db.run('ALTER TABLE data_vault_new RENAME TO data_vault');
+  }
+
+  const recordColumns = columnsOf(db, 'encrypted_records');
+  if (!recordColumns.includes('user_id')) {
+    const recordCount = recordColumns.length
+      ? db.query('SELECT COUNT(*) AS c FROM encrypted_records').get().c
+      : 0;
+    if (recordCount > 0 && ownerId === null) {
+      throw migrationError(
+        'Cannot migrate encrypted_records without an owning user (no users row exists)',
+        'MIGRATION_FAILED'
+      );
+    }
+    db.run('DROP TABLE IF EXISTS encrypted_records_new');
+    db.run(`
+      CREATE TABLE encrypted_records_new (
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        id         TEXT    NOT NULL,
+        iv         TEXT    NOT NULL,
+        ciphertext TEXT    NOT NULL,
+        updated_at TEXT    NOT NULL,
+        PRIMARY KEY (user_id, id)
+      );
+    `);
+    if (recordColumns.length && recordCount > 0) {
+      db.query(
+        `INSERT INTO encrypted_records_new (user_id, id, iv, ciphertext, updated_at)
+         SELECT ?, id, iv, ciphertext, updated_at FROM encrypted_records ORDER BY id ASC`
+      ).run(ownerId);
+    }
+    db.run('DROP TABLE IF EXISTS encrypted_records');
+    db.run('ALTER TABLE encrypted_records_new RENAME TO encrypted_records');
+  }
+}
+
 /** @type {Array<{version: number, name: string, up: (db: import('bun:sqlite').Database) => ({vacuum?: boolean}|void)}>} */
 export const MIGRATIONS = [
   { version: 1, name: 'baseline', up: baselineUp },
@@ -403,6 +512,7 @@ export const MIGRATIONS = [
   { version: 6, name: 'session-idle-timeout', up: sessionIdleTimeoutUp },
   { version: 7, name: 'auth-lockout', up: authLockoutUp },
   { version: 8, name: 'passkeys', up: passkeysUp },
+  { version: 9, name: 'multi-account', up: multiAccountUp },
 ];
 
 /** Latest migration version known to this app. */

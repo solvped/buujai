@@ -1,6 +1,7 @@
 import { ApiError } from '../lib/errors.js';
 import { ok, readJson } from '../lib/http.js';
 import { migrationRequired } from './vault.js';
+import { isMigrationOwner } from '../services/auth.js';
 
 export const MIGRATION_EXPORT_WINDOW_MS = 900000;
 
@@ -33,9 +34,16 @@ function parseJsonOr(raw, fallback) {
  * @param {{db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function exportSnapshot(req, { db, session }) {
+export async function exportSnapshot(req, { db, session, user }) {
   if (!migrationRequired(db)) {
     throw new ApiError('MIGRATION_NOT_REQUIRED', 'No legacy data migration is pending', 409);
+  }
+  if (!isMigrationOwner(db, user.id)) {
+    throw new ApiError(
+      'MIGRATION_OWNER_ONLY',
+      'Only the original account may migrate legacy data.',
+      403
+    );
   }
   const createdAtMs = session && session.createdAt ? Date.parse(session.createdAt) : NaN;
   if (!Number.isFinite(createdAtMs) || Date.now() - createdAtMs > MIGRATION_EXPORT_WINDOW_MS) {
@@ -157,7 +165,7 @@ export async function exportSnapshot(req, { db, session }) {
  * @param {{db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function finalize(req, { db }) {
+export async function finalize(req, { db, user }) {
   const body = await readJson(req, { requireObject: true });
   if (Object.keys(body).length > 0) {
     throw new ApiError('INVALID_REQUEST', 'Request body must be empty or an empty object', 422);
@@ -166,8 +174,15 @@ export async function finalize(req, { db }) {
   if (!migrationRequired(db)) {
     return ok({ migrationRequired: false });
   }
+  if (!isMigrationOwner(db, user.id)) {
+    throw new ApiError(
+      'MIGRATION_OWNER_ONLY',
+      'Only the original account may migrate legacy data.',
+      403
+    );
+  }
 
-  const vault = db.query('SELECT id FROM data_vault WHERE id = 1').get();
+  const vault = db.query('SELECT 1 FROM data_vault WHERE user_id = ?').get(user.id);
   if (!vault) {
     throw new ApiError('VAULT_MISSING', 'Create the encrypted vault before finalizing migration', 409);
   }

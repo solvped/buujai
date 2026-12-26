@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../src/server/db/index.js';
 import { createFetchHandler } from '../src/server/index.js';
 import { hashPassword } from '../src/server/services/auth.js';
-import { seedAuth, seedUser } from './helpers/auth.js';
+import { seedAuth, seedUser, seedInvite } from './helpers/auth.js';
 import {
   REQUEST_LIMIT_CLIENT_CAPACITY,
   REQUEST_LIMIT_CLIENT_REFILL_PER_SEC,
@@ -24,6 +24,7 @@ function setup(options = {}) {
       })
     );
   };
+  req.db = db;
   return { db, req, fetch };
 }
 
@@ -37,7 +38,8 @@ function cookieFrom(res) {
 }
 
 async function setupAccount(req, email = 'me@example.com', password = 'test-passphrase-2026') {
-  const res = await req('POST', '/api/session/setup', { email, password });
+  const invite = seedInvite(req.db, { email });
+  const res = await req('POST', '/api/session/setup', { email, password, invite });
   const payload = await body(res);
   return { res, cookie: cookieFrom(res), setCookie: res.headers.get('set-cookie'), data: payload.data };
 }
@@ -66,6 +68,7 @@ describe('GET /api/session', () => {
     expect(data.expiresAt).toBeNull();
     expect(data.vaultExists).toBe(false);
     expect(data.migrationRequired).toBe(false);
+    expect(data.authMode).toBeNull();
   });
 
   test('with a valid cookie reports the user and reflects vaultExists/migrationRequired', async () => {
@@ -86,12 +89,13 @@ describe('GET /api/session', () => {
     expect(data.vaultExists).toBe(true);
     expect(data.migrationRequired).toBe(false);
 
-    // Also present when unauthenticated (for the login Secret Key form).
+    // Unauthenticated requests never expose another account's flags.
     res = await req('GET', '/api/session');
     data = (await body(res)).data;
     expect(data.authenticated).toBe(false);
-    expect(data.vaultExists).toBe(true);
+    expect(data.vaultExists).toBe(false);
     expect(data.migrationRequired).toBe(false);
+    expect(data.authMode).toBeNull();
   });
 
   test('includes forgotten:false normally and forgotten:true for a forgotten tombstone cookie', async () => {
@@ -129,14 +133,17 @@ describe('GET /api/session', () => {
     expect(data.migrationRequired).toBe(true);
     res = await req('GET', '/api/session');
     data = (await body(res)).data;
-    expect(data.migrationRequired).toBe(true);
+    expect(data.authenticated).toBe(false);
+    expect(data.migrationRequired).toBe(false);
+    expect(data.vaultExists).toBe(false);
   });
 });
 
 describe('POST /api/session/setup', () => {
   test('creates the account and returns a session cookie', async () => {
-    const { req } = setup();
-    const res = await req('POST', '/api/session/setup', { email: 'me@example.com', password: 'test-passphrase-2026' });
+    const { db, req } = setup();
+    const invite = seedInvite(db, { email: 'me@example.com' });
+    const res = await req('POST', '/api/session/setup', { email: 'me@example.com', password: 'test-passphrase-2026', invite });
     expect(res.status).toBe(201);
     const setCookie = res.headers.get('set-cookie');
     expect(setCookie).toContain('HttpOnly');
@@ -150,12 +157,13 @@ describe('POST /api/session/setup', () => {
     expect(typeof data.expiresAt).toBe('string');
   });
 
-  test('is closed after the first account exists', async () => {
-    const { req } = setup();
-    await setupAccount(req);
-    const again = await req('POST', '/api/session/setup', { email: 'other@example.com', password: 'test-passphrase-2026' });
-    expect(again.status).toBe(409);
-    expect((await body(again)).error.code).toBe('SETUP_CLOSED');
+  test('creates additional accounts with their own invites', async () => {
+    const { db, req } = setup();
+    const first = await setupAccount(req);
+    const invite = seedInvite(db, { email: 'other@example.com' });
+    const again = await req('POST', '/api/session/setup', { email: 'other@example.com', password: 'test-passphrase-2026', invite });
+    expect(again.status).toBe(201);
+    expect((await body(again)).data.user.id).not.toBe(first.data.user.id);
   });
 
   test('rejects malformed email and short password', async () => {
@@ -169,7 +177,7 @@ describe('POST /api/session/setup', () => {
   });
 
   test('enforces the 15-200 code point password policy and blocklist', async () => {
-    const { req } = setup();
+    const { db, req } = setup();
     let res = await req('POST', '/api/session/setup', { email: 'me@example.com', password: 'a'.repeat(14) });
     expect(res.status).toBe(422);
     expect((await body(res)).error).toEqual({
@@ -191,9 +199,11 @@ describe('POST /api/session/setup', () => {
     });
     expect(res.status).toBe(422);
     expect((await body(res)).error.code).toBe('PASSWORD_BLOCKED');
+    let invite = seedInvite(db, { email: 'me@example.com' });
     res = await req('POST', '/api/session/setup', {
       email: 'me@example.com',
       password: 'a'.repeat(15),
+      invite,
     });
     expect(res.status).toBe(201);
   });
@@ -201,14 +211,16 @@ describe('POST /api/session/setup', () => {
   test('accepts 15 and 200 code point passwords and rejects 14 emoji', async () => {
     const emoji14 = '😀'.repeat(14);
     expect(emoji14.length).toBe(28);
-    const { req } = setup();
+    const { db, req } = setup();
     let res = await req('POST', '/api/session/setup', { email: 'me@example.com', password: emoji14 });
     expect(res.status).toBe(422);
     expect((await body(res)).error.code).toBe('INVALID_PASSWORD');
-    res = await req('POST', '/api/session/setup', { email: 'me@example.com', password: '😀'.repeat(15) });
+    let invite = seedInvite(db, { email: 'me@example.com' });
+    res = await req('POST', '/api/session/setup', { email: 'me@example.com', password: '😀'.repeat(15), invite });
     expect(res.status).toBe(201);
-    const { req: req200 } = setup();
-    res = await req200('POST', '/api/session/setup', { email: 'me@example.com', password: 'b'.repeat(200) });
+    const { db: db200, req: req200 } = setup();
+    invite = seedInvite(db200, { email: 'me@example.com' });
+    res = await req200('POST', '/api/session/setup', { email: 'me@example.com', password: 'b'.repeat(200), invite });
     expect(res.status).toBe(201);
   });
 
@@ -231,31 +243,35 @@ describe('POST /api/session/setup', () => {
   });
 
   test('marks the cookie Secure only over HTTPS / X-Forwarded-Proto with trustProxy', async () => {
-    const { req } = setup();
-    const http = await req('POST', '/api/session/setup', { email: 'me@example.com', password: 'test-passphrase-2026' });
+    const { db, req } = setup();
+    const http = await req('POST', '/api/session/setup', {
+      email: 'me@example.com',
+      password: 'test-passphrase-2026',
+      invite: seedInvite(db, { email: 'me@example.com' }),
+    });
     expect(http.headers.get('set-cookie')).not.toContain('Secure');
-    const { req: untrustedReq } = setup();
+    const { db: untrustedDb, req: untrustedReq } = setup();
     const untrusted = await untrustedReq(
       'POST',
       '/api/session/setup',
-      { email: 'me@example.com', password: 'test-passphrase-2026' },
+      { email: 'me@example.com', password: 'test-passphrase-2026', invite: seedInvite(untrustedDb, { email: 'me@example.com' }) },
       { 'x-forwarded-proto': 'https' }
     );
     expect(untrusted.headers.get('set-cookie')).not.toContain('Secure');
-    const { req: httpsReq } = setup({ trustProxy: true });
+    const { db: httpsDb, req: httpsReq } = setup({ trustProxy: true });
     const https = await httpsReq(
       'POST',
       '/api/session/setup',
-      { email: 'me@example.com', password: 'test-passphrase-2026' },
+      { email: 'me@example.com', password: 'test-passphrase-2026', invite: seedInvite(httpsDb, { email: 'me@example.com' }) },
       { 'x-forwarded-proto': 'https' }
     );
     expect(https.headers.get('set-cookie')).toContain('Secure');
-    const { fetch: directFetch } = setup();
+    const { db: directDb, fetch: directFetch } = setup();
     const direct = await directFetch(
       new Request('https://localhost/api/session/setup', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'me@example.com', password: 'test-passphrase-2026' }),
+        body: JSON.stringify({ email: 'me@example.com', password: 'test-passphrase-2026', invite: seedInvite(directDb, { email: 'me@example.com' }) }),
       })
     );
     expect(direct.headers.get('set-cookie')).toContain('Secure');
@@ -338,8 +354,9 @@ describe('POST /api/session/verify', () => {
   });
 
   test('malformed JSON is 400 MALFORMED_JSON', async () => {
-    const { req, fetch } = setup();
-    const setupRes = await req('POST', '/api/session/setup', { email: 'me@example.com', password: 'test-passphrase-2026' });
+    const { db, req, fetch } = setup();
+    const invite = seedInvite(db, { email: 'me@example.com' });
+    const setupRes = await req('POST', '/api/session/setup', { email: 'me@example.com', password: 'test-passphrase-2026', invite });
     const cookie = cookieFrom(setupRes);
     const res = await fetch(
       new Request('http://localhost/api/session/verify', {
@@ -437,8 +454,8 @@ describe('effective origin behind a trusted proxy (019/021)', () => {
   const creds = { email: 'me@example.com', password: 'test-passphrase-2026' };
 
   test('allows setup through the proxy when Origin matches the forwarded HTTPS origin', async () => {
-    const { fetch } = setup({ trustProxy: true });
-    const res = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+    const { db, fetch } = setup({ trustProxy: true });
+    const res = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', { ...creds, invite: seedInvite(db, { email: creds.email }) }, {
       origin: 'https://app.example',
       'x-forwarded-host': 'app.example',
     });
@@ -447,8 +464,8 @@ describe('effective origin behind a trusted proxy (019/021)', () => {
   });
 
   test('rejects an HTTP Origin on a forwarded HTTPS request', async () => {
-    const { fetch } = setup({ trustProxy: true });
-    const res = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+    const { db, fetch } = setup({ trustProxy: true });
+    const res = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', { ...creds, invite: seedInvite(db, { email: creds.email }) }, {
       origin: 'http://app.example',
       'x-forwarded-host': 'app.example',
     });
@@ -457,22 +474,22 @@ describe('effective origin behind a trusted proxy (019/021)', () => {
   });
 
   test('rejects evil and null Origins, accepts default-port HTTPS Origin', async () => {
-    const { fetch } = setup({ trustProxy: true });
-    const evil = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+    const { db, fetch } = setup({ trustProxy: true });
+    const evil = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', { ...creds, invite: seedInvite(db, { email: creds.email }) }, {
       origin: 'https://evil.example',
       'x-forwarded-host': 'app.example',
     });
     expect(evil.status).toBe(403);
     expect((await body(evil)).error.code).toBe('FORBIDDEN_ORIGIN');
 
-    const nullOrigin = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+    const nullOrigin = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', { ...creds, invite: seedInvite(db, { email: creds.email }) }, {
       origin: 'null',
       'x-forwarded-host': 'app.example',
     });
     expect(nullOrigin.status).toBe(403);
     expect((await body(nullOrigin)).error.code).toBe('FORBIDDEN_ORIGIN');
 
-    const defaultPort = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+    const defaultPort = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', { ...creds, invite: seedInvite(db, { email: creds.email }) }, {
       origin: 'https://app.example:443',
       'x-forwarded-host': 'app.example',
     });
@@ -488,14 +505,19 @@ describe('effective origin behind a trusted proxy (019/021)', () => {
     expect(noOrigin.status).toBe(409);
     expect((await body(noOrigin)).error.code).toBe('SETUP_REQUIRED');
 
-    const { req } = setup({ trustProxy: true });
-    const direct = await req('POST', '/api/session/setup', creds, { origin: 'http://localhost' });
+    const { db: directDb, req } = setup({ trustProxy: true });
+    const direct = await req(
+      'POST',
+      '/api/session/setup',
+      { ...creds, invite: seedInvite(directDb, { email: creds.email }) },
+      { origin: 'http://localhost' }
+    );
     expect(direct.status).toBe(201);
   });
 
   test('login through the proxy succeeds with the forwarded HTTPS Origin', async () => {
-    const { fetch } = setup({ trustProxy: true });
-    const setupRes = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+    const { db, fetch } = setup({ trustProxy: true });
+    const setupRes = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', { ...creds, invite: seedInvite(db, { email: creds.email }) }, {
       origin: 'https://app.example',
       'x-forwarded-host': 'app.example',
     });
@@ -509,8 +531,8 @@ describe('effective origin behind a trusted proxy (019/021)', () => {
   });
 
   test('ignores forwarded headers when trustProxy is false (default handler)', async () => {
-    const { fetch, req } = setup();
-    const res = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', creds, {
+    const { db, fetch, req } = setup();
+    const res = await forwarded(fetch, 'http://app.example/api/session/setup', 'POST', { ...creds, invite: seedInvite(db, { email: creds.email }) }, {
       origin: 'https://app.example',
       'x-forwarded-host': 'app.example',
     });
@@ -519,7 +541,7 @@ describe('effective origin behind a trusted proxy (019/021)', () => {
     const setupRes = await req(
       'POST',
       '/api/session/setup',
-      creds,
+      { ...creds, invite: seedInvite(db, { email: creds.email }) },
       { origin: 'http://localhost', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'evil.example' }
     );
     expect(setupRes.status).toBe(201);
@@ -527,8 +549,8 @@ describe('effective origin behind a trusted proxy (019/021)', () => {
   });
 
   test('Sec-Fetch-Site must be same-origin or none on state-changing API requests', async () => {
-    const { req } = setup();
-    const setupRes = await req('POST', '/api/session/setup', creds, {
+    const { db, req } = setup();
+    const setupRes = await req('POST', '/api/session/setup', { ...creds, invite: seedInvite(db, { email: creds.email }) }, {
       origin: 'http://localhost',
       'sec-fetch-site': 'same-origin',
     });
@@ -565,7 +587,8 @@ describe('017 session inactivity & activity endpoint', () => {
     const { db, req } = setup();
     let res = await req('GET', '/api/session');
     expect((await body(res)).data.idleTimeoutMinutes).toBe(30);
-    const setupRes = await req('POST', '/api/session/setup', { email: 'me@example.com', password: 'test-passphrase-2026' });
+    const invite = seedInvite(db, { email: 'me@example.com' });
+    const setupRes = await req('POST', '/api/session/setup', { email: 'me@example.com', password: 'test-passphrase-2026', invite });
     const setupData = (await setupRes.json()).data;
     expect(setupData.idleTimeoutMinutes).toBe(30);
     const cookie = cookieFrom(setupRes);
@@ -942,9 +965,11 @@ describe('017 session inactivity & activity endpoint', () => {
 
   test('malformed/wrong-type/oversized/CSRF-forbidden requests do not count as password attempts', async () => {
     const { db, req, fetch } = setup();
+    const invite = seedInvite(db, { email: 'me@example.com' });
     const setupRes = await req('POST', '/api/session/setup', {
       email: 'me@example.com',
       password: 'test-passphrase-2026',
+      invite,
     });
     const cookie = cookieFrom(setupRes);
     const malformed = await fetch(

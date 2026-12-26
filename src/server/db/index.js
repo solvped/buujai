@@ -18,6 +18,7 @@ export function openDatabase(path = ':memory:') {
   const db = new Database(path, { create: path !== ':memory:' });
   db.run('PRAGMA secure_delete = ON;');
   db.run('PRAGMA foreign_keys = ON;');
+  db.run('PRAGMA busy_timeout = 5000;');
   runMigrations(db);
   return db;
 }

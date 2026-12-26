@@ -11,6 +11,7 @@ import {
   completeRecoveryKit,
   clearRecoveryGrant,
 } from '../lib/webauthn.js';
+import { createInvite } from '../../../src/server/services/accounts.js';
 
 const SETUP_EMAIL = 'owner@example.com';
 const SETUP_PASSWORD = 'test-passphrase-2026';
@@ -41,9 +42,11 @@ export default {
       }
     });
 
-    await ctx.open('');
-    await ctx.waitFor(page.locator('#setup-form'), 'setup form', { timeout: 15000 });
-    await page.fill('#setup-email', SETUP_EMAIL);
+    const invite = createInvite(db, { email: SETUP_EMAIL });
+    await ctx.open(
+      '#/join?code=' + encodeURIComponent(invite.token) + '&email=' + encodeURIComponent(SETUP_EMAIL)
+    );
+    await ctx.waitFor(page.locator('#setup-form'), 'join form', { timeout: 15000 });
     await page.fill('#setup-password', SETUP_PASSWORD);
     await page.fill('#setup-password-confirm', SETUP_PASSWORD);
     await page.click('#setup-submit');
@@ -328,9 +331,14 @@ export default {
     await ctx.waitFor(page.locator('#login-form'), 'password login form after revert', {
       timeout: 15000,
     });
-    assert.equal(await page.locator('#login-passkey-button').count(), 0, 'passkey login button gone');
+    assert.ok(await page.locator('#login-passkey-button').isVisible(), 'passkey login button always rendered');
     assert.ok(await page.locator('#login-email').isVisible(), 'email field visible');
     assert.ok(await page.locator('#login-password').isVisible(), 'password field visible');
+    assert.equal(
+      await page.inputValue('#login-email'),
+      '',
+      'email is not prefilled after forget device'
+    );
     assert.ok(await page.locator('#login-secret-key').isVisible(), 'Secret Key field visible after forget device');
     await page.fill('#login-email', SETUP_EMAIL);
     await page.fill('#login-password', NEW_PASSWORD);

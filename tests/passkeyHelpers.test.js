@@ -272,7 +272,7 @@ describe('auth mode resolution', () => {
 
     const passwordDb = openDatabase(':memory:');
     const user = seedUser(passwordDb, { email: 'pw@example.com', passwordHash: 'hash' });
-    expect(resolveAuthMode(passwordDb)).toBe('password');
+    expect(resolveAuthMode(passwordDb, user.id)).toBe('password');
 
     const passkeyDb = openDatabase(':memory:');
     const pkUser = seedUser(passkeyDb, { email: 'pk@example.com', passwordHash: '' });
@@ -283,7 +283,7 @@ describe('auth mode resolution', () => {
          VALUES (?, 'cred', 'key', -7, 0, 'internal', 'Passkey', NULL, 0, ?)`
       )
       .run(pkUser.id, new Date().toISOString());
-    expect(resolveAuthMode(passkeyDb)).toBe('passkey');
+    expect(resolveAuthMode(passkeyDb, pkUser.id)).toBe('passkey');
 
     // Credential exists even if a stale password hash remains -> passkey.
     const mixedDb = openDatabase(':memory:');
@@ -295,7 +295,7 @@ describe('auth mode resolution', () => {
          VALUES (?, 'cred', 'key', -7, 0, 'internal', 'Passkey', NULL, 0, ?)`
       )
       .run(mixedUser.id, new Date().toISOString());
-    expect(resolveAuthMode(mixedDb)).toBe('passkey');
+    expect(resolveAuthMode(mixedDb, mixedUser.id)).toBe('passkey');
     void user;
     void pkUser;
   });

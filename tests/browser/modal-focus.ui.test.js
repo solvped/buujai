@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/db/index.js';
+import { createInvite } from '../../src/server/services/accounts.js';
 import { createEnv, sleep } from './env.js';
 import {
   assignTag,
@@ -202,7 +203,13 @@ describe('020 modal autofocus — browser acceptance', () => {
   });
 
   test('#setup recovery-kit modal does not focus #recovery-kit-remember and keeps static rules', async () => {
-    const env = await createEnv({ hash: '#/setup', auth: false });
+    const db = openDatabase(':memory:');
+    const invite = createInvite(db, { email: 'me@example.com' });
+    const env = await createEnv({
+      hash: `#/join?code=${encodeURIComponent(invite.token)}&email=${encodeURIComponent('me@example.com')}`,
+      db,
+      auth: false,
+    });
     await env.waitFor(() => env.$('#setup-form'), { label: 'setup form' });
     env.type(env.$('#setup-email'), 'me@example.com');
     env.type(env.$('#setup-password'), 'test-passphrase-2026');

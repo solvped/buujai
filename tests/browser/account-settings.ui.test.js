@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createSession, hashPassword } from '../../src/server/services/auth.js';
+import { createInvite } from '../../src/server/services/accounts.js';
 import { seedUser } from '../helpers/auth.js';
 import { createEnv, sleep } from './env.js';
 import {
@@ -21,6 +22,7 @@ import {
 
 const YEAR = new Date().getFullYear();
 const TRUSTED = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;
+const HINT = clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY;
 const SECRET_KEY_FORMATTED = clientCrypto.formatSecretKey(FIXED_SECRET_KEY);
 
 function toastTexts(env) {
@@ -49,6 +51,18 @@ async function confirmRecoveryKit(env) {
     label: 'recovery kit closed',
     timeout: 12000,
   });
+}
+
+async function joinEnv(opts = {}) {
+  const email = opts.email || 'me@example.com';
+  const db = opts.db || openDatabase(':memory:');
+  const invite = createInvite(db, { email });
+  const env = await createEnv({
+    hash: `#/join?code=${encodeURIComponent(invite.token)}&email=${encodeURIComponent(email)}`,
+    db,
+    auth: false,
+  });
+  return { env, db, invite };
 }
 
 async function submitSetupAndConfirm(env, email, password, currency) {
@@ -175,8 +189,8 @@ describe('017 theme — browser acceptance', () => {
 });
 
 describe('017 currency & account settings — browser acceptance', () => {
-  test('#/setup currency select defaults CAD and persists chosen currency after recovery-kit Continue', async () => {
-    const env = await createEnv({ hash: '#/setup', auth: false });
+  test('#/join currency select defaults CAD and persists chosen currency after recovery-kit Continue', async () => {
+    const { env } = await joinEnv({ email: 'eur@example.com' });
     await env.waitFor(() => env.$('#setup-currency'), { label: 'currency select' });
     expect(selectedOptionValue(env.$('#setup-currency'))).toBe('CAD');
     expect(env.$$('#setup-currency option').map((o) => o.getAttribute('value'))).toEqual([
@@ -214,7 +228,7 @@ describe('017 currency & account settings — browser acceptance', () => {
   }, 30000);
 
   test('default CAD setup record has CAD and displays $', async () => {
-    const env = await createEnv({ hash: '#/setup', auth: false });
+    const { env } = await joinEnv({ email: 'cad@example.com' });
     await submitSetupAndConfirm(env, 'cad@example.com', 'test-passphrase-2026');
     const settings = storeFor(env).getAll('account_settings');
     expect(settings).toHaveLength(1);
@@ -529,14 +543,14 @@ describe('017 password change — browser acceptance', () => {
   test('changes password: new vault envelope, toast, sessions refresh, new password unlock and old fails', async () => {
     const env = await createEnv({ hash: '#/settings' });
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'sessions' });
-    const other = createSession(env.db, env.auth.userId, 'Other Browser');
+    const other = createSession(env.db, env.db.query('SELECT id FROM users LIMIT 1').get().id, 'Other Browser');
     await env.goto('#/transactions');
     await env.goto('#/settings');
     await env.waitFor(() => env.$$('#sessions-table tr[data-session-id]').length === 2, {
       label: 'two sessions',
     });
     await seedTransaction(env, { occurredOn: YEAR + '-03-05', title: 'Keep My Data', amountMinor: -1000 });
-    const oldVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    const oldVault = env.db.query('SELECT * FROM data_vault WHERE user_id = ?').get(env.db.query('SELECT id FROM users LIMIT 1').get().id);
 
     fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456', SECRET_KEY_FORMATTED);
     env.click(env.$('#change-password-submit'));
@@ -565,7 +579,7 @@ describe('017 password change — browser acceptance', () => {
     expect(env.db.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
     expect(env.db.query('SELECT COUNT(*) AS c FROM sessions WHERE id = ?').get(other.id).c).toBe(0);
 
-    const newVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    const newVault = env.db.query('SELECT * FROM data_vault WHERE user_id = ?').get(env.db.query('SELECT id FROM users LIMIT 1').get().id);
     expect(newVault.salt).toBe(sent.vault.salt);
     expect(newVault.ciphertext).toBe(sent.vault.ciphertext);
 
@@ -631,10 +645,12 @@ describe('017 password change — browser acceptance', () => {
     fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456', SECRET_KEY_FORMATTED);
     env.click(env.$('#change-password-submit'));
     await env.waitFor(() => toastTexts(env).includes('Password changed'), { label: 'password toast' });
-    const newVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    const newVault = env.db.query('SELECT * FROM data_vault WHERE user_id = ?').get(env.db.query('SELECT id FROM users LIMIT 1').get().id);
     const newFingerprint = await clientCrypto.vaultFingerprint(newVault);
     const marker = JSON.parse(env.localStorage.getItem(TRUSTED));
     expect(marker).toEqual({ version: 2, vaultFingerprint: newFingerprint });
+    const changedHint = JSON.parse(env.localStorage.getItem(HINT));
+    expect(changedHint).toEqual({ version: 1, email: env.email, vaultFingerprint: newFingerprint });
     const trustedRecord = env.deviceStore.getRecord();
     expect(trustedRecord.vaultFingerprint).toBe(newFingerprint);
     expect(trustedRecord.dekKey).toBe(env.fixture.dekKey);
@@ -660,7 +676,7 @@ describe('017 password change — browser acceptance', () => {
       localStorageData: { [TRUSTED]: oldTrusted },
     });
     await stale.waitFor(() => stale.$('#login-form'), { label: 'stale browser login' });
-    expect(stale.$('#login-secret-key-group')).toBeNull();
+    expect(stale.$('#login-secret-key-group')).toBeTruthy();
     stale.type(stale.$('#login-email'), env.email);
     stale.type(stale.$('#login-password'), 'new-password-456');
     stale.click(stale.$('#login-submit'));
@@ -677,7 +693,7 @@ describe('017 password change — browser acceptance', () => {
   test('wrong current password shows inline error and changes nothing', async () => {
     const env = await createEnv({ hash: '#/settings' });
     await env.waitFor(() => env.$('#change-password-form'), { label: 'password form' });
-    const beforeVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    const beforeVault = env.db.query('SELECT * FROM data_vault WHERE user_id = ?').get(env.db.query('SELECT id FROM users LIMIT 1').get().id);
     const beforeHash = env.db.query('SELECT password_hash FROM users').get().password_hash;
     const callsBefore = env.fetchLog.filter((f) => f.url === '/api/account/password').length;
     fillPasswordForm(env, 'wrong-password', 'new-password-456', 'new-password-456', SECRET_KEY_FORMATTED);
@@ -687,7 +703,7 @@ describe('017 password change — browser acceptance', () => {
       { label: 'wrong current error' }
     );
     expect(env.fetchLog.filter((f) => f.url === '/api/account/password').length).toBe(callsBefore);
-    expect(env.db.query('SELECT * FROM data_vault WHERE id = 1').get()).toEqual(beforeVault);
+    expect(env.db.query('SELECT * FROM data_vault WHERE user_id = ?').get(env.db.query('SELECT id FROM users LIMIT 1').get().id)).toEqual(beforeVault);
     expect(env.db.query('SELECT password_hash FROM users').get().password_hash).toBe(beforeHash);
     expect(env.$('#login-form')).toBeNull();
     expect(env.$('#nav-user-email')).toBeTruthy();
@@ -956,6 +972,7 @@ describe('017 delete data & delete account — browser acceptance', () => {
     const env = await createEnv({ hash: '#/settings', db });
     await env.waitFor(() => env.$('#delete-account-button'), { label: 'danger' });
     expect(env.localStorage.getItem(TRUSTED)).toBeTruthy();
+    expect(env.localStorage.getItem(HINT)).toBeTruthy();
     env.click(env.$('#delete-account-button'));
     await env.waitFor(() => env.$('#delete-account-modal'), { label: 'delete account modal' });
     expect(env.$('#delete-account-confirm').disabled).toBe(true);
@@ -970,9 +987,10 @@ describe('017 delete data & delete account — browser acceptance', () => {
 
     env.type(env.$('#delete-account-password'), FIXTURE_PASSWORD);
     env.click(env.$('#delete-account-confirm'));
-    await env.waitFor(() => env.window.location.hash === '#/setup', { label: 'setup hash', timeout: 5000 });
-    await env.waitFor(() => env.$('#setup-form'), { label: 'setup form after delete' });
+    await env.waitFor(() => env.window.location.hash === '#/join', { label: 'join hash after delete', timeout: 5000 });
+    await env.waitFor(() => env.$('#setup-form'), { label: 'join form after delete' });
     expect(env.localStorage.getItem(TRUSTED)).toBeNull();
+    expect(env.localStorage.getItem(HINT)).toBeNull();
     expect(storeFor(env).count()).toBe(0);
     expect(env.$('#app').textContent).not.toContain('Delete Me Secret');
     const sessionData = await env.apiCall('GET', '/api/session');
@@ -989,7 +1007,11 @@ describe('017 delete data & delete account — browser acceptance', () => {
     expect(loginErr.message).toContain('SETUP_REQUIRED');
 
     await env.waitFor(() => toastTexts(env).includes('Account deleted'), { label: 'account deleted toast' });
-    // Setup can create a new account and vault again.
+    // A new invite can create another account and vault again.
+    const newInvite = createInvite(env.db, { email: 'fresh@example.com' });
+    await env.goto(
+      `#/join?code=${encodeURIComponent(newInvite.token)}&email=${encodeURIComponent('fresh@example.com')}`
+    );
     await submitSetupAndConfirm(env, 'fresh@example.com', 'test-passphrase-2026');
     expect(env.$('#nav-user-email').textContent.trim()).toBe('fresh@example.com');
     expect(env.db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
@@ -1015,9 +1037,11 @@ describe('017 delete data & delete account — browser acceptance', () => {
       sessionToken: staleToken,
       localStorageData: { [TRUSTED]: trusted },
     });
-    await env2.waitFor(() => env2.$('#setup-form'), { label: 'other browser routed to setup', timeout: 8000 });
-    expect(env2.window.location.hash).toBe('#/setup');
-    expect(env2.localStorage.getItem(TRUSTED)).toBeNull();
+    await env2.waitFor(() => env2.$('#login-form'), { label: 'other browser routed to login', timeout: 8000 });
+    expect(env2.window.location.hash).toBe('#/login?next=%2Ftransactions');
+    expect(env2.$('#login-invite-only')).toBeNull();
+    expect(env2.$('#login-email').value).toBe('');
+    expect(env2.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
     expect(env2.$('#transactions-table')).toBeNull();
     expect(storeFor(env2).count()).toBe(0);
     await sleep(30);
@@ -1116,7 +1140,7 @@ describe('022 conditional password change — browser acceptance', () => {
       'Passwords must be at least 15 characters. Changing your password re-encrypts your vault with the new password and your Secret Key. Other browsers will be signed out and need the new password.'
     );
 
-    const oldVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    const oldVault = env.db.query('SELECT * FROM data_vault WHERE user_id = ?').get(env.db.query('SELECT id FROM users LIMIT 1').get().id);
     fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456');
     env.click(env.$('#change-password-submit'));
     await env.waitFor(() => toastTexts(env).includes('Password changed'), { label: 'password toast' });
@@ -1173,12 +1197,12 @@ describe('022 conditional password change — browser acceptance', () => {
     expect(passwordCalls()).toBe(beforeCalls);
 
     const storedKeyBefore = env.deviceStore.getRecord().dekKey;
-    const oldVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    const oldVault = env.db.query('SELECT * FROM data_vault WHERE user_id = ?').get(env.db.query('SELECT id FROM users LIMIT 1').get().id);
     fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456', SECRET_KEY_FORMATTED);
     env.click(env.$('#change-password-submit'));
     await env.waitFor(() => toastTexts(env).includes('Password changed'), { label: 'password toast' });
     expect(passwordCalls()).toBe(beforeCalls + 1);
-    const newVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    const newVault = env.db.query('SELECT * FROM data_vault WHERE user_id = ?').get(env.db.query('SELECT id FROM users LIMIT 1').get().id);
     expect(newVault.salt).not.toBe(oldVault.salt);
     expect(newVault.iv).not.toBe(oldVault.iv);
     expect(newVault.ciphertext).not.toBe(oldVault.ciphertext);

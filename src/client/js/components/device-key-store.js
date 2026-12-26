@@ -66,6 +66,48 @@ define(['../util/crypto'], function (crypto) {
     return typeof value === 'string' && FINGERPRINT_RE.test(value);
   }
 
+  /** @param {Storage|null} storage */
+  function removeStoredHint(storage) {
+    if (!storage) return;
+    try {
+      storage.removeItem(crypto.REMEMBERED_ACCOUNT_STORAGE_KEY);
+    } catch (err) {
+      /* best effort */
+    }
+  }
+
+  /**
+   * Read and validate the non-secret remembered-account hint; invalid JSON or
+   * shape is removed.
+   * @param {Storage|null} storage
+   * @returns {{version: 1, email: string, vaultFingerprint: string}|null}
+   */
+  function readStoredHint(storage) {
+    if (!storage) return null;
+    var raw;
+    try {
+      raw = storage.getItem(crypto.REMEMBERED_ACCOUNT_STORAGE_KEY);
+    } catch (err) {
+      return null;
+    }
+    if (!raw) return null;
+    var parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      parsed = null;
+    }
+    if (!crypto.isValidRememberedAccount(parsed)) {
+      removeStoredHint(storage);
+      return null;
+    }
+    return {
+      version: parsed.version,
+      email: parsed.email,
+      vaultFingerprint: parsed.vaultFingerprint,
+    };
+  }
+
   /**
    * @returns {{version: 2, vaultFingerprint: string}|null}
    */
@@ -78,7 +120,10 @@ define(['../util/crypto'], function (crypto) {
     } catch (err) {
       return null;
     }
-    if (!raw) return null;
+    if (!raw) {
+      removeStoredHint(storage);
+      return null;
+    }
     var parsed = null;
     try {
       parsed = JSON.parse(raw);
@@ -91,9 +136,58 @@ define(['../util/crypto'], function (crypto) {
       } catch (err) {
         /* best effort */
       }
+      removeStoredHint(storage);
       return null;
     }
     return { version: parsed.version, vaultFingerprint: parsed.vaultFingerprint };
+  }
+
+  /**
+   * Return the remembered account hint only when the v2 marker exists and
+   * matches the hint's fingerprint; stale/mismatched hints are removed.
+   * @returns {{email: string, vaultFingerprint: string}|null}
+   */
+  function getRememberedAccount() {
+    var storage = getStorage();
+    if (!storage) return null;
+    var marker = getMarker();
+    if (!marker) return null;
+    var hint = readStoredHint(storage);
+    if (!hint) return null;
+    if (hint.vaultFingerprint !== marker.vaultFingerprint) {
+      clear();
+      return null;
+    }
+    return { email: hint.email, vaultFingerprint: hint.vaultFingerprint };
+  }
+
+  /** @returns {string|null} */
+  function getRememberedEmail() {
+    var account = getRememberedAccount();
+    return account ? account.email : null;
+  }
+
+  /**
+   * Store/update the non-secret remembered-account hint for an existing
+   * matching v2 marker.
+   * @param {string} email
+   * @param {string} vaultFingerprint
+   * @returns {boolean}
+   */
+  function rememberEmail(email, vaultFingerprint) {
+    var storage = getStorage();
+    if (!storage) return false;
+    if (!isValidFingerprint(vaultFingerprint)) return false;
+    var hint = crypto.createRememberedAccount(email, vaultFingerprint);
+    if (!hint) return false;
+    var marker = getMarker();
+    if (!marker || marker.vaultFingerprint !== vaultFingerprint) return false;
+    try {
+      storage.setItem(crypto.REMEMBERED_ACCOUNT_STORAGE_KEY, JSON.stringify(hint));
+    } catch (err) {
+      return false;
+    }
+    return true;
   }
 
   /** @returns {boolean} */
@@ -260,12 +354,14 @@ define(['../util/crypto'], function (crypto) {
   }
 
   /**
-   * Store the non-extractable DEK CryptoKey in IndexedDB, then write the marker.
+   * Store the non-extractable DEK CryptoKey in IndexedDB, then write the marker
+   * (and, when an email is supplied, the non-secret remembered-account hint).
    * @param {CryptoKey} dekKey
    * @param {string} vaultFingerprint
+   * @param {string} [email]
    * @returns {Promise<boolean>}
    */
-  function save(dekKey, vaultFingerprint) {
+  function save(dekKey, vaultFingerprint, email) {
     if (!isSupported()) return Promise.resolve(false);
     if (!isValidDekKey(dekKey) || !isValidFingerprint(vaultFingerprint)) {
       return Promise.resolve(false);
@@ -288,6 +384,23 @@ define(['../util/crypto'], function (crypto) {
         return deleteRecord().then(function () {
           return false;
         });
+      }
+      if (email !== undefined && email !== null && email !== '') {
+        var hint = crypto.createRememberedAccount(email, vaultFingerprint);
+        if (hint) {
+          try {
+            storage.setItem(crypto.REMEMBERED_ACCOUNT_STORAGE_KEY, JSON.stringify(hint));
+          } catch (err) {
+            removeStoredHint(storage);
+          }
+        } else {
+          removeStoredHint(storage);
+        }
+      } else {
+        var existingHint = readStoredHint(storage);
+        if (existingHint && existingHint.vaultFingerprint !== vaultFingerprint) {
+          removeStoredHint(storage);
+        }
       }
       return true;
     });
@@ -350,6 +463,7 @@ define(['../util/crypto'], function (crypto) {
       } catch (err) {
         /* best effort */
       }
+      removeStoredHint(storage);
     }
     return deleteRecord().then(
       function () {
@@ -369,6 +483,9 @@ define(['../util/crypto'], function (crypto) {
     isSupported: isSupported,
     hasMarker: hasMarker,
     getMarker: getMarker,
+    getRememberedAccount: getRememberedAccount,
+    getRememberedEmail: getRememberedEmail,
+    rememberEmail: rememberEmail,
     save: save,
     load: load,
     clear: clear,

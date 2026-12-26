@@ -28,14 +28,18 @@ define(function () {
   var RECORD_FORMAT_VERSION = 1;
   var TRUSTED_DEVICE_STORAGE_KEY = 'buujai.trustedDevice.v2';
   var LEGACY_TRUSTED_DEVICE_STORAGE_KEY = 'buujai.trustedDevice.v1';
+  var REMEMBERED_ACCOUNT_STORAGE_KEY = 'buujai.rememberedAccount.v1';
   var LEGACY_KEY_STORAGE_KEY = 'buujai.redaction.key.v1';
   var LEGACY_PBKDF2_ITERATIONS = 600000;
   var TRUSTED_DEVICE_VERSION = 2;
   var LEGACY_TRUSTED_DEVICE_VERSION = 1;
+  var REMEMBERED_ACCOUNT_VERSION = 1;
 
   var SECRET_KEY_RE = /^[0-9a-f]{32}$/;
   var RECORD_ID_RE = /^[0-9a-f]{32}$/;
   var FINGERPRINT_RE = /^[0-9a-f]{64}$/;
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  var MAX_EMAIL_LENGTH = 254;
 
   /** @returns {Crypto|null} */
   function getCrypto() {
@@ -695,6 +699,47 @@ define(function () {
   }
 
   /**
+   * Validate the non-secret remembered-account hint stored alongside the v2
+   * trusted-device marker (`buujai.rememberedAccount.v1`).
+   * @param {unknown} hint
+   * @returns {boolean}
+   */
+  function isValidRememberedAccount(hint) {
+    if (!hint || typeof hint !== 'object' || Array.isArray(hint)) return false;
+    var keys = Object.keys(hint);
+    if (keys.length !== 3) return false;
+    if (!Object.prototype.hasOwnProperty.call(hint, 'version')) return false;
+    if (!Object.prototype.hasOwnProperty.call(hint, 'email')) return false;
+    if (!Object.prototype.hasOwnProperty.call(hint, 'vaultFingerprint')) return false;
+    if (hint.version !== REMEMBERED_ACCOUNT_VERSION) return false;
+    if (typeof hint.email !== 'string') return false;
+    if (hint.email.length === 0 || hint.email.length > MAX_EMAIL_LENGTH) return false;
+    if (hint.email !== normalizeAccountEmail(hint.email)) return false;
+    if (!EMAIL_RE.test(hint.email)) return false;
+    if (typeof hint.vaultFingerprint !== 'string' || !FINGERPRINT_RE.test(hint.vaultFingerprint)) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Build a validated remembered-account hint, or null when the email or
+   * fingerprint is invalid.
+   * @param {unknown} email
+   * @param {unknown} vaultFingerprint
+   * @returns {{version: number, email: string, vaultFingerprint: string}|null}
+   */
+  function createRememberedAccount(email, vaultFingerprint) {
+    var normalized = normalizeAccountEmail(email);
+    var hint = {
+      version: REMEMBERED_ACCOUNT_VERSION,
+      email: normalized,
+      vaultFingerprint: vaultFingerprint,
+    };
+    return isValidRememberedAccount(hint) ? hint : null;
+  }
+
+  /**
    * Build a legacy v1 trusted-device localStorage record (migration/fixtures
    * only). Legacy records are read once for migration and then deleted.
    * @param {{secretKey: string, dekBytes: Uint8Array, envelope?: object, vaultFingerprint?: string, deviceKey?: string}} params
@@ -977,7 +1022,9 @@ define(function () {
     RECORD_FORMAT_VERSION: RECORD_FORMAT_VERSION,
     TRUSTED_DEVICE_STORAGE_KEY: TRUSTED_DEVICE_STORAGE_KEY,
     LEGACY_TRUSTED_DEVICE_STORAGE_KEY: LEGACY_TRUSTED_DEVICE_STORAGE_KEY,
+    REMEMBERED_ACCOUNT_STORAGE_KEY: REMEMBERED_ACCOUNT_STORAGE_KEY,
     TRUSTED_DEVICE_VERSION: TRUSTED_DEVICE_VERSION,
+    REMEMBERED_ACCOUNT_VERSION: REMEMBERED_ACCOUNT_VERSION,
     LEGACY_KEY_STORAGE_KEY: LEGACY_KEY_STORAGE_KEY,
     LEGACY_PBKDF2_ITERATIONS: LEGACY_PBKDF2_ITERATIONS,
     getCrypto: getCrypto,
@@ -998,6 +1045,8 @@ define(function () {
     rewrapVaultEnvelope: rewrapVaultEnvelope,
     unwrapDek: unwrapDek,
     isValidDeviceMarker: isValidDeviceMarker,
+    isValidRememberedAccount: isValidRememberedAccount,
+    createRememberedAccount: createRememberedAccount,
     encryptRecord: encryptRecord,
     decryptRecord: decryptRecord,
     generateRecordId: generateRecordId,

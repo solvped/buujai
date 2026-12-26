@@ -140,12 +140,26 @@ describe('010 frontend zero-knowledge network surface — UI acceptance', () => 
     const marker = JSON.parse(markerRaw);
     expect(Object.keys(marker).sort()).toEqual(['vaultFingerprint', 'version']);
     expect(marker).toEqual({ version: 2, vaultFingerprint: env.fixture.fingerprint });
+    const hintRaw = env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY);
+    expect(hintRaw).toBeTruthy();
+    const hint = JSON.parse(hintRaw);
+    expect(Object.keys(hint).sort()).toEqual(['email', 'vaultFingerprint', 'version']);
+    expect(hint).toEqual({
+      version: 1,
+      email: env.email,
+      vaultFingerprint: env.fixture.fingerprint,
+    });
+    expect(hintRaw).not.toContain(env.password);
+    expect(hintRaw).not.toContain(env.fixture.secretKey);
+    expect(hintRaw).not.toContain('deviceKey');
+    expect(hintRaw).not.toContain('wrappedDek');
     expect(env.window.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     expect(env.deviceStore.getRecord()).toBeTruthy();
     expect(env.deviceStore.getRecord().dekKey.extractable).toBe(false);
     const keys = Object.keys(env.window.localStorage).filter((k) => typeof env.window.localStorage.getItem(k) === 'string');
     const allowedStorageKeys = [
       clientCrypto.TRUSTED_DEVICE_STORAGE_KEY,
+      clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY,
       'buujai.activity.v1',
       'buujai.theme.v1',
     ];

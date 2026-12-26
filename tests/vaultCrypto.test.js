@@ -409,6 +409,29 @@ describe('010 vault crypto — records & trusted device', () => {
     expect(typeof crypto.isValidDeviceMarker).toBe('function');
   });
 
+  test('remembered-account hint storage key and validation', () => {
+    expect(crypto.REMEMBERED_ACCOUNT_STORAGE_KEY).toBe('buujai.rememberedAccount.v1');
+    expect(crypto.REMEMBERED_ACCOUNT_VERSION).toBe(1);
+    const fingerprint = 'a'.repeat(64);
+    const valid = { version: 1, email: 'me@example.com', vaultFingerprint: fingerprint };
+    expect(crypto.isValidRememberedAccount(valid)).toBe(true);
+    expect(crypto.createRememberedAccount(' Me@Example.com ', fingerprint)).toEqual(valid);
+    expect(crypto.createRememberedAccount('not-an-email', fingerprint)).toBeNull();
+    expect(crypto.createRememberedAccount('me@example.com', 'xyz')).toBeNull();
+
+    expect(crypto.isValidRememberedAccount(null)).toBe(false);
+    expect(crypto.isValidRememberedAccount([])).toBe(false);
+    expect(crypto.isValidRememberedAccount({ ...valid, version: 2 })).toBe(false);
+    expect(crypto.isValidRememberedAccount({ ...valid, extra: 'x' })).toBe(false);
+    expect(crypto.isValidRememberedAccount({ version: 1, email: 'me@example.com' })).toBe(false);
+    expect(crypto.isValidRememberedAccount({ ...valid, email: ' Me@Example.com ' })).toBe(false);
+    expect(crypto.isValidRememberedAccount({ ...valid, email: 'bad' })).toBe(false);
+    expect(crypto.isValidRememberedAccount({ ...valid, email: '' })).toBe(false);
+    expect(crypto.isValidRememberedAccount({ ...valid, vaultFingerprint: 'a'.repeat(63) })).toBe(false);
+    expect(crypto.isValidRememberedAccount({ ...valid, vaultFingerprint: 'A'.repeat(64) })).toBe(false);
+    expect(crypto.isValidRememberedAccount({ ...valid, vaultFingerprint: 123 })).toBe(false);
+  });
+
   test('sha256Hex fingerprint matches the 001 formula and normalizeTitle', async () => {
     const tx = { occurredOn: '2026-03-01', title: '  RE WE  ', amountMinor: -4210, currency: 'EUR' };
     const expected = new Bun.CryptoHasher('sha256')

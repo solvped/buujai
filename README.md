@@ -36,9 +36,23 @@ For your real database:
 bun run start    # uses buujai.sqlite
 ```
 
-On first visit you create an account and are shown a Secret Key once. Save
-it — it is never sent to the server, and without it your encrypted data
-cannot be recovered.
+Buujai is invite-only. Create an invite with the operator CLI and open the
+printed `#/join` link for the invited email:
+
+```sh
+BUUJAI_DB=tmp/dev.sqlite bun run accounts -- invite --email you@example.com
+```
+
+The link defaults to `http://localhost:${PORT || 3000}`; override it with
+`--base-url <url>` or the `BUUJAI_PUBLIC_URL` environment variable.
+
+Other operator commands: `invites`, `revoke-invite <email|id>`,
+`list [--json] [--inactive-days N]`, `suspend`, `unsuspend`, and
+`delete <email> --yes`.
+
+On first join you create your account and are shown a Secret Key once. Save it
+— it is never sent to the server, and without it your encrypted data cannot be
+recovered.
 
 ## Tests
 

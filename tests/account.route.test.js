@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../src/server/db/index.js';
 import { createFetchHandler } from '../src/server/index.js';
+import { seedInvite } from './helpers/auth.js';
 
 function setup(options = {}) {
   const db = openDatabase(':memory:');
@@ -16,6 +17,7 @@ function setup(options = {}) {
       })
     );
   };
+  req.db = db;
   return { db, req, fetch };
 }
 
@@ -29,7 +31,8 @@ function cookieFrom(res) {
 }
 
 async function setupAccount(req, email = 'me@example.com', password = 'test-passphrase-2026') {
-  const res = await req('POST', '/api/session/setup', { email, password });
+  const invite = seedInvite(req.db, { email });
+  const res = await req('POST', '/api/session/setup', { email, password, invite });
   const payload = await body(res);
   return { res, cookie: cookieFrom(res), setCookie: res.headers.get('set-cookie'), data: payload.data };
 }
@@ -179,7 +182,7 @@ describe('POST /api/account/password', () => {
     expect((await body(res)).data).toEqual({ changed: true });
     expect(res.headers.get('set-cookie')).toBeNull();
 
-    const vaultRow = db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    const vaultRow = db.query('SELECT * FROM data_vault WHERE user_id = ?').get(data.user.id);
     expect(vaultRow.salt).toBe(newVault.salt);
     expect(vaultRow.iv).toBe(newVault.iv);
     expect(vaultRow.ciphertext).toBe(newVault.ciphertext);
@@ -215,7 +218,7 @@ describe('POST /api/account/password', () => {
     const { cookie, data } = await setupAccount(req);
     await req('PUT', '/api/vault', vaultEnvelope(1), { cookie });
     const hashBefore = db.query('SELECT password_hash FROM users WHERE id = ?').get(data.user.id).password_hash;
-    const vaultBefore = db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    const vaultBefore = db.query('SELECT * FROM data_vault WHERE user_id = ?').get(data.user.id);
     const sessionsBefore = db.query('SELECT id FROM sessions ORDER BY id').all();
     const res = await req(
       'POST',
@@ -226,7 +229,7 @@ describe('POST /api/account/password', () => {
     expect(res.status).toBe(401);
     expect((await body(res)).error.code).toBe('INVALID_PASSWORD');
     expect(db.query('SELECT password_hash FROM users WHERE id = ?').get(data.user.id).password_hash).toBe(hashBefore);
-    expect(db.query('SELECT * FROM data_vault WHERE id = 1').get()).toEqual(vaultBefore);
+    expect(db.query('SELECT * FROM data_vault WHERE user_id = ?').get(data.user.id)).toEqual(vaultBefore);
     expect(db.query('SELECT id FROM sessions ORDER BY id').all()).toEqual(sessionsBefore);
     expect((await req('GET', '/api/records', undefined, { cookie })).status).toBe(200);
   });
@@ -352,9 +355,11 @@ describe('POST /api/account/delete', () => {
       migrationRequired: false,
       idleTimeoutMinutes: 30,
     });
+    const newInvite = seedInvite(db, { email: 'new@example.com' });
     let canSetup = await req('POST', '/api/session/setup', {
       email: 'new@example.com',
       password: 'test-passphrase-2026',
+      invite: newInvite,
     });
     expect(canSetup.status).toBe(201);
     expect(data.user.id).toBe(1);

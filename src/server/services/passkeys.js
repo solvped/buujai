@@ -79,6 +79,25 @@ export function createChallengeRow(db, opts) {
 }
 
 /**
+ * Look up a challenge row without consuming it (used to resolve the challenge's
+ * account before a suspended check). Invalid/unknown/wrong-purpose ->
+ * `422 CHALLENGE_INVALID`.
+ * @param {import('bun:sqlite').Database} db
+ * @param {{challengeId: unknown, purpose: string}} opts
+ * @returns {object}
+ */
+export function peekChallengeRow(db, opts) {
+  if (typeof opts.challengeId !== 'string' || !/^[0-9a-f]{32}$/.test(opts.challengeId)) {
+    throw new ApiError('CHALLENGE_INVALID', 'Challenge is invalid or expired.', 422);
+  }
+  const row = db.query('SELECT * FROM webauthn_challenges WHERE id = ?').get(opts.challengeId);
+  if (!row || row.purpose !== opts.purpose) {
+    throw new ApiError('CHALLENGE_INVALID', 'Challenge is invalid or expired.', 422);
+  }
+  return row;
+}
+
+/**
  * Load and consume a challenge row. The row is deleted regardless of the
  * verification result (single-use); invalid/unknown/wrong-purpose/wrong-user
  * -> `422 CHALLENGE_INVALID`; expired -> `422 CHALLENGE_EXPIRED`.

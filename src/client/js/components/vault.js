@@ -116,9 +116,9 @@ define([
     }
   }
 
-  function saveDeviceKey(dekKey, fingerprint) {
+  function saveDeviceKey(dekKey, fingerprint, email) {
     try {
-      return Promise.resolve(deviceStore.save(dekKey, fingerprint)).catch(function () {
+      return Promise.resolve(deviceStore.save(dekKey, fingerprint, email || accountEmail())).catch(function () {
         return false;
       });
     } catch (err) {
@@ -126,7 +126,18 @@ define([
     }
   }
 
-  function migrateLegacyDevice(meta, fingerprint) {
+  function syncRememberedEmail(email, fingerprint) {
+    if (!email || !fingerprint) return;
+    try {
+      if (typeof deviceStore.rememberEmail === 'function') {
+        deviceStore.rememberEmail(email, fingerprint);
+      }
+    } catch (err) {
+      /* best effort */
+    }
+  }
+
+  function migrateLegacyDevice(meta, fingerprint, email) {
     var legacy = readLegacyTrustedDevice();
     if (!legacy) return Promise.resolve(null);
     if (legacy.vaultFingerprint !== fingerprint) {
@@ -136,7 +147,7 @@ define([
     return crypto
       .unwrapLegacyTrustedDek(legacy, meta)
       .then(function (dekKey) {
-        return saveDeviceKey(dekKey, fingerprint).then(function (saved) {
+        return saveDeviceKey(dekKey, fingerprint, email).then(function (saved) {
           deleteLegacyTrustedDevice();
           if (!saved) return null;
           return { dekKey: dekKey, secretKey: legacy.secretKey, source: 'legacy' };
@@ -148,7 +159,7 @@ define([
       });
   }
 
-  function resolveDeviceUnlock(meta, fingerprint) {
+  function resolveDeviceUnlock(meta, fingerprint, email) {
     var marker = deviceStore.getMarker();
     if (marker) {
       if (marker.vaultFingerprint !== fingerprint) {
@@ -157,13 +168,16 @@ define([
         });
       }
       return loadDeviceKey(fingerprint).then(function (dekKey) {
-        if (dekKey) return { dekKey: dekKey, secretKey: null, source: 'device' };
+        if (dekKey) {
+          syncRememberedEmail(email || accountEmail(), fingerprint);
+          return { dekKey: dekKey, secretKey: null, source: 'device' };
+        }
         return clearDeviceRecord().then(function () {
           return null;
         });
       });
     }
-    return migrateLegacyDevice(meta, fingerprint).then(function (migrated) {
+    return migrateLegacyDevice(meta, fingerprint, email).then(function (migrated) {
       if (migrated) return migrated;
       return clearDeviceRecord().then(function () {
         return null;
@@ -402,7 +416,7 @@ define([
       return crypto.vaultFingerprint(pending.envelope).then(function (fp) {
         var remember = options.rememberDevice !== false;
         var persist = remember
-          ? saveDeviceKey(pending.dekKey, fp).then(function () {})
+          ? saveDeviceKey(pending.dekKey, fp, pending.email).then(function () {})
           : Promise.resolve();
         return persist.then(function () {
           store.initEmpty(pending.dekKey);
@@ -485,7 +499,7 @@ define([
       if (!wasTrusted || !state.dekKey) {
         return { fingerprint: fp, trustedDeviceUpdated: false };
       }
-      return saveDeviceKey(state.dekKey, fp).then(function (saved) {
+      return saveDeviceKey(state.dekKey, fp, accountEmail()).then(function (saved) {
         if (!saved) {
           return clearDeviceRecord().then(function () {
             return { fingerprint: fp, trustedDeviceUpdated: false };
@@ -623,7 +637,7 @@ define([
       .then(function (fp) {
         var persist =
           options.rememberDevice !== false
-            ? saveDeviceKey(pending.dekKey, fp).then(function () {})
+            ? saveDeviceKey(pending.dekKey, fp, pending.email).then(function () {})
             : Promise.resolve();
         return persist.then(function () {
           return fp;
@@ -712,7 +726,7 @@ define([
       }
 
       return crypto.vaultFingerprint(envMeta).then(function (fp) {
-        return resolveDeviceUnlock(envMeta, fp)
+        return resolveDeviceUnlock(envMeta, fp, email)
           .then(function (unlocked) {
             var unlockPromise;
             if (unlocked) {
@@ -730,7 +744,7 @@ define([
                 .then(function () {
                   var persist = Promise.resolve();
                   if (opts.rememberDevice && unlockedResult.source === 'manual') {
-                    persist = saveDeviceKey(unlockedResult.dekKey, fp).then(function () {});
+                    persist = saveDeviceKey(unlockedResult.dekKey, fp, email).then(function () {});
                   }
                   return persist
                     .then(function () {
@@ -807,7 +821,7 @@ define([
           state.meta = envMeta;
           state.vaultFingerprint = fp;
           state.loaded = true;
-          return resolveDeviceUnlock(envMeta, fp).then(function (unlocked) {
+          return resolveDeviceUnlock(envMeta, fp, email).then(function (unlocked) {
             if (!unlocked) {
               state.status = 'locked';
               return { status: 'unlock', meta: envMeta };
@@ -893,7 +907,7 @@ define([
           .load(manual.dekKey)
           .then(function () {
             var persist = options.rememberDevice
-              ? saveDeviceKey(manual.dekKey, fp).then(function () {})
+              ? saveDeviceKey(manual.dekKey, fp, email).then(function () {})
               : Promise.resolve();
             return persist.then(function () {
               return finishReady(meta, manual.dekKey, manual.secretKey, email, fp, false).then(
@@ -1005,7 +1019,7 @@ define([
           }
           var meta = prep.meta;
           return crypto.vaultFingerprint(meta).then(function (fp) {
-            return resolveDeviceUnlock(meta, fp).then(function (unlocked) {
+            return resolveDeviceUnlock(meta, fp, email).then(function (unlocked) {
               if (!unlocked) {
                 return logoutToLogin('Sign in to unlock your data on this device.');
               }
@@ -1189,7 +1203,7 @@ define([
       ? Promise.resolve(fingerprint)
       : crypto.vaultFingerprint(envelope);
     return fingerprintPromise.then(function (fp) {
-      return saveDeviceKey(dekKey, fp).then(function (saved) {
+      return saveDeviceKey(dekKey, fp, accountEmail()).then(function (saved) {
         if (!saved) return null;
         if (state.status === 'ready') state.vaultFingerprint = fp;
         return { version: 2, vaultFingerprint: fp };
@@ -1210,6 +1224,33 @@ define([
   /** @returns {{version: number, vaultFingerprint: string}|null} v2 marker */
   function getTrustedDevice() {
     return deviceStore.getMarker();
+  }
+
+  /**
+   * Return the remembered account hint (email + fingerprint) when this browser
+   * has a valid v2 marker matching the hint; stale hints are removed.
+   * @returns {{email: string, vaultFingerprint: string}|null}
+   */
+  function getRememberedAccount() {
+    try {
+      if (typeof deviceStore.getRememberedAccount === 'function') {
+        return deviceStore.getRememberedAccount();
+      }
+      if (typeof deviceStore.getRememberedEmail === 'function') {
+        var email = deviceStore.getRememberedEmail();
+        var marker = deviceStore.getMarker();
+        return email && marker ? { email: email, vaultFingerprint: marker.vaultFingerprint } : null;
+      }
+    } catch (err) {
+      /* ignore */
+    }
+    return null;
+  }
+
+  /** @returns {string|null} */
+  function getRememberedEmail() {
+    var account = getRememberedAccount();
+    return account ? account.email : null;
   }
 
   return {
@@ -1241,5 +1282,7 @@ define([
     rememberDevice: rememberDevice,
     forgetDevice: forgetDevice,
     getTrustedDevice: getTrustedDevice,
+    getRememberedAccount: getRememberedAccount,
+    getRememberedEmail: getRememberedEmail,
   };
 });

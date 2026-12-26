@@ -71,7 +71,7 @@ describe('GET/PUT /api/vault', () => {
     const fetched = (await body(res)).data;
     expect(fetched).toEqual(saved);
 
-    const row = db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    const row = db.query('SELECT * FROM data_vault WHERE user_id = ?').get(auth.userId);
     expect(row.version).toBe(3);
     expect(row.salt).toBe(payload.salt);
     expect(JSON.stringify(row)).not.toContain('password');
@@ -193,9 +193,9 @@ describe('POST /api/vault/reset', () => {
   test('wrong password and unknown email return identical 401 INVALID_CREDENTIALS with no changes', async () => {
     const { db, req } = await setup();
     db.query(
-      `INSERT INTO data_vault (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
-       VALUES (1, 3, 'AES-GCM', '2SKD-PBKDF2-SHA-256+HKDF-SHA-256', 650000, ?, ?, ?, '2026-01-01', '2026-01-01')`
-    ).run(b64(16, 1), b64(12, 2), b64(48, 3));
+      `INSERT INTO data_vault (user_id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+       VALUES (?, 3, 'AES-GCM', '2SKD-PBKDF2-SHA-256+HKDF-SHA-256', 650000, ?, ?, ?, '2026-01-01', '2026-01-01')`
+    ).run(/* auth user id */ db.query('SELECT id FROM users LIMIT 1').get().id, b64(16, 1), b64(12, 2), b64(48, 3));
     const wrong = await req('POST', '/api/vault/reset', { email: 'me@example.com', password: 'wrong-passphrase-2026' });
     const unknown = await req('POST', '/api/vault/reset', { email: 'nobody@example.com', password: PASSWORD });
     expect(wrong.status).toBe(401);

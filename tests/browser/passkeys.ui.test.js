@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createSession } from '../../src/server/services/auth.js';
+import { createInvite } from '../../src/server/services/accounts.js';
 import { createEnv } from './env.js';
 import {
   FIXED_SECRET_KEY,
@@ -111,7 +112,20 @@ async function legacyDb() {
 }
 
 async function passkeyLoginFromLogin(env) {
+  if (env.$('#login-email')) env.type(env.$('#login-email'), EMAIL);
   env.click(env.$('#login-passkey-button'));
+}
+
+async function joinEnv(opts = {}) {
+  const db = opts.db || openDatabase(':memory:');
+  const invite = createInvite(db, { email: EMAIL });
+  const env = await createEnv({
+    hash: `#/join?code=${encodeURIComponent(invite.token)}&email=${encodeURIComponent(EMAIL)}`,
+    db,
+    auth: false,
+    ...(opts.webauthn === undefined ? {} : { webauthn: opts.webauthn }),
+  });
+  return { db, env, invite };
 }
 
 function fillPasswordForm(env, current, next, confirm, secretKey) {
@@ -164,6 +178,7 @@ function assertAllowedLocalStorage(env) {
   const keys = Object.keys(env.window.localStorage);
   const allowed = [
     clientCrypto.TRUSTED_DEVICE_STORAGE_KEY,
+    clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY,
     'buujai.activity.v1',
     'buujai.theme.v1',
   ];
@@ -172,7 +187,7 @@ function assertAllowedLocalStorage(env) {
 
 describe('023 setup stays password-based', () => {
   test('fresh setup does not call WebAuthn or show recovery codes; recovery kit flow lands signed in', async () => {
-    const env = await createEnv({ hash: '#/setup', auth: false });
+    const { db, env, invite } = await joinEnv();
     let createCalls = 0;
     const creds = env.window.navigator.credentials;
     const originalCreate = creds.create;
@@ -194,7 +209,12 @@ describe('023 setup stays password-based', () => {
     const setupCall = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/session/setup');
     expect(setupCall).toBeTruthy();
     const body = JSON.parse(setupCall.body);
-    expect(body).toEqual({ email: EMAIL, password: PASSWORD, userAgent: env.window.navigator.userAgent });
+    expect(body).toEqual({
+      email: EMAIL,
+      password: PASSWORD,
+      invite: invite.token,
+      userAgent: env.window.navigator.userAgent,
+    });
     expect(env.db.query('SELECT password_hash FROM users').get().password_hash).not.toBe('');
     expect(env.db.query('SELECT COUNT(*) AS c FROM webauthn_credentials').get().c).toBe(0);
     expect(env.db.query('SELECT COUNT(*) AS c FROM recovery_codes').get().c).toBe(0);
@@ -203,7 +223,7 @@ describe('023 setup stays password-based', () => {
   }, 30000);
 
   test('setup policy errors are local (no request) and unsupported WebAuthn still allows setup', async () => {
-    const env = await createEnv({ hash: '#/setup', auth: false });
+    const { env } = await joinEnv();
     fillSetup(env, EMAIL, 'x'.repeat(14), 'x'.repeat(14));
     env.click(env.$('#setup-submit'));
     let error = await env.waitFor(() => env.$('#auth-error'), { label: '14-char error' });
@@ -223,7 +243,7 @@ describe('023 setup stays password-based', () => {
     );
     expect(env.fetchLog.filter((f) => f.url === '/api/session/setup')).toHaveLength(0);
 
-    const unsupported = await createEnv({ hash: '#/setup', auth: false, webauthn: false });
+    const { env: unsupported } = await joinEnv({ webauthn: false });
     expect(unsupported.window.navigator.credentials).toBeFalsy();
     fillSetup(unsupported, EMAIL, PASSWORD, PASSWORD);
     unsupported.click(unsupported.$('#setup-submit'));
@@ -259,10 +279,11 @@ describe('023 passkey login and vault states', () => {
       'XXXXXXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX'
     );
     expect(env.$('#login-recovery-back').textContent.trim()).toBe('Back to passkey sign in');
-    expect(env.$('#login-email')).toBeNull();
-    expect(env.$('#login-password')).toBeNull();
-    expect(env.$('#login-secret-key')).toBeNull();
-    expect(env.$('#login-form')).toBeNull();
+    expect(env.$('#login-email')).toBeTruthy();
+    expect(env.$('#login-password')).toBeTruthy();
+    expect(env.$('#login-secret-key')).toBeTruthy();
+    expect(env.$('#login-form')).toBeTruthy();
+    expect(env.$('#login-passkey-button').textContent.trim()).toBe('Sign in with passkey');
   });
 
   test('remembered device passkey login unlocks directly with no vault prompt', async () => {
@@ -497,7 +518,7 @@ describe('023 passkey login and vault states', () => {
     assertWaitingHidden(env);
 
     let hold = env.authenticator.holdNext('get');
-    env.click(env.$('#login-passkey-button'));
+    await passkeyLoginFromLogin(env);
     await waitWaitingVisible(env);
     await env.waitFor(() => hold.isEntered(), { label: 'cancel login held' });
     hold.reject(Object.assign(new Error('cancelled'), { name: 'NotAllowedError' }));
@@ -511,7 +532,7 @@ describe('023 passkey login and vault states', () => {
     expect(env.$('#login-passkey-button')).toBeTruthy();
 
     hold = env.authenticator.holdNext('get');
-    env.click(env.$('#login-passkey-button'));
+    await passkeyLoginFromLogin(env);
     await waitWaitingVisible(env);
     await env.waitFor(() => hold.isEntered(), { label: 'verify error login held' });
     env.authenticator.set({ missingUV: true });
@@ -530,6 +551,7 @@ describe('023 passkey login and vault states', () => {
       label: 'passkey login panel unsupported',
     });
     assertWaitingHidden(unsupported);
+    unsupported.type(unsupported.$('#login-email'), EMAIL);
     unsupported.click(unsupported.$('#login-passkey-button'));
     const error = await unsupported.waitFor(() => unsupported.$('#auth-error'), {
       label: 'unsupported error',
@@ -545,11 +567,13 @@ describe('023 password account login and Settings passkey opt-in', () => {
     const { db } = await legacyDb();
     const loginEnv = await createEnv({ hash: '#/login', db, auth: false });
     await loginEnv.waitFor(() => loginEnv.$('#login-form'), { label: 'password login form' });
-    expect(loginEnv.$('#login-passkey-button')).toBeNull();
-    expect(loginEnv.$('#login-recovery-link')).toBeNull();
-    expect(loginEnv.$('#login-recovery-form')).toBeNull();
+    expect(loginEnv.$('#login-passkey-button')).toBeTruthy();
+    expect(loginEnv.$('#login-recovery-link')).toBeTruthy();
+    expect(loginEnv.$('#login-recovery-form')).toBeTruthy();
     expect(loginEnv.$('#login-email')).toBeTruthy();
     expect(loginEnv.$('#login-password')).toBeTruthy();
+    expect(loginEnv.$('#login-secret-key')).toBeTruthy();
+    expect(loginEnv.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
 
     const env = await createEnv({ hash: '#/settings', db });
     await env.waitFor(() => env.$('#passkeys-card') && env.$('#add-passkey-button'), { label: 'passkeys card' });
@@ -1040,8 +1064,9 @@ describe('023 passkey account Settings management', () => {
     await env.waitFor(() => env.$('#login-form'), { label: 'password login form after revert' });
     expect(env.$('#login-email')).toBeTruthy();
     expect(env.$('#login-password')).toBeTruthy();
-    expect(env.$('#login-passkey-button')).toBeNull();
-    expect(env.$('#login-passkey-panel')).toBeNull();
+    expect(env.$('#login-secret-key')).toBeTruthy();
+    expect(env.$('#login-passkey-button')).toBeTruthy();
+    expect(env.$('#login-passkey-panel')).toBeTruthy();
   }, 40000);
 
   test('last passkey removal modal uses the in-memory Secret Key note when unlocked with secrets', async () => {
@@ -1134,7 +1159,7 @@ describe('023 passkey account Settings management', () => {
     expect(changeCall.body).not.toContain(FIXED_SECRET_KEY);
     expect(changeCall.body).not.toContain(SECRET_FORMATTED);
     expect(env.fetchLog.some((f) => f.url === '/api/passkeys/step-up/options')).toBe(true);
-    const vaultRow = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    const vaultRow = env.db.query('SELECT * FROM data_vault WHERE user_id = ?').get(env.db.query('SELECT id FROM users LIMIT 1').get().id);
     const newFingerprint = await clientCrypto.vaultFingerprint(vaultRow);
     const vault = vaultFor(env);
     expect(vault.getVaultFingerprint()).toBe(newFingerprint);
@@ -1250,7 +1275,7 @@ describe('023 passkey sensitive action modals', () => {
     });
     expect(env.$('#delete-account-confirm').disabled).toBe(true);
     holdDeleteAccountGet.resolve();
-    await env.waitFor(() => env.$('#setup-form'), { label: 'navigated to setup after account delete', timeout: 15000 });
+    await env.waitFor(() => env.$('#setup-form'), { label: 'navigated to join after account delete', timeout: 15000 });
     await waitWaitingHidden(env);
     expect(env.db.query('SELECT COUNT(*) AS c FROM users').get().c).toBe(0);
     const call = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/account/delete');

@@ -1,6 +1,6 @@
 # 028 — Multi-account support (invite-only, operator-managed)
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `004-auth.md`, `010-zero-knowledge-encryption.md`,
 > `011-account-sessions-and-auth-refinements.md`,
@@ -21,6 +21,16 @@
 >   `authMode` / `vaultExists` / `migrationRequired` to unauthenticated
 >   visitors.
 > Related: `docs/style-guide.md`, `AGENTS.md`.
+>
+> **Revised by `029-remembered-device-and-operator-cli.md`** — the login page
+> no longer always renders the Secret Key field: a remembered device stores a
+> non-secret email hint (`buujai.rememberedAccount.v1`) that prefills the login
+> email and hides `#login-secret-key-group`/`#login-remember-device` for that
+> account; `#login-invite-only` is removed; the operator CLI's `list` includes
+> pending invites, `revoke-invite` takes an email or id, `invite` replaces a
+> pending invite and accepts `--email`, invite ids are labelled, invite links
+> always print with a default base URL, and `fly.toml` sets
+> `BUUJAI_PUBLIC_URL`. Read `029` as authoritative where it differs.
 
 ## Summary & motivation
 
@@ -36,9 +46,9 @@ request and filters every query by it. One account can never read, change or
 delete another account's data.
 
 The product is **invite-only**: there is no self-serve signup and **no global
-admin account or admin web UI**. Management is an operator CLI run on the server
-(via `fly ssh console` in production), authenticated by having shell access to
-the server and its SQLite file. The operator can create/revoke invites, list
+admin account or admin web UI**. Management is an operator CLI run on the
+deployment's server, authenticated by having shell access to the server and its
+SQLite file. The operator can create/revoke invites, list
 accounts, suspend/unsuspend and delete accounts. The operator never sees
 plaintext data — the zero-knowledge model is unchanged. Each account keeps its
 own email-bound `2SKD(password, Secret Key, email)` vault, so the data model
@@ -124,10 +134,9 @@ must be fully green before any invite is shared.
 
 ### Flow A — Operator creates an invite (no HTTP)
 
-1. The operator runs the CLI against the deployment database, e.g. on Fly:
-   `fly ssh console -C "bun src/server/cli/accounts.js invite --email friend@example.com --base-url https://<app>.fly.dev"`.
-   (On a dev machine: `BUUJAI_DB=tmp/dev.sqlite bun run accounts -- invite ...`;
-   never point the CLI at the real `buujai.sqlite` in tests.)
+1. The operator runs the CLI against the deployment database, e.g. on a dev
+   machine: `BUUJAI_DB=tmp/dev.sqlite bun run accounts -- invite --email friend@example.com`
+   (never point the CLI at the real `buujai.sqlite` in tests).
 2. The CLI validates the email (trimmed/lower-cased), refuses if an account
    with that email already exists or an unexpired pending invite for that email
    already exists, generates a 32-byte random token (base64url), and stores
@@ -206,8 +215,7 @@ must be fully green before any invite is shared.
   `active`.
 - `delete <email> --yes` permanently deletes only that account's data (see
   Flow F/§CLI). Without `--yes` it refuses (exit 2) and changes nothing.
-- The operator performs these commands through `fly ssh console` in production.
-  No admin account or admin screen exists.
+- No admin account or admin screen exists.
 
 ### Flow F — Suspended account
 
@@ -710,9 +718,7 @@ are CLI only).
   injected `now`). The CLI lives under `src/` so the existing Dockerfile
   (`COPY src ./src`) includes it with **no image or `.dockerignore` change**.
 - `package.json`: add `"accounts": "bun src/server/cli/accounts.js"` for local
-  use (`bun run accounts -- <command> ...`). Production runs
-  `bun src/server/cli/accounts.js <command> ...` from `/app` via
-  `fly ssh console`.
+  contributor use (`bun run accounts -- <command> ...`).
 - Database target: `process.env.BUUJAI_DB || 'buujai.sqlite'` (same as the
   server); the production image sets `BUUJAI_DB=/data/buujai.sqlite`. Use
   `openDatabase(path)` (runs pending migrations, `busy_timeout`) when the CLI

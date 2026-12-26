@@ -4,23 +4,42 @@ import { hashPassword } from '../../src/server/services/auth.js';
 import { seedUser } from '../helpers/auth.js';
 import { createEnv } from './env.js';
 import { ensureFixtureVault } from './crypto-fixtures.js';
-import { clientCrypto } from './fixtures.js';
+import {
+  FIXED_SECRET_KEY,
+  FIXTURE_PASSWORD,
+  clientCrypto,
+  seedPasskeyUser,
+  seedVault,
+  storeFor,
+} from './fixtures.js';
 
 const EMAIL = 'me@example.com';
 const PASSWORD = 'test-passphrase-2026';
 
 async function accountDb(opts = {}) {
   const db = openDatabase(':memory:');
-  const passwordHash = await hashPassword(PASSWORD);
-  seedUser(db, { email: EMAIL, passwordHash });
-  if (opts.withVault) await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD });
+  const passwordHash = await hashPassword(opts.password || PASSWORD);
+  const user = seedUser(db, {
+    email: opts.email || EMAIL,
+    passwordHash,
+    status: opts.status || 'active',
+  });
+  if (opts.withVault) {
+    await ensureFixtureVault(db, {
+      email: user.email,
+      password: opts.password || PASSWORD,
+      userId: user.id,
+    });
+  }
   return db;
 }
 
 function fillLogin(env, email, password, secretKey) {
   env.type(env.$('#login-email'), email);
   env.type(env.$('#login-password'), password);
-  if (secretKey !== undefined && env.$('#login-secret-key')) env.type(env.$('#login-secret-key'), secretKey);
+  if (secretKey !== undefined && env.$('#login-secret-key')) {
+    env.type(env.$('#login-secret-key'), secretKey);
+  }
 }
 
 function fillSetup(env, email, password, confirm) {
@@ -37,18 +56,57 @@ async function confirmRecoveryKit(env) {
   await env.waitFor(() => env.$('#recovery-kit-modal') === null, { label: 'recovery kit closed', timeout: 12000 });
 }
 
-describe('004/010 auth — UI acceptance', () => {
-  test('fresh database boots to #/setup at any hash and renders #setup-form without a zero-knowledge block', async () => {
+describe('004/010/028 auth — UI acceptance', () => {
+  test('fresh database boots to #/login with no invite-only note and the new-device fields', async () => {
     const env = await createEnv({ hash: '#/reports/2026', auth: false });
-    expect(env.window.location.hash).toBe('#/setup');
-    expect(env.$('#setup-form')).toBeTruthy();
-    expect(env.$('#setup-email')).toBeTruthy();
-    expect(env.$('#setup-zk-note')).toBeNull();
-    expect(env.$('#auth-hero-zk')).toBeNull();
+    expect(env.window.location.hash).toBe('#/login?next=%2Freports%2F2026');
+    expect(env.$('#login-form')).toBeTruthy();
+    expect(env.$('#login-email')).toBeTruthy();
+    expect(env.$('#login-password')).toBeTruthy();
+    expect(env.$('#login-secret-key-group')).toBeTruthy();
+    expect(env.$('#login-secret-key')).toBeTruthy();
+    expect(env.$('#login-remember-device')).toBeTruthy();
+    expect(env.$('#login-passkey-panel')).toBeTruthy();
+    expect(env.$('#login-passkey-button')).toBeTruthy();
+    expect(env.$('#login-recovery-link')).toBeTruthy();
+    expect(env.$('#login-invite-only')).toBeNull();
+    expect(env.$('#login-email').value).toBe('');
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remember-device').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(true);
+    expect(env.$('#setup-form')).toBeNull();
   });
 
-  test('a matching setup form opens the recovery kit, creates the vault and lands on the app shell', async () => {
-    const env = await createEnv({ hash: '#/setup', auth: false });
+  test('#/join renders #setup-form without a zero-knowledge block; #/setup redirects to #/join', async () => {
+    const db = openDatabase(':memory:');
+    const invite = (await import('../../src/server/services/accounts.js')).createInvite(db, {
+      email: EMAIL,
+    });
+    const env = await createEnv({
+      hash: `#/join?code=${encodeURIComponent(invite.token)}&email=${encodeURIComponent(EMAIL)}`,
+      db,
+      auth: false,
+    });
+    expect(env.$('#setup-form')).toBeTruthy();
+    expect(env.$('#setup-email').value).toBe(EMAIL);
+    expect(env.$('#setup-zk-note')).toBeNull();
+    expect(env.$('#auth-hero-zk')).toBeNull();
+
+    const env2 = await createEnv({ hash: '#/setup', auth: false });
+    expect(env2.window.location.hash).toBe('#/join');
+    expect(env2.$('#setup-form')).toBeTruthy();
+    expect(env2.$('#login-form')).toBeNull();
+  });
+
+  test('join with a matching form opens the recovery kit, creates the vault and lands on the app shell', async () => {
+    const db = openDatabase(':memory:');
+    const { createInvite } = await import('../../src/server/services/accounts.js');
+    const invite = createInvite(db, { email: EMAIL });
+    const env = await createEnv({
+      hash: `#/join?code=${encodeURIComponent(invite.token)}&email=${encodeURIComponent(EMAIL)}`,
+      db,
+      auth: false,
+    });
     fillSetup(env, EMAIL, PASSWORD, PASSWORD);
     env.click(env.$('#setup-submit'));
 
@@ -65,6 +123,7 @@ describe('004/010 auth — UI acceptance', () => {
     const setupCall = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/session/setup');
     expect(setupCall).toBeTruthy();
     expect(JSON.parse(setupCall.body).userAgent).toBe(env.window.navigator.userAgent);
+    expect(JSON.parse(setupCall.body).invite).toBe(invite.token);
     expect(env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/vault')).toBe(true);
     expect(env.$('#nav-user-email').textContent.trim()).toBe(EMAIL);
     await env.waitFor(() => env.$('#report-year'), { label: 'app shell / report view rendered', timeout: 8000 });
@@ -81,7 +140,7 @@ describe('004/010 auth — UI acceptance', () => {
   }, 25000);
 
   test('mismatching passwords show an error without calling the setup API', async () => {
-    const env = await createEnv({ hash: '#/setup', auth: false });
+    const env = await createEnv({ hash: '#/join', auth: false });
     fillSetup(env, EMAIL, PASSWORD, 'password456');
     env.click(env.$('#setup-submit'));
     const error = await env.waitFor(() => env.$('#auth-error'), { label: 'auth error' });
@@ -89,8 +148,8 @@ describe('004/010 auth — UI acceptance', () => {
     expect(env.fetchLog.filter((f) => f.url === '/api/session/setup')).toHaveLength(0);
   });
 
-  test('a 14-character setup password shows the 15-character minimum without calling setup', async () => {
-    const env = await createEnv({ hash: '#/setup', auth: false });
+  test('a 14-character join password shows the 15-character minimum without calling setup', async () => {
+    const env = await createEnv({ hash: '#/join', auth: false });
     expect(env.$('#setup-password').closest('.mb-3').textContent).toContain(
       'Use at least 15 characters. A passphrase or password-manager phrase works well.'
     );
@@ -134,6 +193,262 @@ describe('004/010 auth — UI acceptance', () => {
     expect(env.$('#recovery-kit-modal')).toBeNull();
   });
 
+  test('a suspended account shows the server error and stays on #/login', async () => {
+    const db = await accountDb({ status: 'suspended' });
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    fillLogin(env, EMAIL, PASSWORD);
+    env.click(env.$('#login-submit'));
+    const error = await env.waitFor(() => env.$('#auth-error'), { label: 'suspended error', timeout: 3000 });
+    expect(error.textContent).toBe('This account has been suspended.');
+    expect(env.window.location.hash.indexOf('#/login')).toBe(0);
+    expect(env.$('#login-form')).toBeTruthy();
+  });
+
+  test('password login with the correct Secret Key on an unremembered device reaches the app; missing key shows the reset path', async () => {
+    const db = await accountDb({ withVault: true });
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    fillLogin(env, EMAIL, PASSWORD, '');
+    env.click(env.$('#login-submit'));
+    let error = await env.waitFor(() => env.$('#auth-error'), { label: 'missing secret error', timeout: 10000 });
+    expect(error.textContent).toContain('Incorrect password or Secret Key.');
+    expect(env.$('#login-reset-data')).toBeTruthy();
+    expect(env.window.location.hash.indexOf('#/login')).toBe(0);
+
+    fillLogin(env, EMAIL, PASSWORD, FIXED_SECRET_KEY);
+    env.click(env.$('#login-submit'));
+    await env.waitFor(() => env.$('#nav-user-email'), { label: 'login with secret key', timeout: 15000 });
+    const body = env.fetchLog
+      .filter((f) => f.method === 'GET' && f.url.indexOf('/api/records') === 0)
+      .map((f) => f.body || '')
+      .join('');
+    expect(body).not.toContain('user_id');
+    expect(body).not.toContain('owner');
+  }, 30000);
+
+  test('password login on a remembered device works with the Secret Key field left blank', async () => {
+    const db = await accountDb({ withVault: true });
+    const user = db.query('SELECT id FROM users WHERE email = ?').get(EMAIL);
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    await seedVault(env, { email: EMAIL, userId: user.id, password: PASSWORD });
+    fillLogin(env, EMAIL, PASSWORD, '');
+    env.click(env.$('#login-submit'));
+    await env.waitFor(() => env.$('#nav-user-email'), { label: 'remembered device login', timeout: 15000 });
+    expect(storeFor(env).isReady()).toBe(true);
+  }, 30000);
+
+  test('remembered device login prefills email, hides Secret Key + remember and succeeds with password only', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await env.waitFor(() => storeFor(env).isReady(), { label: 'fixture store ready' });
+    const logout = await env.waitFor(() => env.$('#logout-button'), { label: 'logout button' });
+    env.click(logout);
+    await env.waitFor(() => env.$('#login-form'), { label: 'login form after logout' });
+    expect(env.window.location.hash).toBe('#/login');
+    expect(env.$('#login-email').value).toBe(env.email);
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-remember-device').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-remember-device-group').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remembered-note').textContent.trim()).toBe(
+      'Secret Key not needed on this remembered device.'
+    );
+    expect(env.$('#login-invite-only')).toBeNull();
+    const sessionState = env.loader.load('util/session').getState();
+    expect(sessionState.authenticated).toBe(false);
+    expect(sessionState.authMode).toBeNull();
+
+    env.type(env.$('#login-password'), env.password);
+    env.click(env.$('#login-submit'));
+    await env.waitFor(() => env.$('#nav-user-email'), { label: 'remembered password login', timeout: 15000 });
+    expect(env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/session/login')).toBe(true);
+    expect(env.$('#auth-error')).toBeNull();
+    expect(env.$('#login-form')).toBeNull();
+    expect(env.loader.load('components/vault').getSecretKey()).toBeNull();
+    await env.waitFor(() => storeFor(env).isReady(), { label: 'store ready after remembered login' });
+    const hint = JSON.parse(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY));
+    expect(hint).toEqual({
+      version: 1,
+      email: env.email,
+      vaultFingerprint: env.fixture.fingerprint,
+    });
+  }, 30000);
+
+  test('editing login email toggles remembered visibility and clears a typed Secret Key on revert', async () => {
+    const env = await createEnv({ hash: '#/transactions' });
+    const logout = await env.waitFor(() => env.$('#logout-button'), { label: 'logout button' });
+    env.click(logout);
+    await env.waitFor(() => env.$('#login-form'), { label: 'login form' });
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(false);
+
+    env.type(env.$('#login-email'), 'other@example.com');
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remember-device').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(true);
+
+    env.type(env.$('#login-secret-key'), FIXED_SECRET_KEY);
+    env.type(env.$('#login-email'), '  ' + env.email.toUpperCase() + ' ');
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-remember-device').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-secret-key').value).toBe('');
+
+    env.type(env.$('#login-email'), 'other@example.com');
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remember-device').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(true);
+  }, 20000);
+
+  test('failed remembered-device unlock keeps the email, clears the device record + hint and allows Secret Key retry', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await env.waitFor(() => storeFor(env).isReady(), { label: 'fixture store ready' });
+    const logout = await env.waitFor(() => env.$('#logout-button'), { label: 'logout button' });
+    env.deviceStore.deleteKey();
+    env.click(logout);
+    await env.waitFor(() => env.$('#login-form'), { label: 'login form' });
+    expect(env.$('#login-email').value).toBe(env.email);
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(true);
+
+    env.type(env.$('#login-password'), env.password);
+    env.click(env.$('#login-submit'));
+    const error = await env.waitFor(() => env.$('#auth-error'), { label: 'unlock error', timeout: 10000 });
+    expect(error.textContent).toContain('Incorrect password or Secret Key.');
+    expect(env.$('#login-reset-data')).toBeTruthy();
+    expect(env.$('#login-email').value).toBe(env.email);
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remember-device').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(true);
+    expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
+    expect(storeFor(env).count()).toBe(0);
+
+    env.type(env.$('#login-secret-key'), clientCrypto.formatSecretKey(env.fixture.secretKey));
+    env.check(env.$('#login-remember-device'), true);
+    env.type(env.$('#login-password'), env.password);
+    env.click(env.$('#login-submit'));
+    await env.waitFor(() => env.$('#nav-user-email'), { label: 'retry login with Secret Key', timeout: 15000 });
+    const hint = JSON.parse(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY));
+    expect(hint).toEqual({
+      version: 1,
+      email: env.email,
+      vaultFingerprint: env.fixture.fingerprint,
+    });
+    const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
+    expect(marker).toEqual({ version: 2, vaultFingerprint: env.fixture.fingerprint });
+    expect(env.deviceStore.getRecord()).toBeTruthy();
+    expect(env.deviceStore.getRecord().dekKey.extractable).toBe(false);
+  }, 35000);
+
+  test('legacy v2 marker without a hint shows the Secret Key field, then records the hint after device-key login', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await env.waitFor(() => storeFor(env).isReady(), { label: 'fixture store ready' });
+    env.window.localStorage.removeItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY);
+    const logout = await env.waitFor(() => env.$('#logout-button'), { label: 'logout button' });
+    env.click(logout);
+    await env.waitFor(() => env.$('#login-form'), { label: 'login form' });
+    expect(env.$('#login-email').value).toBe('');
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remember-device').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(true);
+
+    env.type(env.$('#login-email'), env.email);
+    env.type(env.$('#login-password'), env.password);
+    env.click(env.$('#login-submit'));
+    await env.waitFor(() => env.$('#nav-user-email'), { label: 'device-key login upgrades hint', timeout: 15000 });
+    const hint = JSON.parse(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY));
+    expect(hint).toEqual({
+      version: 1,
+      email: env.email,
+      vaultFingerprint: env.fixture.fingerprint,
+    });
+
+    env.click(env.$('#logout-button'));
+    await env.waitFor(() => env.$('#login-form'), { label: 'login after upgraded hint logout' });
+    expect(env.$('#login-email').value).toBe(env.email);
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(false);
+  }, 35000);
+
+  test('marker/hint fingerprint mismatch clears marker, key and hint without prefilling', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await env.waitFor(() => storeFor(env).isReady(), { label: 'fixture store ready' });
+    const hint = JSON.parse(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY));
+    env.window.localStorage.setItem(
+      clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY,
+      JSON.stringify({ ...hint, vaultFingerprint: 'f'.repeat(64) })
+    );
+    const logout = await env.waitFor(() => env.$('#logout-button'), { label: 'logout button' });
+    env.click(logout);
+    await env.waitFor(() => env.$('#login-form'), { label: 'login form after mismatch' });
+    expect(env.$('#login-email').value).toBe('');
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(true);
+    expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
+  }, 20000);
+
+  test('remembered passkey account prefills email after logout and logs in without typing', async () => {
+    const db = openDatabase(':memory:');
+    const seeded = await seedPasskeyUser(db, { email: EMAIL });
+    await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD, userId: seeded.userId });
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    await seedVault(env, { email: EMAIL, userId: seeded.userId, password: PASSWORD });
+    await env.goto('#/join');
+    await env.goto('#/login');
+    await env.waitFor(() => env.$('#login-form'), { label: 'login form with remembered hint' });
+    expect(env.$('#login-email').value).toBe(EMAIL);
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(false);
+
+    env.click(env.$('#login-passkey-button'));
+    await env.waitFor(() => env.$('#nav-user-email'), { label: 'remembered passkey login', timeout: 15000 });
+    const optCall = env.fetchLog.find((f) => f.url === '/api/session/passkey/options');
+    expect(optCall).toBeTruthy();
+    expect(JSON.parse(optCall.body)).toEqual({ email: EMAIL });
+    expect(env.$('#vault-unlock-form')).toBeNull();
+  }, 30000);
+
+  test('passkey login on #/login requires an email and sends it in passkeyOptions; empty email makes no fetch', async () => {
+    const db = openDatabase(':memory:');
+    const seeded = await seedPasskeyUser(db, { email: EMAIL });
+    await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD, userId: seeded.userId });
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    await seedVault(env, { email: EMAIL, userId: seeded.userId, password: PASSWORD });
+
+    env.click(env.$('#login-passkey-button'));
+    const error = await env.waitFor(() => env.$('#auth-error'), { label: 'email required error' });
+    expect(error.textContent).toBe('Enter your email address first.');
+    expect(env.fetchLog.some((f) => f.url === '/api/session/passkey/options')).toBe(false);
+
+    env.type(env.$('#login-email'), EMAIL);
+    env.click(env.$('#login-passkey-button'));
+    await env.waitFor(() => env.$('#nav-user-email'), { label: 'passkey login completes', timeout: 15000 });
+    const optCall = env.fetchLog.find((f) => f.url === '/api/session/passkey/options');
+    expect(optCall).toBeTruthy();
+    expect(JSON.parse(optCall.body)).toEqual({ email: EMAIL });
+    expect(JSON.parse(optCall.body).user_id).toBeUndefined();
+  }, 30000);
+
+  test('recovery code login sends only { code } and reaches the app', async () => {
+    const db = openDatabase(':memory:');
+    const seeded = await seedPasskeyUser(db, { email: EMAIL });
+    await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD, userId: seeded.userId });
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    await seedVault(env, { email: EMAIL, userId: seeded.userId, password: PASSWORD });
+    env.click(env.$('#login-recovery-link'));
+    await env.waitFor(() => !env.$('#login-recovery-form').classList.contains('d-none'), {
+      label: 'recovery form visible',
+    });
+    expect(env.$('#login-passkey-panel').classList.contains('d-none')).toBe(true);
+    env.type(env.$('#login-recovery-code'), seeded.recoveryCodes[0]);
+    env.click(env.$('#login-recovery-submit'));
+    await env.waitFor(() => env.$('#nav-user-email'), { label: 'recovery login completes', timeout: 15000 });
+    const call = env.fetchLog.find((f) => f.url === '/api/session/recovery/login');
+    expect(call).toBeTruthy();
+    expect(JSON.parse(call.body)).toEqual({ code: seeded.recoveryCodes[0] });
+  }, 30000);
+
   test('logout calls the API, clears data, navigates to #/login and protected visits redirect', async () => {
     const env = await createEnv({ hash: '#/import' });
     const logout = await env.waitFor(() => env.$('#logout-button'), { label: 'logout button' });
@@ -159,12 +474,12 @@ describe('004/010 auth — UI acceptance', () => {
     expect(env.window.location.hash.indexOf('#/login')).toBe(0);
   });
 
-  test('#/setup redirects to #/login when an account exists but is unauthenticated', async () => {
+  test('#/setup redirects to #/join when an account exists but is unauthenticated', async () => {
     const db = await accountDb();
     const env = await createEnv({ hash: '#/setup', db, auth: false });
-    expect(env.window.location.hash).toBe('#/login');
-    expect(env.$('#setup-form')).toBeNull();
-    expect(env.$('#login-form')).toBeTruthy();
+    expect(env.window.location.hash).toBe('#/join');
+    expect(env.$('#setup-form')).toBeTruthy();
+    expect(env.$('#login-form')).toBeNull();
   });
 
   test('#/setup redirects to #/ when already authenticated', async () => {

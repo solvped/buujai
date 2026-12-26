@@ -2,15 +2,18 @@
   {{> auth-hero showZk=false}}
   <section class="auth-panel">
     <div class="auth-card">
-      <h1 class="auth-title">Create your Buujai account</h1>
-      <p class="auth-subtitle">Set up your local account to start tracking your spending.</p>
+      <h1 class="auth-title">Join Buujai</h1>
+      <p class="auth-subtitle">Create your account with your invite.</p>
+      {{#if notice}}
+        <div id="auth-notice" class="alert alert-warning">{{notice}}</div>
+      {{/if}}
       {{#if error}}
         <div id="auth-error" class="alert alert-danger">{{error}}</div>
       {{/if}}
       <form id="setup-form" novalidate>
         <div class="mb-3">
           <label class="form-label" for="setup-email">Email</label>
-          <input type="email" class="form-control" id="setup-email" autocomplete="username" />
+          <input type="email" class="form-control" id="setup-email" autocomplete="username" value="{{email}}" />
         </div>
         <div class="mb-3">
           <label class="form-label" for="setup-currency">Currency</label>

@@ -140,11 +140,12 @@ define(function () {
     get: function () {
       return request('GET', '/api/session');
     },
-    /** @param {{email: string, password: string}} payload */
+    /** @param {{email: string, password: string, invite: string}} payload */
     setup: function (payload) {
       return request('POST', '/api/session/setup', {
         email: payload.email,
         password: payload.password,
+        invite: payload && payload.invite !== undefined ? payload.invite : '',
         userAgent:
           payload && typeof payload.userAgent === 'string' ? payload.userAgent : browserUserAgent(),
       });
@@ -168,8 +169,11 @@ define(function () {
     activity: function () {
       return request('POST', '/api/session/activity');
     },
-    passkeyOptions: function () {
-      return request('POST', '/api/session/passkey/options', {});
+    /** @param {{email: string}} payload */
+    passkeyOptions: function (payload) {
+      return request('POST', '/api/session/passkey/options', {
+        email: payload && payload.email !== undefined ? payload.email : '',
+      });
     },
     /** @param {{challengeId: string, response: object}} payload */
     passkeyVerify: function (payload) {

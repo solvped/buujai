@@ -237,9 +237,9 @@ async function insertEncryptedDirect(ctx, id, payload) {
   const env = await ctx.crypto.encryptRecord(id, payload, ctx.fixture.dekKey);
   ctx.db
     .query(
-      'INSERT OR REPLACE INTO encrypted_records (id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?)'
+      'INSERT OR REPLACE INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)'
     )
-    .run(id, env.iv, env.ciphertext, '2026-12-01T00:00:00.000Z');
+    .run(ctx.harness.auth.userId, id, env.iv, env.ciphertext, '2026-12-01T00:00:00.000Z');
   return { iv: env.iv, ciphertext: env.ciphertext };
 }
 
@@ -749,10 +749,18 @@ export function createScenarios(ctx) {
     }
     // Seed the throwaway rows for this sample outside the timed request.
     const insert = ctx.db.prepare(
-      'INSERT OR REPLACE INTO encrypted_records (id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?)'
+      'INSERT OR REPLACE INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)'
     );
     const seedRun = ctx.db.transaction((list) => {
-      for (const row of list) insert.run(row.id, row.iv, row.ciphertext, '2026-12-01T00:00:00.000Z');
+      for (const row of list) {
+        insert.run(
+          ctx.harness.auth.userId,
+          row.id,
+          row.iv,
+          row.ciphertext,
+          '2026-12-01T00:00:00.000Z'
+        );
+      }
     });
     seedRun(ctx.shared.apiDelete500Rows);
     const body = { puts: [], deletes: ids };

@@ -7,6 +7,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAmdLoader } from './amd.js';
+import { hashPassword } from '../../src/server/services/auth.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const loader = createAmdLoader({
@@ -91,6 +92,28 @@ export function defaultEmailForDb(db) {
 }
 
 /**
+ * Resolve an owner user id: explicit id, else the user with the given email,
+ * else the lowest-id (first) user.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number|string|null} [userId]
+ * @param {string|null} [email]
+ * @returns {number|null}
+ */
+export function resolveOwnerId(db, userId, email) {
+  if (userId !== undefined && userId !== null && userId !== '') return Number(userId);
+  try {
+    if (email) {
+      const byEmail = db.query('SELECT id FROM users WHERE email = ?').get(String(email).trim().toLowerCase());
+      if (byEmail) return Number(byEmail.id);
+    }
+    const row = db.query('SELECT id FROM users ORDER BY id LIMIT 1').get();
+    return row ? Number(row.id) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * @param {import('bun:sqlite').Database} db
  * @returns {boolean}
  */
@@ -105,25 +128,64 @@ export function migrationPending(db) {
 
 /**
  * @param {import('bun:sqlite').Database} db
+ * @param {number|string|null} [userId]
+ * @param {string|null} [email]
  * @returns {object|null}
  */
-export function readVaultRow(db) {
+export function readVaultRow(db, userId = null, email = null) {
   try {
-    return db.query('SELECT * FROM data_vault WHERE id = 1').get() || null;
+    const ownerId = resolveOwnerId(db, userId, email);
+    if (ownerId === null) return null;
+    return db.query('SELECT * FROM data_vault WHERE user_id = ?').get(ownerId) || null;
   } catch {
     return null;
   }
 }
 
+/** @type {Promise<string>|null} */
+let fixtureHashPromise = null;
+function fixturePasswordHash() {
+  if (!fixtureHashPromise) fixtureHashPromise = hashPassword(FIXTURE_PASSWORD_DEFAULT);
+  return fixtureHashPromise;
+}
+
+/**
+ * Ensure a default fixture owner exists when a test seeds data before
+ * createEnv() creates its authenticated account.
+ * @param {import('bun:sqlite').Database} db
+ * @param {string} email
+ * @returns {Promise<number>}
+ */
+async function ensureOwnerForFixture(db, email) {
+  const normalized = String(email || DEFAULT_FIXTURE_EMAIL).trim().toLowerCase();
+  const existing = db.query('SELECT id FROM users WHERE email = ?').get(normalized);
+  if (existing) return Number(existing.id);
+  const passwordHash = await fixturePasswordHash();
+  const now = new Date().toISOString();
+  const inserted = db
+    .query(
+      "INSERT INTO users (email, password_hash, created_at, status, last_active_at) VALUES (?, ?, ?, 'active', ?)"
+    )
+    .run(normalized, passwordHash, now, now);
+  return Number(inserted.lastInsertRowid);
+}
+
 /**
  * Insert (or replace) the fixture v3 vault row and return the fixture.
  * @param {import('bun:sqlite').Database} db
- * @param {{email?: string, password?: string}} [opts]
+ * @param {{email?: string, password?: string, userId?: number}} [opts]
  */
 export async function ensureFixtureVault(db, opts = {}) {
-  const email = String(opts.email || defaultEmailForDb(db)).trim().toLowerCase();
+  let email = opts.email;
+  if (!email && opts.userId !== undefined && opts.userId !== null) {
+    const row = db.query('SELECT email FROM users WHERE id = ?').get(opts.userId);
+    if (row && row.email) email = row.email;
+  }
+  email = String(email || defaultEmailForDb(db)).trim().toLowerCase();
   const password = opts.password || FIXTURE_PASSWORD_DEFAULT;
-  const existing = readVaultRow(db);
+  let ownerId = resolveOwnerId(db, opts.userId, email);
+  if (ownerId === null) ownerId = await ensureOwnerForFixture(db, email);
+  const existing = readVaultRow(db, ownerId);
   if (existing) {
     let fingerprint = null;
     try {
@@ -137,30 +199,47 @@ export async function ensureFixtureVault(db, opts = {}) {
     return null;
   }
   const fixture = await getFixtureVault(email, password);
-  insertFixtureVault(db, fixture);
+  insertFixtureVault(db, fixture, ownerId);
   return fixture;
 }
 
 /**
  * @param {import('bun:sqlite').Database} db
  * @param {object} fixture
+ * @param {number} [userId]
  */
-export function insertFixtureVault(db, fixture) {
+export function insertFixtureVault(db, fixture, userId) {
   const now = new Date().toISOString();
+  const ownerId = resolveOwnerId(db, userId, fixture && fixture.email);
+  if (ownerId === null) throw new Error('No owner user exists for fixture vault');
   const e = fixture.envelope;
   db.query(
     `INSERT OR REPLACE INTO data_vault
-       (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
-     VALUES (1, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM data_vault WHERE id = 1), ?), ?)`
-  ).run(e.version, e.alg, e.kdf, e.iterations, e.salt, e.iv, e.ciphertext, now, now);
+       (user_id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM data_vault WHERE user_id = ?), ?), ?)`
+  ).run(
+    ownerId,
+    e.version,
+    e.alg,
+    e.kdf,
+    e.iterations,
+    e.salt,
+    e.iv,
+    e.ciphertext,
+    ownerId,
+    now,
+    now
+  );
 }
 
 /**
  * Look up the fixture keys for an existing fixture vault row.
  * @param {import('bun:sqlite').Database} db
+ * @param {number} [userId]
+ * @param {string} [email]
  */
-export async function fixtureForDb(db) {
-  const row = readVaultRow(db);
+export async function fixtureForDb(db, userId = null, email = null) {
+  const row = readVaultRow(db, userId, email);
   if (!row) return null;
   const fingerprint = await clientCrypto.vaultFingerprint(row);
   return fixtureByFingerprint.get(fingerprint) || null;
@@ -171,8 +250,8 @@ export async function fixtureForDb(db) {
  * @param {object} deviceStore injected fake components/device-key-store
  * @param {object} fixture
  */
-export function writeFixtureDeviceKey(deviceStore, fixture) {
-  return deviceStore.save(fixture.dekKey, fixture.fingerprint);
+export function writeFixtureDeviceKey(deviceStore, fixture, email) {
+  return deviceStore.save(fixture.dekKey, fixture.fingerprint, email || fixture.email);
 }
 
 /**
@@ -206,9 +285,11 @@ export async function insertEncryptedRecord(db, fixture, kind, fields, opts = {}
   const payload = Object.assign({ v: 1, kind }, fields);
   const envelope = await clientCrypto.encryptRecord(id, payload, fixture.dekKey);
   const now = new Date().toISOString();
+  const ownerId = resolveOwnerId(db, opts.userId, fixture && fixture.email);
+  if (ownerId === null) throw new Error('No owner user exists for encrypted record');
   db.query(
-    `INSERT OR REPLACE INTO encrypted_records (id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?)`
-  ).run(id, envelope.iv, envelope.ciphertext, now);
+    `INSERT OR REPLACE INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)`
+  ).run(ownerId, id, envelope.iv, envelope.ciphertext, now);
   return id;
 }
 
@@ -218,8 +299,12 @@ export async function insertEncryptedRecord(db, fixture, kind, fields, opts = {}
  * @param {object} fixture
  * @param {string} id
  */
-export async function readEncryptedRecord(db, fixture, id) {
-  const row = db.query('SELECT * FROM encrypted_records WHERE id = ?').get(id);
+export async function readEncryptedRecord(db, fixture, id, userId) {
+  const ownerId = resolveOwnerId(db, userId, fixture && fixture.email);
+  const row =
+    ownerId === null
+      ? null
+      : db.query('SELECT * FROM encrypted_records WHERE user_id = ? AND id = ?').get(ownerId, id);
   if (!row) return null;
   const payload = await clientCrypto.decryptRecord(id, row, fixture.dekKey);
   return Object.assign({ id }, payload);
@@ -231,12 +316,11 @@ export async function readEncryptedRecord(db, fixture, id) {
  * @param {string} id
  * @param {object} payload
  */
-export async function updateEncryptedRecord(db, fixture, id, payload) {
+export async function updateEncryptedRecord(db, fixture, id, payload, userId) {
   const envelope = await clientCrypto.encryptRecord(id, payload, fixture.dekKey);
-  db.query('UPDATE encrypted_records SET iv = ?, ciphertext = ?, updated_at = ? WHERE id = ?').run(
-    envelope.iv,
-    envelope.ciphertext,
-    new Date().toISOString(),
-    id
-  );
+  const ownerId = resolveOwnerId(db, userId, fixture && fixture.email);
+  if (ownerId === null) throw new Error('No owner user exists for encrypted record');
+  db.query(
+    'UPDATE encrypted_records SET iv = ?, ciphertext = ?, updated_at = ? WHERE user_id = ? AND id = ?'
+  ).run(envelope.iv, envelope.ciphertext, new Date().toISOString(), ownerId, id);
 }

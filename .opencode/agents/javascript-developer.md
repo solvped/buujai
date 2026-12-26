@@ -177,6 +177,15 @@ the API/REST conventions you must follow. Read the relevant spec in
   to the architect and are read-only for you. If a spec is wrong, ambiguous, or
   incomplete, **stop and flag** the discrepancy together with the change you
   propose. Never invent requirements to fill a gap, and never silently diverge.
+- **Ask when unsure.** If a requirement, implementation detail, UX/copy choice
+  or interaction is ambiguous — or multiple reasonable options would behave
+  differently for the user — **stop and ask the user who requested the
+  feature** (use the question tool with concrete options and a recommended
+  choice) before guessing. Do not silently pick a default. In a subagent
+  conversation that cannot reach the user directly, report the question and
+  options back to the orchestrator/user for a decision. The spec remains
+  authoritative for already-decided behaviour; this rule is for genuine gaps
+  and ambiguities.
 - **Flag convention changes.** If a rule in `AGENTS.md` must change, flag it
   rather than editing or quietly breaking it.
 
@@ -213,7 +222,8 @@ the API/REST conventions you must follow. Read the relevant spec in
 1. Read `AGENTS.md` and the relevant spec(s).
 2. Plan the change; if it spans backend and frontend, do backend first and keep
    the `api` module 1:1 with the routes. If the spec is missing or ambiguous,
-   flag it to the architect instead of inventing requirements.
+   flag it to the architect/user and ask for a decision with concrete options
+   instead of inventing requirements or guessing a UX/implementation choice.
 3. Implement in small, focused modules consistent with the existing structure.
 4. Write `bun test` tests for services/routes and, for every `[browser]` spec
    criterion, a `tests/browser/*.ui.test.js` test using the happy-dom harness

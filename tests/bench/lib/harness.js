@@ -31,7 +31,7 @@ export const FIXTURE_PASSWORD = FIXTURE_PASSWORD_DEFAULT;
 export async function createHarness(opts = {}) {
   const db = opts.db || openDatabase(':memory:');
   const auth = seedAuth(db);
-  const fixture = await ensureFixtureVault(db, { email: auth.email });
+  const fixture = await ensureFixtureVault(db, { email: auth.email, userId: auth.userId });
   if (!fixture) {
     throw new Error('Bench harness: could not create the fixture vault.');
   }
@@ -139,9 +139,9 @@ export async function createHarness(opts = {}) {
    */
   function deleteRows(ids) {
     if (!ids || ids.length === 0) return;
-    const stmt = db.query('DELETE FROM encrypted_records WHERE id = ?');
+    const stmt = db.query('DELETE FROM encrypted_records WHERE user_id = ? AND id = ?');
     const run = db.transaction((list) => {
-      for (const id of list) stmt.run(id);
+      for (const id of list) stmt.run(auth.userId, id);
     });
     run(ids);
   }
@@ -175,9 +175,9 @@ export async function createHarness(opts = {}) {
     }
 
     if (!failure) {
-      const dbRows = db.query('SELECT id, iv, ciphertext, updated_at FROM encrypted_records').all();
+      const dbRows = db.query('SELECT user_id, id, iv, ciphertext, updated_at FROM encrypted_records').all();
       for (const row of dbRows) {
-        const hay = String(row.id) + '\n' + String(row.iv) + '\n' + String(row.ciphertext) + '\n' + String(row.updated_at);
+        const hay = String(row.user_id) + '\n' + String(row.id) + '\n' + String(row.iv) + '\n' + String(row.ciphertext) + '\n' + String(row.updated_at);
         for (const marker of allMarkers) {
           if (hay.indexOf(marker) !== -1) {
             failure = 'PLAINTEXT_IN_DB';

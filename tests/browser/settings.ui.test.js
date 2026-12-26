@@ -162,6 +162,11 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     expect(env.$('tr[data-session-id]')).toBeNull();
     expect(env.$('#app').textContent).not.toContain('Settings Data');
     expect(await env.loader.load('components/encrypted-store').count()).toBe(0);
+    // Logout keeps the device marker + remembered-account hint.
+    expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeTruthy();
+    expect(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY)).toBeTruthy();
+    expect(env.$('#login-email').value).toBe(EMAIL);
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(true);
   }, 20000);
 
   test('Forget device requires warning confirmation modal before any storage change', async () => {
@@ -171,12 +176,15 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
       label: 'forget device enabled',
     });
     const key = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;
+    const hintKey = clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY;
     expect(env.window.localStorage.getItem(key)).toBeTruthy();
+    expect(env.window.localStorage.getItem(hintKey)).toBeTruthy();
     env.click(env.$('#forget-device-button'));
     await env.waitFor(() => env.$('#forget-device-modal'), { label: 'forget warning modal' });
     expect(env.$('#forget-device-modal .modal-title').textContent.trim()).toBe('Forget device?');
     expect(env.$('#forget-device-confirm').textContent.trim()).toBe('Forget device');
     expect(env.window.localStorage.getItem(key)).toBeTruthy();
+    expect(env.window.localStorage.getItem(hintKey)).toBeTruthy();
     expect(env.$('#forget-device-modal').textContent).toContain('encrypted data key and device key');
     expect(env.$('#forget-device-modal').textContent).toContain('recovery kit');
     expect(env.$('#forget-device-modal').textContent).not.toContain('Secret Key and encrypted data key');
@@ -184,6 +192,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     env.click(env.$('#forget-device-cancel'));
     await env.waitFor(() => env.$('#forget-device-modal') === null, { label: 'forget modal canceled' });
     expect(env.window.localStorage.getItem(key)).toBeTruthy();
+    expect(env.window.localStorage.getItem(hintKey)).toBeTruthy();
     expect(env.$$('.toast-body').length).toBe(toastCountBefore);
     expect(env.$('#forget-device-button').disabled).toBe(false);
 
@@ -192,6 +201,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     expect(env.deviceStore.getRecord()).toBeTruthy();
     env.click(env.$('#forget-device-confirm'));
     expect(env.window.localStorage.getItem(key)).toBeNull();
+    expect(env.window.localStorage.getItem(hintKey)).toBeNull();
     expect(env.deviceStore.getRecord()).toBeNull();
     await env.waitFor(() => env.$('#forget-device-modal') === null, { label: 'forget modal closed' });
     await env.waitFor(() => env.$('#forget-device-button').disabled === true, { label: 'forget disabled' });
@@ -206,6 +216,11 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     await env.waitFor(() => env.$('#app').textContent.includes('Settings Data'), {
       label: 'session remains usable after forget',
     });
+    env.click(env.$('#logout-button'));
+    await env.waitFor(() => env.$('#login-form'), { label: 'login form after forget logout' });
+    expect(env.$('#login-email').value).toBe('');
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(true);
   }, 20000);
 
   test('Settings has no recovery-kit card, download button or prompt modal', async () => {

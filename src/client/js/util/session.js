@@ -114,13 +114,16 @@ define(['../api'], function (api) {
     emit();
   }
 
-  /** Clear the in-memory user (logout or session expiry). Vault flags remain. */
+  /** Clear the in-memory user and auth/vault flags (logout or session expiry). */
   function clear() {
     state.user = null;
     state.authenticated = false;
     state.expiresAt = null;
     state.forgotten = false;
     state.idleTimeoutMinutes = 30;
+    state.authMode = null;
+    state.vaultExists = false;
+    state.migrationRequired = false;
     emit();
   }
 

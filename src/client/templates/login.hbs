@@ -2,26 +2,23 @@
   {{> auth-hero showZk=true}}
   <section class="auth-panel">
     <div class="auth-card">
-      {{#if passkeyUnlock}}
+      {{#if unlockView}}
         <h1 class="auth-title">Unlock your vault</h1>
         <p class="auth-subtitle">Enter your vault password and Secret Key on this device. They are never sent to the server.</p>
-      {{else}}{{#if passkeyCreate}}
+      {{else}}{{#if createView}}
         <h1 class="auth-title">Create your vault</h1>
         <p class="auth-subtitle">Your account has no encrypted vault yet. Create one with a vault password.</p>
-      {{else}}{{#if passkeyPanel}}
-        <h1 class="auth-title">Sign in to Buujai</h1>
-        <p class="auth-subtitle">Use your passkey or a recovery code to continue.</p>
       {{else}}
         <h1 class="auth-title">Sign in to Buujai</h1>
         <p class="auth-subtitle">Welcome back. Enter your details to continue.</p>
-      {{/if}}{{/if}}{{/if}}
+      {{/if}}{{/if}}
       {{#if notice}}
         <div id="auth-notice" class="alert alert-warning">{{notice}}</div>
       {{/if}}
       {{#if error}}
         <div id="auth-error" class="alert alert-danger" role="alert">{{error}}</div>
       {{/if}}
-      {{#if passkeyUnlock}}
+      {{#if unlockView}}
         <form id="vault-unlock-form" novalidate>
           <div class="mb-3">
             <label class="form-label" for="vault-unlock-password">Vault password</label>
@@ -43,7 +40,7 @@
             {{#if busy}}<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>{{/if}}Unlock
           </button>
         </form>
-      {{else}}{{#if passkeyCreate}}
+      {{else}}{{#if createView}}
         <form id="vault-create-form" novalidate>
           <div class="mb-3">
             <label class="form-label" for="vault-create-password">Vault password</label>
@@ -58,9 +55,35 @@
             {{#if busy}}<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>{{/if}}Create vault
           </button>
         </form>
-      {{else}}{{#if passkeyPanel}}
-        <div id="login-passkey-panel"{{#if recoveryOpen}} class="d-none"{{/if}}>
-          <button type="button" class="btn btn-primary w-100" id="login-passkey-button"{{#if busy}} disabled{{/if}}>
+      {{else}}
+        <form id="login-form" novalidate>
+          <div class="mb-3">
+            <label class="form-label" for="login-email">Email</label>
+            <input type="email" class="form-control" id="login-email" autocomplete="username" value="{{email}}" />
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="login-password">Password</label>
+            <input type="password" class="form-control" id="login-password" autocomplete="current-password" />
+          </div>
+          <div class="mb-3{{#if secretKeyHidden}} d-none{{/if}}" id="login-secret-key-group">
+            <label class="form-label" for="login-secret-key">Secret Key</label>
+            <input type="text" class="form-control" id="login-secret-key" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" />
+            <div class="form-text">Only needed on a new device or after your device was forgotten.</div>
+          </div>
+          <div class="form-text{{#unless secretKeyHidden}} d-none{{/unless}}" id="login-remembered-note">Secret Key not needed on this remembered device.</div>
+          <div class="form-check mb-3{{#if secretKeyHidden}} d-none{{/if}}" id="login-remember-device-group">
+            <input class="form-check-input{{#if secretKeyHidden}} d-none{{/if}}" type="checkbox" id="login-remember-device"{{#if rememberSupported}} checked{{/if}}{{#unless rememberSupported}} disabled{{/unless}} />
+            <label class="form-check-label" for="login-remember-device">Remember this device</label>
+            {{#unless rememberSupported}}
+              <div class="form-text" id="login-remember-device-unavailable">Remembering this device is not available in this browser.</div>
+            {{/unless}}
+          </div>
+          <button type="submit" class="btn btn-primary w-100" id="login-submit"{{#if busy}} disabled{{/if}}>
+            {{#if busy}}<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>{{/if}}Sign in
+          </button>
+        </form>
+        <div id="login-passkey-panel" class="mt-3{{#if recoveryOpen}} d-none{{/if}}">
+          <button type="button" class="btn btn-outline-primary w-100" id="login-passkey-button"{{#if busy}} disabled{{/if}}>
             {{#if busy}}<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>{{/if}}Sign in with passkey
           </button>
           <button type="button" class="btn btn-outline-secondary w-100 mt-2" id="login-recovery-link">Use a recovery code</button>
@@ -76,35 +99,7 @@
           </button>
           <button type="button" class="btn btn-outline-secondary w-100 mt-2" id="login-recovery-back"{{#if busy}} disabled{{/if}}>Back to passkey sign in</button>
         </form>
-      {{else}}
-        <form id="login-form" novalidate>
-          <div class="mb-3">
-            <label class="form-label" for="login-email">Email</label>
-            <input type="email" class="form-control" id="login-email" autocomplete="username" />
-          </div>
-          <div class="mb-3">
-            <label class="form-label" for="login-password">Password</label>
-            <input type="password" class="form-control" id="login-password" autocomplete="current-password" />
-          </div>
-          {{#if showSecretKey}}
-            <div class="mb-3" id="login-secret-key-group">
-              <label class="form-label" for="login-secret-key">Secret Key</label>
-              <input type="text" class="form-control" id="login-secret-key" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" />
-              <div class="form-text">Found in your recovery kit.</div>
-            </div>
-            <div class="form-check mb-3">
-              <input class="form-check-input" type="checkbox" id="login-remember-device"{{#if rememberSupported}} checked{{/if}}{{#unless rememberSupported}} disabled{{/unless}} />
-              <label class="form-check-label" for="login-remember-device">Remember this device</label>
-              {{#unless rememberSupported}}
-                <div class="form-text" id="login-remember-device-unavailable">Remembering this device is not available in this browser.</div>
-              {{/unless}}
-            </div>
-          {{/if}}
-          <button type="submit" class="btn btn-primary w-100" id="login-submit"{{#if busy}} disabled{{/if}}>
-            {{#if busy}}<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>{{/if}}Sign in
-          </button>
-        </form>
-      {{/if}}{{/if}}{{/if}}
+      {{/if}}{{/if}}
       {{#if resetLinkVisible}}
         <button type="button" class="btn btn-link btn-sm p-0 mt-3" id="login-reset-data">Lost your Secret Key? Delete encrypted data</button>
       {{/if}}

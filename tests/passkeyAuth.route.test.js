@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../src/server/db/index.js';
 import { createFetchHandler } from '../src/server/index.js';
 import { hashPassword, createSession } from '../src/server/services/auth.js';
-import { seedUser } from './helpers/auth.js';
+import { seedUser, seedInvite } from './helpers/auth.js';
 import { generateRecoveryCodes } from '../src/server/services/recovery-codes.js';
 import { encodeBase64Url } from '../src/server/services/webauthn.js';
 import {
@@ -25,6 +25,7 @@ function setup(options = {}) {
       })
     );
   };
+  req.db = db;
   return { db, req, fetch };
 }
 
@@ -38,7 +39,8 @@ function cookieFrom(res) {
 }
 
 async function setupAccount(req, email = 'me@example.com', password = 'test-passphrase-2026') {
-  const res = await req('POST', '/api/session/setup', { email, password });
+  const invite = seedInvite(req.db, { email });
+  const res = await req('POST', '/api/session/setup', { email, password, invite });
   const payload = await body(res);
   return { res, cookie: cookieFrom(res), setCookie: res.headers.get('set-cookie'), data: payload.data };
 }
@@ -113,8 +115,8 @@ function seedPasskeyAccount(db, authenticator, opts = {}) {
   };
 }
 
-async function doPasskeyLogin(req, authenticator, credentialId) {
-  const optRes = await req('POST', '/api/session/passkey/options', {});
+async function doPasskeyLogin(req, authenticator, credentialId, email = 'pk@example.com') {
+  const optRes = await req('POST', '/api/session/passkey/options', { email });
   expect(optRes.status).toBe(200);
   const optData = (await body(optRes)).data;
   const assertion = authenticator.assert({
@@ -186,7 +188,9 @@ describe('passkey opt-in from password account', () => {
     expect(db.query('SELECT COUNT(*) AS c FROM webauthn_credentials').get().c).toBe(0);
     expect(db.query('SELECT COUNT(*) AS c FROM recovery_codes').get().c).toBe(0);
 
-    let sessionRes = await body(await req('GET', '/api/session'));
+    let sessionRes = await body(
+      await req('GET', '/api/session', undefined, { cookie: setupRes.cookie })
+    );
     expect(sessionRes.data.authMode).toBe('password');
     let optionsRes = await req(
       'POST',
@@ -202,7 +206,7 @@ describe('passkey opt-in from password account', () => {
       { cookie: setupRes.cookie }
     );
     expect(preVerify.status).toBe(200);
-    expect((await req('POST', '/api/session/passkey/options', {})).status).toBe(409);
+    expect((await req('POST', '/api/session/passkey/options', { email: 'me@example.com' })).status).toBe(409);
 
     // Create another session to be revoked by the first passkey registration.
     const otherLogin = await req('POST', '/api/session/login', {
@@ -265,11 +269,15 @@ describe('passkey opt-in from password account', () => {
     });
     expect(resetRes.status).toBe(409);
     expect((await body(resetRes)).error.code).toBe('PASSKEY_REQUIRED');
-    sessionRes = await body(await req('GET', '/api/session'));
+    sessionRes = await body(
+      await req('GET', '/api/session', undefined, { cookie: setupRes.cookie })
+    );
     expect(sessionRes.data.authMode).toBe('passkey');
+    sessionRes = await body(await req('GET', '/api/session'));
+    expect(sessionRes.data.authMode).toBeNull();
   });
 
-  test('GET /api/session reports authMode null when setupRequired, password/passkey otherwise', async () => {
+  test('GET /api/session exposes authMode only for the authenticated account', async () => {
     const { req } = setup();
     let data = (await body(await req('GET', '/api/session'))).data;
     expect(data.setupRequired).toBe(true);
@@ -278,7 +286,10 @@ describe('passkey opt-in from password account', () => {
     data = (await body(await req('GET', '/api/session', undefined, { cookie: setupRes.cookie }))).data;
     expect(data.authMode).toBe('password');
     data = (await body(await req('GET', '/api/session'))).data;
-    expect(data.authMode).toBe('password');
+    expect(data.authenticated).toBe(false);
+    expect(data.authMode).toBeNull();
+    expect(data.vaultExists).toBe(false);
+    expect(data.migrationRequired).toBe(false);
   });
 
   test('passkey login verifies assertion, updates counters/last_used, rejects bad signature and reuses challenge', async () => {
@@ -300,7 +311,7 @@ describe('passkey opt-in from password account', () => {
     expect(after.last_used_at).toBeTruthy();
 
     // Invalid assertion -> generic 401; challenge consumed.
-    const optRes = await req('POST', '/api/session/passkey/options', {});
+    const optRes = await req('POST', '/api/session/passkey/options', { email: 'pk@example.com' });
     const optData = (await body(optRes)).data;
     const bad = auth.assert({
       credentialId: seeded.credentialId,
@@ -357,8 +368,11 @@ describe('passkey opt-in from password account', () => {
     }
     expect((await req('POST', '/api/session/recovery/login', { code: 'wrong-code' })).status).toBe(401);
     const noCreds = setup();
-    await setupAccount(noCreds.req);
-    const noPasskey = await noCreds.req('POST', '/api/session/recovery/login', { code: 'whatever' });
+    const noCredsSetup = await setupAccount(noCreds.req);
+    const passwordOnlyCodes = generateRecoveryCodes(noCreds.db, noCredsSetup.data.user.id);
+    const noPasskey = await noCreds.req('POST', '/api/session/recovery/login', {
+      code: passwordOnlyCodes[0],
+    });
     expect(noPasskey.status).toBe(409);
     expect((await body(noPasskey)).error.code).toBe('PASSKEY_NOT_CONFIGURED');
   });
@@ -367,12 +381,15 @@ describe('passkey opt-in from password account', () => {
     {
       const { db, req } = setup();
       const auth = newAuthenticator();
-      seedPasskeyAccount(db, auth);
+      const seeded = seedPasskeyAccount(db, auth);
+      const normalized = seeded.recoveryCodes[0].replace(/-/g, '');
+      const wrongSecret = normalized.slice(8) === '0'.repeat(32) ? '1'.repeat(32) : '0'.repeat(32);
+      const wrongCode = normalized.slice(0, 8) + wrongSecret;
       for (let i = 0; i < 5; i++) {
-        const res = await req('POST', '/api/session/recovery/login', { code: 'deadbeef' + '0'.repeat(32) });
+        const res = await req('POST', '/api/session/recovery/login', { code: wrongCode });
         expect(res.status).toBe(401);
       }
-      const limited = await req('POST', '/api/session/recovery/login', { code: 'deadbeef' + '0'.repeat(32) });
+      const limited = await req('POST', '/api/session/recovery/login', { code: wrongCode });
       expect(limited.status).toBe(429);
       expect((await body(limited)).error.code).toBe('TOO_MANY_ATTEMPTS');
       expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
@@ -382,7 +399,7 @@ describe('passkey opt-in from password account', () => {
       const auth = newAuthenticator();
       const seeded = seedPasskeyAccount(db, auth);
       for (let i = 0; i < 10; i++) {
-        const optRes = await req('POST', '/api/session/passkey/options', {});
+        const optRes = await req('POST', '/api/session/passkey/options', { email: seeded.user.email });
         expect(optRes.status).toBe(200);
         const optData = (await body(optRes)).data;
         const bad = auth.assert({
@@ -398,7 +415,7 @@ describe('passkey opt-in from password account', () => {
         });
         expect(res.status).toBe(401);
       }
-      const optRes = await req('POST', '/api/session/passkey/options', {});
+      const optRes = await req('POST', '/api/session/passkey/options', { email: seeded.user.email });
       const optData = (await body(optRes)).data;
       const good = auth.assert({
         credentialId: seeded.credentialId,
@@ -416,11 +433,13 @@ describe('passkey opt-in from password account', () => {
     {
       const { db, req } = setup();
       const auth = newAuthenticator();
-      seedPasskeyAccount(db, auth);
+      const seeded = seedPasskeyAccount(db, auth);
       for (let i = 0; i < 30; i++) {
-        expect((await req('POST', '/api/session/passkey/options', {})).status).toBe(200);
+        expect(
+          (await req('POST', '/api/session/passkey/options', { email: seeded.user.email })).status
+        ).toBe(200);
       }
-      const limited = await req('POST', '/api/session/passkey/options', {});
+      const limited = await req('POST', '/api/session/passkey/options', { email: seeded.user.email });
       expect(limited.status).toBe(429);
       expect((await body(limited)).error.code).toBe('TOO_MANY_ATTEMPTS');
     }
@@ -957,7 +976,7 @@ describe('passkey management, step-up and sensitive actions', () => {
     );
     expect(changed.status).toBe(200);
     expect((await body(changed)).data).toEqual({ changed: true });
-    const vaultRow = db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    const vaultRow = db.query('SELECT * FROM data_vault WHERE user_id = ?').get(seeded.user.id);
     expect(vaultRow.salt).toBe(nextVault.salt);
     expect(db.query('SELECT password_hash FROM users WHERE id = ?').get(seeded.user.id).password_hash).toBe('');
     expect((await req('GET', '/api/records', undefined, { cookie })).status).toBe(200);

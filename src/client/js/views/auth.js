@@ -1,6 +1,7 @@
 /**
- * Auth views: `#/login` and `#/setup` with zero-knowledge promotion, Secret
- * Key entry, mandatory recovery-kit modal and legacy migration orchestration.
+ * Auth views: `#/login` (always-rendered password/passkey/recovery form) and
+ * `#/join` (invite-only account creation) with zero-knowledge promotion,
+ * Secret Key entry, mandatory recovery-kit modal and legacy migration.
  */
 define(
   [
@@ -55,6 +56,12 @@ define(
     var el = null;
     var mode = 'login';
     var viewState = 'login';
+    var viewAuthMode = null;
+    var inviteCode = '';
+    var emailPrefill = '';
+    var loginEmail = '';
+    var rememberedEmail = null;
+    var secretKeyHidden = false;
     var busy = false;
     var error = null;
     var resetLinkVisible = false;
@@ -67,8 +74,29 @@ define(
     function mount(container) {
       el = container;
       var hash = window.location.hash || '';
-      mode = hash.indexOf('#/setup') === 0 ? 'setup' : 'login';
+      var path = hash.split('?')[0];
+      mode = path === '#/join' || path === '#/setup' ? 'join' : 'login';
       viewState = 'login';
+      viewAuthMode = null;
+      inviteCode = '';
+      emailPrefill = '';
+      loginEmail = '';
+      rememberedEmail = null;
+      secretKeyHidden = false;
+      var queryIndex = hash.indexOf('?');
+      if (queryIndex !== -1) {
+        var params = new URLSearchParams(hash.slice(queryIndex + 1));
+        inviteCode = params.get('code') || '';
+        emailPrefill = params.get('email') || '';
+      }
+      if (mode === 'login') {
+        var remembered = vault.getRememberedAccount();
+        if (remembered && remembered.email) {
+          rememberedEmail = remembered.email;
+          loginEmail = remembered.email;
+          secretKeyHidden = true;
+        }
+      }
       busy = false;
       error = null;
       resetLinkVisible = false;
@@ -95,7 +123,7 @@ define(
       if (value.charAt(0) !== '/') return '#/';
       if (value.charAt(1) === '/') return '#/';
       var path = value.split('?')[0];
-      if (path === '/login' || path === '/setup') return '#/';
+      if (path === '/login' || path === '/setup' || path === '/join') return '#/';
       return '#' + value;
     }
 
@@ -107,48 +135,41 @@ define(
       return safeNext(params.get('next') || '');
     }
 
-    function showSecretKeyField() {
-      if (mode !== 'login') return false;
-      var state = session.getState();
-      return !!state.vaultExists && !vault.hasTrustedDevice();
-    }
-
     function render() {
       if (!el) return;
       var state = session.getState();
-      var passkeyMode = mode === 'login' && state.authMode === 'passkey';
-      var passkeyUnlock = passkeyMode && viewState === 'unlock';
-      var passkeyCreate = passkeyMode && viewState === 'create';
-      var passkeyPanel = passkeyMode && viewState === 'login';
+      var unlockView = mode === 'login' && viewState === 'unlock';
+      var createView = mode === 'login' && viewState === 'create';
+      var loginView = mode === 'login' && viewState === 'login';
       var view = {
         busy: busy,
         error: error,
         notice: mode === 'login' ? state.notice : null,
-        showSecretKey: !passkeyMode && showSecretKeyField(),
         rememberSupported: deviceKeyStore.isSupported(),
         resetLinkVisible: mode === 'login' && resetLinkVisible,
         showZk: mode === 'login',
-        passkeyMode: passkeyMode,
-        passkeyPanel: passkeyPanel,
-        passkeyUnlock: passkeyUnlock,
-        passkeyCreate: passkeyCreate,
-        recoveryOpen: recoveryOpen,
-        showUnlockSecretKey: passkeyUnlock ? !vault.hasTrustedDevice() : true,
+        loginView: loginView,
+        unlockView: unlockView,
+        createView: createView,
+        recoveryOpen: recoveryOpen && loginView,
+        email: mode === 'join' ? emailPrefill : loginEmail,
+        secretKeyHidden: mode === 'login' && secretKeyHidden,
+        showUnlockSecretKey: unlockView ? !vault.hasTrustedDevice() : true,
         unlockRememberSupported: deviceKeyStore.isSupported(),
       };
-      el.innerHTML = (mode === 'setup' ? setupTpl : loginTpl)(view);
+      el.innerHTML = (mode === 'join' ? setupTpl : loginTpl)(view);
       bind();
     }
 
     function bind() {
-      var form = el.querySelector(mode === 'setup' ? '#setup-form' : '#login-form');
+      var form = el.querySelector(mode === 'join' ? '#setup-form' : '#login-form');
       if (form) {
         form.addEventListener('submit', function (event) {
           event.preventDefault();
           submit();
         });
       }
-      var button = el.querySelector(mode === 'setup' ? '#setup-submit' : '#login-submit');
+      var button = el.querySelector(mode === 'join' ? '#setup-submit' : '#login-submit');
       if (button) {
         button.addEventListener('click', function (event) {
           event.preventDefault();
@@ -226,6 +247,38 @@ define(
       }
       var resetLink = el.querySelector('#login-reset-data');
       if (resetLink) resetLink.addEventListener('click', openResetModal);
+      if (mode === 'login') {
+        var loginEmailInput = el.querySelector('#login-email');
+        if (loginEmailInput) {
+          loginEmailInput.addEventListener('input', function () {
+            loginEmail = loginEmailInput.value;
+            applyRememberedVisibility();
+          });
+        }
+      }
+    }
+
+    function setHidden(element, hidden) {
+      if (!element) return;
+      if (hidden) element.classList.add('d-none');
+      else element.classList.remove('d-none');
+    }
+
+    function applyRememberedVisibility() {
+      if (mode !== 'login' || !el) return;
+      var emailInput = el.querySelector('#login-email');
+      var normalized = crypto.normalizeAccountEmail(emailInput ? emailInput.value : '');
+      var shouldHide = !!rememberedEmail && normalized === rememberedEmail;
+      if (shouldHide === secretKeyHidden) return;
+      secretKeyHidden = shouldHide;
+      setHidden(el.querySelector('#login-secret-key-group'), shouldHide);
+      setHidden(el.querySelector('#login-remembered-note'), !shouldHide);
+      setHidden(el.querySelector('#login-remember-device-group'), shouldHide);
+      setHidden(el.querySelector('#login-remember-device'), shouldHide);
+      if (shouldHide) {
+        var secretInput = el.querySelector('#login-secret-key');
+        if (secretInput) secretInput.value = '';
+      }
     }
 
     function fail(message) {
@@ -236,13 +289,14 @@ define(
 
     function submit() {
       if (busy || !el) return;
-      var emailInput = el.querySelector(mode === 'setup' ? '#setup-email' : '#login-email');
-      var passwordInput = el.querySelector(mode === 'setup' ? '#setup-password' : '#login-password');
+      var emailInput = el.querySelector(mode === 'join' ? '#setup-email' : '#login-email');
+      var passwordInput = el.querySelector(mode === 'join' ? '#setup-password' : '#login-password');
       var email = emailInput ? emailInput.value : '';
       var password = passwordInput ? passwordInput.value : '';
       error = null;
+      if (mode === 'login') loginEmail = email;
 
-      if (mode === 'setup') {
+      if (mode === 'join') {
         var confirmInput = el.querySelector('#setup-password-confirm');
         var confirm = confirmInput ? confirmInput.value : '';
         if (String(email).trim() === '') {
@@ -269,24 +323,31 @@ define(
         return;
       }
 
-      var showSecret = showSecretKeyField();
-      var canonicalSecretKey = null;
-      if (showSecret) {
+      var secretGroup = el.querySelector('#login-secret-key-group');
+      var secretHidden =
+        secretKeyHidden || (secretGroup && secretGroup.classList.contains('d-none'));
+      var rawSecret = '';
+      if (!secretHidden) {
         var secretInput = el.querySelector('#login-secret-key');
+        rawSecret = secretInput ? secretInput.value : '';
+      }
+      var canonicalSecretKey = null;
+      if (String(rawSecret).trim() !== '') {
         try {
-          canonicalSecretKey = crypto.normalizeSecretKey(secretInput ? secretInput.value : '');
+          canonicalSecretKey = crypto.normalizeSecretKey(rawSecret);
         } catch (err) {
           fail(err.message || 'Secret Key must be 32 hexadecimal characters.');
           return;
         }
       }
       var rememberInput = el.querySelector('#login-remember-device');
-      var rememberDevice =
-        showSecret &&
+      var rememberDevice = !secretHidden &&
+        canonicalSecretKey !== null &&
         deviceKeyStore.isSupported() &&
         rememberInput &&
         !rememberInput.disabled &&
         !!rememberInput.checked;
+      viewAuthMode = 'password';
       submitLogin(email, password, canonicalSecretKey, rememberDevice);
     }
 
@@ -306,7 +367,7 @@ define(
       resetLinkVisible = false;
       render();
       api.session
-        .setup({ email: email, password: password, userAgent: browserUserAgent() })
+        .setup({ email: email, password: password, invite: inviteCode, userAgent: browserUserAgent() })
         .then(function (data) {
           var user = data && data.user ? data.user : null;
           var accountEmail = user && user.email ? user.email : email;
@@ -396,9 +457,15 @@ define(
             busy = false;
             error = 'Incorrect password or Secret Key.';
             resetLinkVisible = true;
+            loginEmail = email;
+            rememberedEmail = null;
+            secretKeyHidden = false;
             return api.session
               .logout()
               .catch(function () {})
+              .then(function () {
+                return vault.forgetDevice().catch(function () {});
+              })
               .then(function () {
                 session.clear();
                 busy = false;
@@ -464,6 +531,7 @@ define(
     }
 
     function handlePasskeyLoginData(loginData) {
+      viewAuthMode = 'passkey';
       pendingLogin = loginData;
       return vault
         .afterPasskeyLogin(loginData)
@@ -508,6 +576,14 @@ define(
 
     function submitPasskeyLogin() {
       if (busy || !el) return;
+      var emailInput = el.querySelector('#login-email');
+      loginEmail = emailInput ? String(emailInput.value || '') : '';
+      var email = emailInput ? String(emailInput.value || '').trim() : '';
+      if (email === '') {
+        error = 'Enter your email address first.';
+        render();
+        return;
+      }
       if (!webauthn.isSupported()) {
         fail('Passkeys are not supported in this browser.');
         return;
@@ -521,7 +597,7 @@ define(
         .withWaiting(function () {
           var challengeId = null;
           return api.session
-            .passkeyOptions()
+            .passkeyOptions({ email: email })
             .then(function (data) {
               challengeId = data && data.challengeId;
               return webauthn.getCredential(data && data.publicKey);
@@ -783,7 +859,7 @@ define(
 
     function openResetModal() {
       if (!el || el.querySelector('#vault-reset-modal')) return;
-      var passkeyMode = session.getState().authMode === 'passkey';
+      var passkeyMode = viewAuthMode === 'passkey';
       var loginEmailInput = el.querySelector('#login-email');
       var prefilledEmail =
         (loginEmailInput && loginEmailInput.value) || vault.getEmail() || '';
@@ -799,6 +875,7 @@ define(
           resetLinkVisible = false;
           recoveryOpen = false;
           viewState = 'login';
+          viewAuthMode = null;
           pendingLogin = null;
           return session
             .refresh()

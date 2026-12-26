@@ -129,10 +129,10 @@ function create009Schema(db) {
 const NOW = '2026-03-01T10:00:00.000Z';
 
 describe('010 server schema upgrade framework', () => {
-  test('fresh database applies migrations 1-8 and drops empty legacy tables', () => {
+  test('fresh database applies migrations 1-9 and drops empty legacy tables', () => {
     const db = openDatabase(':memory:');
     const migrations = db.query('SELECT * FROM schema_migrations ORDER BY version').all();
-    expect(migrations.map((m) => m.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(migrations.map((m) => m.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(migrations.map((m) => m.name)).toEqual([
       'baseline',
       'pii-redaction',
@@ -142,6 +142,7 @@ describe('010 server schema upgrade framework', () => {
       'session-idle-timeout',
       'auth-lockout',
       'passkeys',
+      'multi-account',
     ]);
     const passkeyUserCols = db.query('PRAGMA table_info(users)').all().map((c) => c.name);
     expect(passkeyUserCols).toContain('webauthn_user_handle');
@@ -156,6 +157,48 @@ describe('010 server schema upgrade framework', () => {
     expect(tablesForPasskeys).toContain('webauthn_challenges');
     expect(tablesForPasskeys).toContain('recovery_codes');
     const userColsInfo = db.query('PRAGMA table_info(users)').all();
+    expect(userColsInfo.map((c) => c.name)).toEqual(
+      expect.arrayContaining(['status', 'suspended_at', 'last_active_at'])
+    );
+    expect(userColsInfo.find((c) => c.name === 'status').notnull).toBe(1);
+    expect(String(userColsInfo.find((c) => c.name === 'status').dflt_value)).toContain('active');
+    const tablesForMulti = tableNames(db);
+    expect(tablesForMulti).toContain('invites');
+    const inviteCols = db.query('PRAGMA table_info(invites)').all().map((c) => c.name);
+    expect(inviteCols).toEqual([
+      'id',
+      'code_hash',
+      'email',
+      'note',
+      'created_at',
+      'expires_at',
+      'used_at',
+      'used_by_user_id',
+      'revoked_at',
+    ]);
+    const vaultCols = db.query('PRAGMA table_info(data_vault)').all();
+    expect(vaultCols.map((c) => c.name)).toEqual([
+      'user_id',
+      'version',
+      'alg',
+      'kdf',
+      'iterations',
+      'salt',
+      'iv',
+      'ciphertext',
+      'created_at',
+      'updated_at',
+    ]);
+    expect(vaultCols.find((c) => c.name === 'user_id').pk).toBe(1);
+    const recordCols = db.query('PRAGMA table_info(encrypted_records)').all();
+    expect(recordCols.map((c) => c.name)).toEqual([
+      'user_id',
+      'id',
+      'iv',
+      'ciphertext',
+      'updated_at',
+    ]);
+    expect(recordCols.filter((c) => c.pk > 0).map((c) => c.name).sort()).toEqual(['id', 'user_id']);
     const idleCol = userColsInfo.find((c) => c.name === 'idle_timeout_minutes');
     expect(idleCol).toBeTruthy();
     expect(Number(idleCol.dflt_value)).toBe(30);
@@ -265,7 +308,7 @@ describe('010 server schema upgrade framework', () => {
       expect(db.query('SELECT COUNT(*) AS c FROM transactions').get().c).toBe(1);
       expect(db.query('SELECT COUNT(*) AS c FROM redaction_vault').get().c).toBe(1);
       expect(db.query("SELECT value FROM app_meta WHERE key = 'data_migration'").get().value).toBe('pending');
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(9);
       db.close();
     } finally {
       cleanup(dir);
@@ -279,11 +322,16 @@ describe('010 server schema upgrade framework', () => {
       const first = db.query('SELECT version, applied_at FROM schema_migrations ORDER BY version').all();
       const now = new Date().toISOString();
       db.query("INSERT INTO app_meta (key, value) VALUES ('data_migration', 'done') ON CONFLICT(key) DO UPDATE SET value = 'done'").run();
+      const userInsert = db
+        .query("INSERT INTO users (email, password_hash, created_at, status, last_active_at) VALUES ('u@example.com', 'hash', ?, 'active', ?)")
+        .run(now, now);
+      const ownerId = Number(userInsert.lastInsertRowid);
       db.query(
-        `INSERT INTO data_vault (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
-         VALUES (1, 3, 'AES-GCM', '2SKD-PBKDF2-SHA-256+HKDF-SHA-256', 650000, ?, ?, ?, ?, ?)`
-      ).run('A'.repeat(24), 'B'.repeat(16), 'C'.repeat(64), now, now);
-      db.query("INSERT INTO encrypted_records (id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?)").run(
+        `INSERT INTO data_vault (user_id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+         VALUES (?, 3, 'AES-GCM', '2SKD-PBKDF2-SHA-256+HKDF-SHA-256', 650000, ?, ?, ?, ?, ?)`
+      ).run(ownerId, 'A'.repeat(24), 'B'.repeat(16), 'C'.repeat(64), now, now);
+      db.query("INSERT INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)").run(
+        ownerId,
         '1'.repeat(32),
         'B'.repeat(16),
         'C'.repeat(64),
@@ -312,7 +360,7 @@ describe('010 server schema upgrade framework', () => {
       db = openDatabase(file);
       db.close();
       db = openDatabase(file);
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(9);
       expect(tableNames(db)).not.toContain('transactions');
       db.close();
     } finally {
@@ -363,12 +411,12 @@ describe('010 server schema upgrade framework', () => {
       expect(row.revoked_at).toBeNull();
       expect(row.revoked_forget).toBe(0);
       expect(db.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBe(30);
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(9);
       db.close();
 
       const reopened = openDatabase(file);
       expect(reopened.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
-      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(9);
       reopened.close();
     } finally {
       cleanup(dir);
@@ -426,12 +474,12 @@ describe('010 server schema upgrade framework', () => {
       expect(row.revoked_at).toBeNull();
       expect(row.revoked_forget).toBe(0);
       expect(db.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBe(30);
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(9);
       db.close();
 
       const reopened = openDatabase(file);
       expect(reopened.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
-      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(9);
       expect(reopened.query('SELECT revoked_at, revoked_forget FROM sessions').get()).toEqual({
         revoked_at: null,
         revoked_forget: 0,
@@ -486,13 +534,13 @@ describe('010 server schema upgrade framework', () => {
       expect(cols).toContain('idle_timeout_minutes');
       expect(db.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBe(30);
       expect(db.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(9);
       expect(db.query("SELECT name FROM schema_migrations WHERE version = 6").get().name).toBe('session-idle-timeout');
       db.close();
 
       const reopened = openDatabase(file);
       expect(reopened.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
-      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(9);
       expect(reopened.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBe(30);
       // An intentional Never (NULL) value survives a reopen untouched.
       reopened.query("UPDATE users SET idle_timeout_minutes = NULL WHERE email = 'old@example.com'").run();
@@ -563,11 +611,12 @@ describe('010 server schema upgrade framework', () => {
       expect(migrations.slice(0, 6)).toEqual(prior.map((m) => ({ version: m[0], name: m[1] })));
       expect(migrations[6]).toEqual({ version: 7, name: 'auth-lockout' });
       expect(migrations[7]).toEqual({ version: 8, name: 'passkeys' });
-      expect(migrations.length).toBe(8);
+      expect(migrations[8]).toEqual({ version: 9, name: 'multi-account' });
+      expect(migrations.length).toBe(9);
       db.close();
 
       const reopened = openDatabase(file);
-      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(9);
       expect(reopened.query('SELECT * FROM users WHERE email = ?').get('old@example.com').failed_login_attempts).toBe(0);
       reopened.close();
     } finally {
@@ -652,8 +701,137 @@ describe('010 server schema upgrade framework', () => {
       expect(codeCols).toEqual(['id', 'user_id', 'code_id', 'secret_hash', 'used_at', 'created_at']);
       const migrations = db.query('SELECT version, name FROM schema_migrations ORDER BY version').all();
       expect(migrations[7]).toEqual({ version: 8, name: 'passkeys' });
-      expect(migrations.length).toBe(8);
+      expect(migrations[8]).toEqual({ version: 9, name: 'multi-account' });
+      expect(migrations.length).toBe(9);
       db.close();
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('migration 9 upgrades a version-8 database: assigns vault/records to the first user and preserves ciphertext', () => {
+    const { dir, file } = tempDbPath();
+    try {
+      const raw = new Database(file, { create: true });
+      raw.run('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)');
+      for (const m of MIGRATIONS.slice(0, 8)) {
+        m.up(raw);
+        raw.query('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(m.version, m.name, NOW);
+      }
+      const createdAt = '2026-02-01T12:00:00.000Z';
+      raw
+        .query("INSERT INTO users (email, password_hash, created_at) VALUES ('old@example.com', 'hash', ?)")
+        .run(createdAt);
+      const userId = raw.query('SELECT id FROM users WHERE email = ?').get('old@example.com').id;
+      raw
+        .query(
+          `INSERT INTO data_vault (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+           VALUES (1, 3, 'AES-GCM', '2SKD-PBKDF2-SHA-256+HKDF-SHA-256', 650000, ?, ?, ?, ?, ?)`
+        )
+        .run('A'.repeat(24), 'B'.repeat(16), 'C'.repeat(64), createdAt, createdAt);
+      raw
+        .query('INSERT INTO encrypted_records (id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?)')
+        .run('1'.repeat(32), 'D'.repeat(16), 'E'.repeat(64), createdAt);
+      raw.close();
+
+      const db = openDatabase(file);
+      const migrations = db.query('SELECT version, name FROM schema_migrations ORDER BY version').all();
+      expect(migrations).toHaveLength(9);
+      expect(migrations[8]).toEqual({ version: 9, name: 'multi-account' });
+      const user = db.query('SELECT * FROM users WHERE id = ?').get(userId);
+      expect(user.status).toBe('active');
+      expect(user.suspended_at).toBeNull();
+      expect(user.last_active_at).toBe(createdAt);
+      const vault = db.query('SELECT * FROM data_vault WHERE user_id = ?').get(userId);
+      expect(vault).toBeTruthy();
+      expect(vault.salt).toBe('A'.repeat(24));
+      expect(vault.iv).toBe('B'.repeat(16));
+      expect(vault.ciphertext).toBe('C'.repeat(64));
+      expect(db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
+      const record = db
+        .query('SELECT * FROM encrypted_records WHERE user_id = ? AND id = ?')
+        .get(userId, '1'.repeat(32));
+      expect(record).toBeTruthy();
+      expect(record.ciphertext).toBe('E'.repeat(64));
+      expect(record.iv).toBe('D'.repeat(16));
+      expect(db.query('SELECT COUNT(*) AS c FROM encrypted_records').get().c).toBe(1);
+      db.close();
+
+      // Reopening does not rerun migration 9 or touch data.
+      const reopened = openDatabase(file);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(9);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM encrypted_records').get().c).toBe(1);
+      reopened.close();
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('migration 9 fails loudly when a vault or records exist without any user row', () => {
+    const { dir, file } = tempDbPath();
+    try {
+      const raw = new Database(file, { create: true });
+      raw.run('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)');
+      for (const m of MIGRATIONS.slice(0, 8)) {
+        m.up(raw);
+        raw.query('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(m.version, m.name, NOW);
+      }
+      raw
+        .query(
+          `INSERT INTO data_vault (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+           VALUES (1, 3, 'AES-GCM', '2SKD-PBKDF2-SHA-256+HKDF-SHA-256', 650000, ?, ?, ?, ?, ?)`
+        )
+        .run('A'.repeat(24), 'B'.repeat(16), 'C'.repeat(64), NOW, NOW);
+      raw.close();
+
+      let caught = null;
+      try {
+        openDatabase(file);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).not.toBeNull();
+      expect(caught.code).toBe('MIGRATION_FAILED');
+      expect(caught.message).toContain('multi-account');
+
+      const check = new Database(file);
+      expect(check.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
+      expect(check.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
+      const vaultCols = check.query('PRAGMA table_info(data_vault)').all().map((c) => c.name);
+      expect(vaultCols).toContain('id');
+      expect(vaultCols).not.toContain('user_id');
+      check.close();
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('migration 9 also fails loudly when records exist without any user row', () => {
+    const { dir, file } = tempDbPath();
+    try {
+      const raw = new Database(file, { create: true });
+      raw.run('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)');
+      for (const m of MIGRATIONS.slice(0, 8)) {
+        m.up(raw);
+        raw.query('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(m.version, m.name, NOW);
+      }
+      raw
+        .query('INSERT INTO encrypted_records (id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?)')
+        .run('1'.repeat(32), 'D'.repeat(16), 'E'.repeat(64), NOW);
+      raw.close();
+      let caught = null;
+      try {
+        openDatabase(file);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).not.toBeNull();
+      expect(caught.code).toBe('MIGRATION_FAILED');
+      const check = new Database(file);
+      expect(check.query('SELECT COUNT(*) AS c FROM encrypted_records').get().c).toBe(1);
+      expect(check.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
+      check.close();
     } finally {
       cleanup(dir);
     }

@@ -43,20 +43,31 @@ export default {
     await ctx.waitFor(page.locator('#report-context'), 'report view after login', { timeout: 15000 });
 
     const markerKey = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;
-    const markerCheck = await page.evaluate((key) => {
-      const raw = localStorage.getItem(key);
-      const legacy = localStorage.getItem('buujai.trustedDevice.v1');
-      if (!raw) return { present: false, legacy: legacy };
-      const marker = JSON.parse(raw);
-      return {
-        present: true,
-        legacy: legacy,
-        keys: Object.keys(marker).sort(),
-        version: marker.version,
-        fingerprint: marker.vaultFingerprint,
-        raw: raw,
-      };
-    }, markerKey);
+    const rememberedKey = clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY;
+    const markerCheck = await page.evaluate(
+      ({ key, hintKey }) => {
+        const raw = localStorage.getItem(key);
+        const hintRaw = localStorage.getItem(hintKey);
+        const legacy = localStorage.getItem('buujai.trustedDevice.v1');
+        if (!raw)
+          return { present: false, legacy: legacy, hintPresent: !!hintRaw, hintRaw: hintRaw || null };
+        const marker = JSON.parse(raw);
+        const hint = hintRaw ? JSON.parse(hintRaw) : null;
+        return {
+          present: true,
+          legacy: legacy,
+          keys: Object.keys(marker).sort(),
+          version: marker.version,
+          fingerprint: marker.vaultFingerprint,
+          raw: raw,
+          hintPresent: !!hintRaw,
+          hintKeys: hint ? Object.keys(hint).sort() : [],
+          hint: hint,
+          hintRaw: hintRaw,
+        };
+      },
+      { key: markerKey, hintKey: rememberedKey }
+    );
     assert.equal(markerCheck.present, true, 'v2 marker present after remembered login');
     assert.deepEqual(markerCheck.keys, ['vaultFingerprint', 'version'], 'marker has only version + fingerprint');
     assert.equal(markerCheck.version, 2, 'marker version is 2');
@@ -65,6 +76,18 @@ export default {
     assert.ok(!markerCheck.raw.includes(formattedSecretKey), 'marker contains no formatted Secret Key');
     assert.ok(!markerCheck.raw.includes(FIXED_SECRET_KEY), 'marker contains no canonical Secret Key');
     assert.ok(!markerCheck.raw.includes(FIXTURE_PASSWORD), 'marker contains no password');
+    assert.equal(markerCheck.hintPresent, true, 'remembered-account hint present after remembered login');
+    assert.deepEqual(
+      markerCheck.hintKeys,
+      ['email', 'vaultFingerprint', 'version'],
+      'hint has only version + email + fingerprint'
+    );
+    assert.equal(markerCheck.hint.email, DEFAULT_EMAIL, 'hint stores the account email');
+    assert.equal(markerCheck.hint.vaultFingerprint, markerCheck.fingerprint, 'hint fingerprint matches marker');
+    assert.equal(markerCheck.hint.version, 1, 'hint version is 1');
+    assert.ok(!markerCheck.hintRaw.includes(formattedSecretKey), 'hint contains no formatted Secret Key');
+    assert.ok(!markerCheck.hintRaw.includes(FIXED_SECRET_KEY), 'hint contains no canonical Secret Key');
+    assert.ok(!markerCheck.hintRaw.includes(FIXTURE_PASSWORD), 'hint contains no password');
 
     const idbCheck = await page.evaluate(async (expectedFingerprint) => {
       const db = await new Promise((resolve, reject) => {
@@ -113,6 +136,46 @@ export default {
     await ctx.waitFor(page.locator('#report-context'), 'report view after reload', { timeout: 15000 });
     assert.equal(await page.locator('#login-form').count(), 0, 'reload unlocks without login form');
 
+    // Logout keeps the marker + hint; login prefills the email and hides the Secret Key field.
+    await page.click('#nav-user-menu');
+    await page.click('#logout-button');
+    await ctx.waitFor(page.locator('#login-form'), 'login form after logout', { timeout: 15000 });
+    assert.equal(
+      await page.inputValue('#login-email'),
+      DEFAULT_EMAIL,
+      'remembered email is prefilled after logout'
+    );
+    assert.equal(
+      await page.locator('#login-secret-key-group').isVisible(),
+      false,
+      'Secret Key group is hidden on a remembered device'
+    );
+    assert.equal(
+      await page.locator('#login-remember-device').isVisible(),
+      false,
+      'Remember this device checkbox is hidden on a remembered device'
+    );
+    assert.equal(
+      await page.locator('#login-remembered-note').isVisible(),
+      true,
+      'remembered-device note is shown'
+    );
+    assert.equal(
+      (await page.locator('#login-remembered-note').textContent()).trim(),
+      'Secret Key not needed on this remembered device.',
+      'remembered-device note copy'
+    );
+    assert.equal(await page.locator('#login-invite-only').count(), 0, 'invite-only note is absent');
+
+    // Password-only login succeeds using the remembered device key.
+    await page.fill('#login-password', FIXTURE_PASSWORD);
+    await page.click('#login-submit');
+    await ctx.waitFor(page.locator('#app-nav'), 'app nav after password-only login', { timeout: 25000 });
+    await ctx.waitFor(page.locator('#report-context'), 'report view after password-only login', {
+      timeout: 15000,
+    });
+    assert.equal(await page.locator('#login-form').count(), 0, 'remembered password-only login leaves login');
+
     await page.evaluate(() => {
       window.location.hash = '#/settings';
     });
@@ -145,8 +208,10 @@ export default {
     assert.ok(modalText.includes('encrypted data key and device key'), 'forget modal new wording');
     await page.click('#forget-device-confirm');
     await ctx.waitFor(
-      () => localStorage.getItem('buujai.trustedDevice.v2') === null,
-      'marker removed after forget device',
+      () =>
+        localStorage.getItem('buujai.trustedDevice.v2') === null &&
+        localStorage.getItem('buujai.rememberedAccount.v1') === null,
+      'marker and remembered-account hint removed after forget device',
       { timeout: 5000 }
     );
     await ctx.waitFor(
@@ -162,6 +227,12 @@ export default {
 
     await page.reload({ waitUntil: 'load' });
     await ctx.waitFor(page.locator('#login-form'), 'login form after forget reload', { timeout: 15000 });
+    assert.equal(
+      await page.locator('#login-remembered-note').isVisible(),
+      false,
+      'remembered-device note is hidden after forget'
+    );
+    assert.equal(await page.inputValue('#login-email'), '', 'email is not prefilled after forget device');
     assert.ok(
       await page.locator('#login-secret-key').isVisible(),
       'login form requires Secret Key after forget device reload'

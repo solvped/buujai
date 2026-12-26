@@ -342,8 +342,10 @@ Rules:
   ref-counted `show`/`hide`/`withWaiting`, wrapped around `util/webauthn.js`
   create/get and whole step-up/login/registration flows; recovery-code-session
   step-ups show no waiting overlay. See `023-passkeys.md`.
-- **Multi-account, invite-only & operator CLI (`028`, read
-  `docs/requirements/028-multi-account.md` as authoritative).** Multiple
+- **Multi-account, invite-only & operator CLI (`028`, refined by `029`; read
+  `docs/requirements/028-multi-account.md` and
+  `docs/requirements/029-remembered-device-and-operator-cli.md` as
+  authoritative).** Multiple
   accounts share one install; every account has its own vault, records,
   sessions, passkeys, recovery codes and migration state. **Owner isolation is
   a hard invariant:** the authenticated session is the only source of the
@@ -359,10 +361,14 @@ Rules:
   `POST /api/session/setup` requires a valid single-use, email-bound, expiring
   invite (error codes `INVITE_*`, `EMAIL_IN_USE`). Invites and account
   management exist only in the server CLI `src/server/cli/accounts.js` (in the
-  Docker image; `bun run accounts -- <command>` locally):
-  `invite`, `invites`, `revoke-invite`, `list [--inactive-days N]`, `suspend`,
-  `unsuspend`, `delete <email> --yes` — run via `fly ssh console` in
-  production. No `/api/invites`, `/api/accounts` or admin routes exist.
+  Docker image; `bun run accounts -- <command>` locally for contributors):
+  `invite (<email>|--email <email>)`, `invites`, `revoke-invite (<email>|--email
+  <email>|<id>)`, `list [--json] [--inactive-days N]`, `suspend`, `unsuspend`,
+  `delete ... --yes` — `invite` replaces an existing pending invite for the
+  same email, `list` includes pending invites, and invite links always print
+  using `--base-url` → `BUUJAI_PUBLIC_URL` (set in `fly.toml`) →
+  `http://localhost:${PORT || 3000}`. No `/api/invites`, `/api/accounts` or
+  admin routes exist.
   `users` has `status` (`active`/`suspended`), `suspended_at` and
   `last_active_at`; suspended accounts get `403 ACCOUNT_SUSPENDED` (sessions
   revoked, data kept); suspension/deletion are manual (no automatic inactivity
@@ -371,10 +377,15 @@ Rules:
   authenticated account (all false/null when unauthenticated). Membership is
   stored via migration 9 `multi-account` (after migration 8 `passkeys`) and the
   existing single account's vault/records are assigned to it. UI: public
-  `#/join?code=...&email=...` (invite join form, old `#/setup` redirects),
-  always-rendered `#/login` form (optional Secret Key field, email-based
-  passkey button, code-only recovery login) and no `authMode`-gated login
-  panel. Test helpers/fixtures/bench/e2e seeding carry the owner `user_id`.
+  `#/join?code=...&email=...` (invite join form, old `#/setup` redirects);
+  `#/login` is always the email/password form (no `authMode`-gated panel, no
+  invite-only note `#login-invite-only`) with `#login-secret-key-group` and
+  `#login-remember-device` shown **only when this browser does not remember the
+  account for the typed email** (`029`: a non-secret remembered-account hint
+  prefills the email and hides them; an optional `#login-secret-key` is still
+  accepted), the email-based passkey button uses the prefilled email, and
+  recovery login is code-only. Test helpers/fixtures/bench/e2e seeding carry
+  the owner `user_id` and the remembered-account hint for remembered devices.
 - No new runtime dependency may be added without a one-line justification in the
   relevant requirements spec or PR/commit message.
 - Prefer Bun built-ins and the standard library over dependencies.
@@ -481,11 +492,17 @@ Rules:
   **Trusted device v2 (`022`)**: `localStorage['buujai.trustedDevice.v2']`
   stores only `{ version: 2, vaultFingerprint }`; the DEK is persisted as a
   **non-extractable WebCrypto `CryptoKey`** in IndexedDB (`buujai-device` /
-  `keys` / `'vault'`, via `components/device-key-store.js`). No Secret Key,
+  `keys` / `'vault'`, via `components/device-key-store.js`). `029` adds the
+  non-secret remembered-account hint
+  `localStorage['buujai.rememberedAccount.v1']` = `{ version: 1, email,
+  vaultFingerprint }` (same fingerprint as the marker; validated against it;
+  set when the trusted-device key is saved/used, kept on logout, cleared with
+  the marker by forget/mismatch/reset/cleanup); it is used only to prefill the
+  login email and hide the Secret Key group when remembered. No Secret Key,
   device key, wrapped DEK or raw DEK is stored at rest; legacy
   `buujai.trustedDevice.v1` records are migrated once then deleted.
   **Forget this device** opens a warning confirmation modal before clearing the
-  marker + IndexedDB key. Password change requires the current password + the
+  marker + IndexedDB key + remembered-account hint. Password change requires the current password + the
   Secret Key to rewrap the existing DEK (`crypto.rewrapVaultEnvelope`): the
   Secret Key is reused from memory when available (no field), otherwise
   `#change-password-secret-group`/`#change-password-secret-key` is shown and
@@ -642,10 +659,11 @@ separate, small project-local Playwright suite (§Real-browser e2e (015)):
     `network.ui.test.js`.
   - Fixtures/assertions must assert the zero-knowledge invariant: request
     bodies and DB rows never contain plaintext titles/tags/patterns/filenames/
-    CSV or the Secret Key; `localStorage` holds only the non-secret v2 marker
-    (plus theme/activity) and never Secret Key/device key/wrapped DEK; passkey
-    account flows never send passwords/Secret Keys (legacy password requests
-    only for `authMode: 'password'`).
+    CSV or the Secret Key; `localStorage` holds only the non-secret v2 marker,
+    the `029` remembered-account hint (`version`, `email`, `vaultFingerprint`
+    only) and theme/activity, and never Secret Key/device key/wrapped DEK;
+    passkey account flows never send passwords/Secret Keys (legacy password
+    requests only for `authMode: 'password'`).
 - **Run:** `bun test` (everything) or `bun run test:browser` (browser suite
   only).
 - **happy-dom quirks to know:**
@@ -713,9 +731,10 @@ config file or HTML reporter — same pattern as the `013` bench runner.
   before `ctx.open()`: evaluate on a same-origin non-scripting static resource
   (e.g. `/css/app.css`) to open IndexedDB `buujai-device`/`keys`, import the
   fixture's raw DEK bytes as a non-extractable `CryptoKey` and put the record,
-  then write the `buujai.trustedDevice.v2` marker — only when no marker/legacy
-  record exists (never use async `addInitScript` for IndexedDB; it races app
-  boot and re-seeds after forget). Raw test DEK/Secret Key bytes must never
+  then write the `buujai.trustedDevice.v2` marker and the `029`
+  remembered-account hint — only when no marker/legacy record exists (never use
+  async `addInitScript` for IndexedDB; it races app boot and re-seeds after
+  forget). Raw test DEK/Secret Key bytes must never
   appear in summaries or artifacts. Passkey e2e scenarios (`023`) use Chromium
   with a CDP WebAuthn virtual authenticator and declare `browsers:
   ['chromium']`; Firefox stays the default for the other scenarios.
@@ -951,6 +970,15 @@ safe policy (last matching rule wins):
    change so the architect updates the spec first.
 3. If a convention in this file must change, flag it rather than silently
    diverging; the architect updates the spec (and this file) as needed.
+4. **Ask when unsure.** If a requirement, implementation detail, UX/copy
+   choice or interaction is ambiguous — or multiple reasonable options would
+   behave differently for the user — **stop and ask the user who requested the
+   feature** (use the `question` tool with concrete options and a recommended
+   choice) before guessing. Do not silently pick a default. In a subagent
+   conversation that cannot reach the user directly, report the question and
+   options back to the orchestrator/user for a decision. Once a behaviour is
+   decided in a spec, follow the spec; use this rule for genuine gaps/
+   ambiguities, not for re-deciding specified requirements.
 
 ## Commands
 
@@ -963,17 +991,21 @@ safe policy (last matching rule wins):
 - `bun test` — run the test suite (unit, route, happy-dom browser suites; no
   server, no browser, in-memory SQLite). Scope with `bun test <file>`.
 - `bun run test:browser` — happy-dom browser suite only.
-- `bun run accounts -- <command>` — **operator-only** account CLI (`028`):
-  `invite <email> [--days N] [--note TEXT] [--base-url URL]`, `invites`,
-  `revoke-invite <id>`, `list [--inactive-days N]`, `suspend <email>`,
-  `unsuspend <email>`, `delete <email> --yes`. It opens the DB from `BUUJAI_DB`
+- `bun run accounts -- <command>` — **operator-only** account CLI (`028`/`029`):
+  `invite (<email>|--email <email>) [--days N] [--note TEXT] [--base-url URL]`,
+  `invites`, `revoke-invite (<email>|--email <email>|<id>)`,
+  `list [--json] [--inactive-days N]`, `suspend`, `unsuspend`,
+  `delete (<email>|--email <email>) --yes`. `invite` replaces an existing
+  pending invite for the same email (active accounts are still refused);
+  `list` shows pending invites; invite links always print, with base URL
+  precedence `--base-url` → `BUUJAI_PUBLIC_URL` (set in `fly.toml`) →
+  `http://localhost:${PORT || 3000}`. It opens the DB from `BUUJAI_DB`
   (default `buujai.sqlite`), so local use sets `BUUJAI_DB=tmp/dev.sqlite`; agents
   and tests never point it at the real database (tests call the exported
-  operations with an in-memory DB). Production runs it inside the image via
-  `fly ssh console -C "bun src/server/cli/accounts.js <command> ..."` (the
-  image has `BUUJAI_DB=/data/buujai.sqlite`); it creates invites/accounts
-  metadata only and never sees plaintext. There is no admin login or admin
-  screen.
+  operations with an in-memory DB). The image includes `package.json` + `src`,
+  `BUUJAI_DB=/data/buujai.sqlite` and `BUUJAI_PUBLIC_URL` from `fly.toml`; it
+  creates invites/accounts metadata only and never sees plaintext. There is no
+  admin login or admin screen.
 - `bun run e2e` — project-local Playwright real-browser acceptance suite
   (`-- --only=<id[,id...]>`, `--list`, `--browser=firefox|chromium`,
   `--headed`, `--timeout=<ms>`, `--no-artifacts`; artifacts in

@@ -2,6 +2,8 @@
  * E2E scenario `auth-setup-recovery-kit`: fresh database setup, mandatory
  * recovery-kit modal, real browser download and authenticated shell landing.
  */
+import { createInvite } from '../../../src/server/services/accounts.js';
+
 const RECOVERY_KIT_FILENAME = 'buujai-recovery-kit.txt';
 const SETUP_EMAIL = 'owner@example.com';
 const SETUP_PASSWORD = 'test-passphrase-2026';
@@ -16,10 +18,18 @@ export default {
     const { page } = state;
 
     await ctx.open('');
-    await ctx.waitFor(page.locator('#setup-form'), 'setup form on fresh database', { timeout: 15000 });
-    assert.equal(await page.evaluate(() => window.location.hash), '#/setup', 'fresh database opens setup route');
+    await ctx.waitFor(page.locator('#login-form'), 'login form on fresh database', { timeout: 15000 });
+    const freshHash = await page.evaluate(() => window.location.hash);
+    assert.ok(freshHash.startsWith('#/login'), 'fresh database opens the invite-only login route');
+    assert.equal(await page.locator('#setup-form').count(), 0, 'no uninvited setup form');
+    assert.equal(await page.locator('#login-invite-only').count(), 0, 'no invite-only note');
 
-    await page.fill('#setup-email', SETUP_EMAIL);
+    const invite = createInvite(state.db, { email: SETUP_EMAIL });
+    await ctx.open(
+      '#/join?code=' + encodeURIComponent(invite.token) + '&email=' + encodeURIComponent(SETUP_EMAIL)
+    );
+    await ctx.waitFor(page.locator('#setup-form'), 'join form from invite link', { timeout: 15000 });
+    assert.equal(await page.inputValue('#setup-email'), SETUP_EMAIL, 'invite link prefills the email');
     await page.fill('#setup-password', SETUP_PASSWORD);
     await page.fill('#setup-password-confirm', SETUP_PASSWORD);
     await page.click('#setup-submit');
@@ -61,7 +71,7 @@ export default {
 
     const hash = await page.evaluate(() => window.location.hash);
     assert.ok(
-      !hash.startsWith('#/login') && !hash.startsWith('#/setup'),
+      !hash.startsWith('#/login') && !hash.startsWith('#/setup') && !hash.startsWith('#/join'),
       'setup lands on an authenticated route'
     );
     assert.equal(await page.locator('#setup-form').count(), 0, 'setup form is gone');

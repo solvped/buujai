@@ -201,6 +201,41 @@ function createFakeDeviceStore(storage, opts) {
   const profile = storage ? profileForStorage(storage) : new Map();
   const fingerprintRe = /^[0-9a-f]{64}$/;
 
+  function removeStoredHint() {
+    if (!storage) return;
+    try {
+      storage.removeItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function readStoredHint() {
+    if (!storage) return null;
+    let raw;
+    try {
+      raw = storage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+    if (!raw) return null;
+    let parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+    if (!clientCrypto.isValidRememberedAccount(parsed)) {
+      removeStoredHint();
+      return null;
+    }
+    return {
+      version: parsed.version,
+      email: parsed.email,
+      vaultFingerprint: parsed.vaultFingerprint,
+    };
+  }
+
   function getMarker() {
     if (!storage) return null;
     let raw;
@@ -209,7 +244,10 @@ function createFakeDeviceStore(storage, opts) {
     } catch {
       return null;
     }
-    if (!raw) return null;
+    if (!raw) {
+      removeStoredHint();
+      return null;
+    }
     let parsed = null;
     try {
       parsed = JSON.parse(raw);
@@ -222,6 +260,7 @@ function createFakeDeviceStore(storage, opts) {
       } catch {
         /* ignore */
       }
+      removeStoredHint();
       return null;
     }
     return { version: parsed.version, vaultFingerprint: parsed.vaultFingerprint };
@@ -229,6 +268,39 @@ function createFakeDeviceStore(storage, opts) {
 
   function hasMarker() {
     return getMarker() !== null;
+  }
+
+  function getRememberedAccount() {
+    if (!storage) return null;
+    const marker = getMarker();
+    if (!marker) return null;
+    const hint = readStoredHint();
+    if (!hint) return null;
+    if (hint.vaultFingerprint !== marker.vaultFingerprint) {
+      clear();
+      return null;
+    }
+    return { email: hint.email, vaultFingerprint: hint.vaultFingerprint };
+  }
+
+  function getRememberedEmail() {
+    const account = getRememberedAccount();
+    return account ? account.email : null;
+  }
+
+  function rememberEmail(email, vaultFingerprint) {
+    if (!storage) return false;
+    if (typeof vaultFingerprint !== 'string' || !fingerprintRe.test(vaultFingerprint)) return false;
+    const hint = clientCrypto.createRememberedAccount(email, vaultFingerprint);
+    if (!hint) return false;
+    const marker = getMarker();
+    if (!marker || marker.vaultFingerprint !== vaultFingerprint) return false;
+    try {
+      storage.setItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY, JSON.stringify(hint));
+    } catch {
+      return false;
+    }
+    return true;
   }
 
   function clear() {
@@ -243,12 +315,13 @@ function createFakeDeviceStore(storage, opts) {
       } catch {
         /* ignore */
       }
+      removeStoredHint();
     }
     profile.delete('vault');
     return Promise.resolve();
   }
 
-  function save(dekKey, vaultFingerprint) {
+  function save(dekKey, vaultFingerprint, email) {
     if (!supported) return Promise.resolve(false);
     if (!isValidFakeDekKey(dekKey)) return Promise.resolve(false);
     if (typeof vaultFingerprint !== 'string' || !fingerprintRe.test(vaultFingerprint)) {
@@ -268,6 +341,23 @@ function createFakeDeviceStore(storage, opts) {
     } catch {
       profile.delete('vault');
       return Promise.resolve(false);
+    }
+    if (email !== undefined && email !== null && email !== '') {
+      const hint = clientCrypto.createRememberedAccount(email, vaultFingerprint);
+      if (hint) {
+        try {
+          storage.setItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY, JSON.stringify(hint));
+        } catch {
+          removeStoredHint();
+        }
+      } else {
+        removeStoredHint();
+      }
+    } else {
+      const existingHint = readStoredHint();
+      if (existingHint && existingHint.vaultFingerprint !== vaultFingerprint) {
+        removeStoredHint();
+      }
     }
     return Promise.resolve(true);
   }
@@ -305,6 +395,9 @@ function createFakeDeviceStore(storage, opts) {
     },
     hasMarker: hasMarker,
     getMarker: getMarker,
+    getRememberedAccount: getRememberedAccount,
+    getRememberedEmail: getRememberedEmail,
+    rememberEmail: rememberEmail,
     save: save,
     load: load,
     clear: clear,
@@ -442,7 +535,13 @@ export async function createEnv(opts) {
   const seedAuthenticated = !(opts && opts.auth === false);
   let auth = null;
   if (seedAuthenticated) {
+    let seedEmail = opts && opts.email ? opts.email : undefined;
+    if (!seedEmail) {
+      const existing = db.query('SELECT email FROM users ORDER BY id LIMIT 1').get();
+      if (existing && existing.email) seedEmail = existing.email;
+    }
     auth = seedAuth(db, {
+      email: seedEmail,
       passwordHash: await fixturePasswordHash(),
       userAgent: win.navigator.userAgent,
     });
@@ -452,10 +551,14 @@ export async function createEnv(opts) {
   // browser tests (opt out with `vault: false` / `trustedDevice: false`).
   let fixture = null;
   if (seedAuthenticated && !(opts && opts.vault === false) && !migrationPending(db)) {
-    if (readVaultRow(db)) {
-      fixture = await fixtureForDb(db);
+    const ownerId = auth ? auth.userId : undefined;
+    if (readVaultRow(db, ownerId)) {
+      fixture = await fixtureForDb(db, ownerId);
     } else {
-      fixture = await ensureFixtureVault(db, { email: auth ? auth.email : defaultEmailForDb(db) });
+      fixture = await ensureFixtureVault(db, {
+        email: auth ? auth.email : defaultEmailForDb(db),
+        userId: ownerId,
+      });
     }
     if (
       fixture &&

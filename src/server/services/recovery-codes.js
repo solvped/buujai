@@ -94,6 +94,80 @@ export function countUnusedRecoveryCodes(db, userId) {
 }
 
 /**
+ * Parse a raw recovery code into its lookup id and secret hash, or null when
+ * malformed.
+ * @param {unknown} rawCode
+ * @returns {{codeId: string, secret: string, secretHash: string}|null}
+ */
+export function parseRecoveryCode(rawCode) {
+  const normalized = normalizeRecoveryCode(rawCode);
+  if (normalized.length !== RECOVERY_CODE_HEX_LENGTH || !/^[0-9A-F]{40}$/.test(normalized)) {
+    return null;
+  }
+  const codeId = normalized.slice(0, RECOVERY_CODE_ID_LENGTH);
+  const secret = normalized.slice(RECOVERY_CODE_ID_LENGTH);
+  return { codeId, secret, secretHash: hashToken(secret) };
+}
+
+/**
+ * Look up the single recovery-code row by its globally unique `code_id`.
+ * @param {import('bun:sqlite').Database} db
+ * @param {unknown} rawCode
+ * @returns {{row: object, codeId: string, secret: string, secretHash: string}|null}
+ */
+export function lookupRecoveryCode(db, rawCode) {
+  const parsed = parseRecoveryCode(rawCode);
+  if (!parsed) return null;
+  const row = db.query('SELECT * FROM recovery_codes WHERE code_id = ?').get(parsed.codeId);
+  if (!row) return null;
+  return { row, ...parsed };
+}
+
+/**
+ * Timing-safe check that a looked-up code row is unused and matches the secret.
+ * @param {{row: object, secretHash: string}|null} candidate
+ * @returns {boolean}
+ */
+export function verifyRecoveryCodeSecret(candidate) {
+  if (!candidate || !candidate.row || candidate.row.used_at !== null) return false;
+  const storedBytes = Buffer.from(String(candidate.row.secret_hash), 'utf8');
+  const candidateBytes = Buffer.from(String(candidate.secretHash), 'utf8');
+  try {
+    return (
+      storedBytes.length === candidateBytes.length &&
+      timingSafeEqual(storedBytes, candidateBytes)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Consume one verification-validated recovery-code row transactionally.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} rowId
+ * @param {number} userId
+ * @param {string} [nowIso]
+ * @returns {{ok: true, remaining: number}|{ok: false}}
+ */
+export function consumeRecoveryCodeRow(
+  db,
+  rowId,
+  userId,
+  nowIso = new Date().toISOString()
+) {
+  return db.transaction(() => {
+    const updated = db
+      .query(
+        'UPDATE recovery_codes SET used_at = ? WHERE id = ? AND user_id = ? AND used_at IS NULL'
+      )
+      .run(nowIso, rowId, userId);
+    if (!updated || updated.changes !== 1) return { ok: false };
+    return { ok: true, remaining: countUnusedRecoveryCodes(db, userId) };
+  })();
+}
+
+/**
  * Verify and consume one recovery code transactionally (single-use, race-safe).
  * @param {import('bun:sqlite').Database} db
  * @param {number} userId

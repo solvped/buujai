@@ -19,9 +19,15 @@ export default {
     await ctx.open('');
     await ctx.waitFor(page.locator('#login-form'), 'login form', { timeout: 15000 });
 
+    assert.equal(await page.inputValue('#login-email'), '', 'email is empty on a new device');
     assert.ok(
       await page.locator('#login-secret-key').isVisible(),
       'login Secret Key field is visible without a trusted device'
+    );
+    assert.equal(
+      await page.locator('#login-remembered-note').isVisible(),
+      false,
+      'remembered-device note is hidden on a new device'
     );
     assert.equal(await page.locator('#app-nav a').count(), 0, 'unauthenticated nav has no links');
 

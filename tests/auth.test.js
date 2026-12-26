@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../src/server/db/index.js';
-import { seedUser } from './helpers/auth.js';
+import { seedUser, seedAuth } from './helpers/auth.js';
 import {
   COOKIE_NAME,
   ARGON2_OPTIONS,
@@ -22,6 +22,12 @@ import {
   checkPasswordLock,
   recordPasswordFailure,
   resetPasswordFailures,
+  createSession,
+  findSession,
+  getAccountIdleTimeout,
+  resolveAuthMode,
+  deleteAccountData,
+  touchSessionActivity,
 } from '../src/server/services/auth.js';
 
 describe('auth primitives', () => {
@@ -151,6 +157,92 @@ describe('auth primitives', () => {
     expect(parseSessionCookie(null)).toBeNull();
     expect(parseSessionCookie('buujai_session=' + 'a'.repeat(256))).toBe('a'.repeat(256));
     expect(parseSessionCookie('buujai_session=' + 'a'.repeat(257))).toBeNull();
+  });
+});
+
+describe('028 multi-account auth helpers', () => {
+  test('per-account auth mode, idle timeout, session activity and suspended-session rejection', () => {
+    const db = openDatabase(':memory:');
+    const a = seedAuth(db, { email: 'a@example.com', passwordHash: 'hash-a' });
+    const b = seedAuth(db, { email: 'b@example.com', passwordHash: '' });
+    expect(resolveAuthMode(db, a.userId)).toBe('password');
+    expect(resolveAuthMode(db, b.userId)).toBeNull();
+    db.query(
+      "INSERT INTO webauthn_credentials (user_id, credential_id, public_key, alg, sign_count, transports, name, aaguid, backed_up, created_at) VALUES (?, 'cred-b', 'key', -7, 0, 'internal', 'P', NULL, 0, ?)"
+    ).run(b.userId, new Date().toISOString());
+    expect(resolveAuthMode(db, b.userId)).toBe('passkey');
+    expect(resolveAuthMode(db, 99999)).toBeNull();
+
+    db.query('UPDATE users SET idle_timeout_minutes = 2 WHERE id = ?').run(a.userId);
+    db.query('UPDATE users SET idle_timeout_minutes = NULL WHERE id = ?').run(b.userId);
+    expect(getAccountIdleTimeout(db, a.userId)).toBe(2);
+    expect(getAccountIdleTimeout(db, b.userId)).toBeNull();
+    expect(getAccountIdleTimeout(db, 99999)).toBe(30);
+
+    const old = new Date(Date.now() - 120000).toISOString();
+    db.query('UPDATE users SET last_active_at = ? WHERE id = ?').run(old, a.userId);
+    db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(old, a.sessionId);
+    const seen = findSession(db, a.token);
+    expect(seen).toBeTruthy();
+    expect(db.query('SELECT last_active_at FROM users WHERE id = ?').get(a.userId).last_active_at).not.toBe(old);
+    const oldActive = new Date(Date.now() - 120000).toISOString();
+    db.query('UPDATE users SET last_active_at = ? WHERE id = ?').run(oldActive, a.userId);
+    touchSessionActivity(db, a.sessionId, a.userId);
+    expect(db.query('SELECT last_active_at FROM users WHERE id = ?').get(a.userId).last_active_at).not.toBe(oldActive);
+
+    db.query("UPDATE users SET status = 'suspended' WHERE id = ?").run(a.userId);
+    expect(findSession(db, a.token)).toBeNull();
+    db.query("UPDATE users SET status = 'active' WHERE id = ?").run(a.userId);
+    expect(findSession(db, a.token)).toBeTruthy();
+  });
+
+  test('deleteAccountData removes only the target account rows and finalizes legacy tables only for the owner', () => {
+    const db = openDatabase(':memory:');
+    const owner = seedAuth(db, { email: 'owner@example.com' });
+    const other = seedAuth(db, { email: 'other@example.com' });
+    for (const auth of [owner, other]) {
+      db.query(
+        "INSERT INTO data_vault (user_id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at) VALUES (?, 3, 'AES-GCM', 'KDF', 650000, 's', 'i', 'c', '2026-01-01', '2026-01-01')"
+      ).run(auth.userId);
+      db.query(
+        "INSERT INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, 'i', 'c', '2026-01-01')"
+      ).run(auth.userId, (auth.userId === owner.userId ? 'a' : 'b').repeat(32));
+      db.query(
+        "INSERT INTO recovery_codes (user_id, code_id, secret_hash, used_at, created_at) VALUES (?, ?, 'h', NULL, '2026-01-01')"
+      ).run(auth.userId, (auth.userId === owner.userId ? 'AAAA' : 'BBBB') + '0000');
+      db.query(
+        "INSERT INTO webauthn_credentials (user_id, credential_id, public_key, alg, sign_count, transports, name, aaguid, backed_up, created_at) VALUES (?, ?, 'key', -7, 0, 'internal', 'P', NULL, 0, '2026-01-01')"
+      ).run(auth.userId, 'cred-' + auth.userId);
+      db.query(
+        "INSERT INTO webauthn_challenges (id, challenge, purpose, user_id, created_at, expires_at) VALUES (?, 'c', 'login', ?, '2026-01-01', '2030-01-01')"
+      ).run((auth.userId === owner.userId ? '1' : '2').repeat(32), auth.userId);
+    }
+    db.run('CREATE TABLE transactions (id INTEGER PRIMARY KEY, marker TEXT)');
+    db.query("INSERT INTO transactions (marker) VALUES ('legacy')").run();
+    db.query("UPDATE app_meta SET value = 'pending' WHERE key = 'data_migration'").run();
+
+    const otherResult = deleteAccountData(db, other.userId);
+    expect(otherResult.deleted).toBe(true);
+    expect(otherResult.finalizedLegacy).toBe(false);
+    expect(db.query('SELECT COUNT(*) AS c FROM users WHERE id = ?').get(other.userId).c).toBe(0);
+    expect(db.query('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?').get(other.userId).c).toBe(0);
+    expect(db.query('SELECT COUNT(*) AS c FROM data_vault WHERE user_id = ?').get(other.userId).c).toBe(0);
+    expect(db.query('SELECT COUNT(*) AS c FROM encrypted_records WHERE user_id = ?').get(other.userId).c).toBe(0);
+    expect(db.query('SELECT COUNT(*) AS c FROM recovery_codes WHERE user_id = ?').get(other.userId).c).toBe(0);
+    expect(db.query('SELECT COUNT(*) AS c FROM webauthn_credentials WHERE user_id = ?').get(other.userId).c).toBe(0);
+    expect(db.query('SELECT COUNT(*) AS c FROM webauthn_challenges WHERE user_id = ?').get(other.userId).c).toBe(0);
+    expect(db.query('SELECT COUNT(*) AS c FROM transactions').get().c).toBe(1);
+    expect(db.query("SELECT value FROM app_meta WHERE key = 'data_migration'").get().value).toBe('pending');
+    expect(db.query('SELECT COUNT(*) AS c FROM users WHERE id = ?').get(owner.userId).c).toBe(1);
+    expect(db.query('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?').get(owner.userId).c).toBe(1);
+    expect(db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='transactions'").get()).toBeTruthy();
+
+    const ownerResult = deleteAccountData(db, owner.userId);
+    expect(ownerResult.deleted).toBe(true);
+    expect(ownerResult.finalizedLegacy).toBe(true);
+    expect(db.query('SELECT COUNT(*) AS c FROM users').get().c).toBe(0);
+    expect(db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='transactions'").get()).toBeNull();
+    expect(db.query("SELECT value FROM app_meta WHERE key = 'data_migration'").get().value).toBe('done');
   });
 });
 

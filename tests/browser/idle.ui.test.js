@@ -10,6 +10,7 @@ import {
 } from './fixtures.js';
 
 const TRUSTED = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;
+const REMEMBERED = clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY;
 
 function activityCalls(env) {
   return env.fetchLog.filter(
@@ -134,10 +135,13 @@ describe('017 idle session — browser acceptance', () => {
     );
     expect(env.window.location.hash).toBe('#/login?next=%2Ftransactions');
     expect(env.localStorage.getItem(TRUSTED)).toBeTruthy();
+    expect(env.localStorage.getItem(REMEMBERED)).toBeTruthy();
     expect(env.deviceStore.getRecord()).toBeTruthy();
     expect(env.localStorage.getItem('buujai.idleLogout.v1')).toBe(String(clock.base + 30 * 60000));
     expect(storeFor(env).count()).toBe(0);
     expect(env.$('#app').textContent).not.toContain('Idle Secret');
+    expect(env.$('#login-email').value).toBe(env.email);
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(true);
   });
 
   test('warning ignores activity events and counts down each tick; Never never warns or calls activity', async () => {
@@ -258,7 +262,10 @@ describe('017 idle session — browser acceptance', () => {
     expect(storeFor(env).count()).toBe(0);
     expect(env.$('#app').textContent).not.toContain('Cross Tab Secret');
     expect(env.localStorage.getItem(TRUSTED)).toBeTruthy();
+    expect(env.localStorage.getItem(REMEMBERED)).toBeTruthy();
     expect(env.deviceStore.getRecord()).toBeTruthy();
+    expect(env.$('#login-email').value).toBe(env.email);
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(true);
   });
 
   test('server-side idle expiry triggers login redirect via API 401 and watcher authenticated:false', async () => {
@@ -278,6 +285,10 @@ describe('017 idle session — browser acceptance', () => {
     expect(env1.$('#auth-notice').textContent).toBe('Your session expired. Please sign in again.');
     expect(storeFor(env1).count()).toBe(0);
     expect(env1.$('#app').textContent).not.toContain('Expired Secret');
+    expect(env1.localStorage.getItem(TRUSTED)).toBeTruthy();
+    expect(env1.localStorage.getItem(REMEMBERED)).toBeTruthy();
+    expect(env1.$('#login-email').value).toBe(env1.email);
+    expect(env1.$('#login-secret-key-group').classList.contains('d-none')).toBe(true);
 
     const db2 = openDatabase(':memory:');
     await seedTransaction(db2, { title: 'Watcher Secret', occurredOn: '2026-03-05', amountMinor: -1000 });
@@ -292,6 +303,10 @@ describe('017 idle session — browser acceptance', () => {
     expect(env2.window.location.hash).toBe('#/login?next=%2Ftransactions');
     expect(storeFor(env2).count()).toBe(0);
     expect(env2.$('#app').textContent).not.toContain('Watcher Secret');
+    expect(env2.localStorage.getItem(TRUSTED)).toBeTruthy();
+    expect(env2.localStorage.getItem(REMEMBERED)).toBeTruthy();
+    expect(env2.$('#login-email').value).toBe(env2.email);
+    expect(env2.$('#login-secret-key-group').classList.contains('d-none')).toBe(true);
   });
 
   test('idle warning modal has static backdrop, no close button and ignores Escape/backdrop dismissal', async () => {

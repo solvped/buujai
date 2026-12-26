@@ -94,7 +94,7 @@ describe('010 legacy migration — browser acceptance', () => {
     const { db } = await legacyDb();
     const env = await createEnv({ hash: '#/login', db, auth: false });
     await env.waitFor(() => env.$('#login-form'), { label: 'login form' });
-    expect(env.$('#login-secret-key-group')).toBeNull();
+    expect(env.$('#login-secret-key-group')).toBeTruthy();
     fillLogin(env, PASSWORD);
     await env.waitFor(() => env.$('#recovery-kit-modal'), { label: 'migration recovery kit', timeout: 12000 });
     expect(env.$('#recovery-kit-secret').textContent).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{8}){3}$/);
@@ -161,12 +161,12 @@ describe('010 legacy migration — browser acceptance', () => {
 
   test('pending migration reload logs out to login; wrong password leaves legacy untouched, correct password runs migration', async () => {
     const { db } = await legacyDb();
-    const env = await createEnv({ hash: '#/reports/2026', db });
+    const env = await createEnv({ hash: '#/reports/2026', db, email: EMAIL });
     await env.waitFor(() => env.$('#login-form'), { label: 'login after pending logout', timeout: 8000 });
     expect(env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/session/logout')).toBe(true);
     expect(env.window.location.hash).toContain('#/login?next=');
     expect(env.$('#auth-notice').textContent).toContain('Sign in to encrypt your existing data.');
-    expect(env.$('#login-secret-key-group')).toBeNull();
+    expect(env.$('#login-secret-key-group')).toBeTruthy();
 
     fillLogin(env, 'wrong-password');
     await env.waitFor(() => env.$('#auth-error'), { label: 'wrong password error', timeout: 5000 });

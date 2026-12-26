@@ -6,6 +6,7 @@
  * browser, with no password/Secret Key in any passkey-account `/api/*` body.
  */
 import { installVirtualAuthenticator, completeRecoveryKit } from '../lib/webauthn.js';
+import { createInvite } from '../../../src/server/services/accounts.js';
 
 const SETUP_EMAIL = 'owner@example.com';
 const SETUP_PASSWORD = 'test-passphrase-2026';
@@ -61,9 +62,11 @@ export default {
       }
     });
 
-    await ctx.open('');
-    await ctx.waitFor(page.locator('#setup-form'), 'setup form on fresh database', { timeout: 15000 });
-    await page.fill('#setup-email', SETUP_EMAIL);
+    const invite = createInvite(db, { email: SETUP_EMAIL });
+    await ctx.open(
+      '#/join?code=' + encodeURIComponent(invite.token) + '&email=' + encodeURIComponent(SETUP_EMAIL)
+    );
+    await ctx.waitFor(page.locator('#setup-form'), 'join form on fresh database', { timeout: 15000 });
     await page.fill('#setup-password', SETUP_PASSWORD);
     await page.fill('#setup-password-confirm', SETUP_PASSWORD);
     await page.click('#setup-submit');
@@ -171,10 +174,25 @@ export default {
     await page.click('#nav-user-menu');
     await page.click('#logout-button');
     await ctx.waitFor(page.locator('#login-passkey-button'), 'passkey login panel', { timeout: 15000 });
-    assert.equal(await page.locator('#login-form').count(), 0, 'no password login form for passkey account');
-    assert.equal(await page.locator('#login-email').count(), 0, 'no email field for passkey account');
+    assert.ok(await page.locator('#login-form').isVisible(), 'login form is always rendered');
+    assert.ok(await page.locator('#login-email').isVisible(), 'email field is always rendered');
+    assert.equal(
+      await page.inputValue('#login-email'),
+      SETUP_EMAIL,
+      'remembered email is prefilled after logout'
+    );
+    assert.equal(
+      await page.locator('#login-secret-key-group').isVisible(),
+      false,
+      'Secret Key group is hidden on a remembered device'
+    );
+    assert.equal(
+      await page.locator('#login-remembered-note').isVisible(),
+      true,
+      'remembered-device note is shown'
+    );
 
-    // Remembered device: passkey login unlocks directly, no password prompt.
+    // Remembered device: passkey login with the prefilled email unlocks directly, no password prompt.
     await page.click('#login-passkey-button');
     await ctx.waitFor(page.locator('#app-nav'), 'app nav after passkey login', { timeout: 25000 });
     await ctx.waitFor(page.locator('#report-context'), 'report view after passkey login', { timeout: 15000 });
@@ -212,6 +230,17 @@ export default {
     await ctx.waitFor(page.locator('#login-passkey-button'), 'passkey login after forget+reload', {
       timeout: 20000,
     });
+    assert.equal(
+      await page.inputValue('#login-email'),
+      '',
+      'email is not prefilled after forget device'
+    );
+    assert.equal(
+      await page.locator('#login-remembered-note').isVisible(),
+      false,
+      'remembered-device note is hidden after forget device'
+    );
+    await page.fill('#login-email', SETUP_EMAIL);
     await page.click('#login-passkey-button');
     await ctx.waitFor(page.locator('#vault-unlock-form'), 'vault unlock form on new browser', { timeout: 25000 });
     assert.ok(await page.locator('#vault-unlock-secret-key').isVisible(), 'Secret Key field visible');

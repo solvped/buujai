@@ -163,9 +163,14 @@ objectively testable.**
 
 ## Process
 
-1. **Clarify first.** If the goal is ambiguous, ask the user focused questions
-   (use the question tool) before writing. Prefer asking over inventing
-   requirements.
+1. **Clarify first — and ask when unsure.** If the goal, a requirement,
+   implementation detail, UX/copy choice or interaction is ambiguous — or
+   multiple reasonable options would behave differently for the user — ask the
+   user focused questions (use the question tool with concrete options and a
+   recommended choice) before writing or deciding. Prefer asking over inventing
+   requirements; never silently choose a UX/implementation default. In a
+   subagent conversation that cannot reach the user directly, report the
+   question and options back for a decision.
 2. **Orient.** Read existing specs in `docs/requirements/`, `AGENTS.md`, and any
    existing code before designing, so the spec fits what already exists.
 3. **Design.** Draft the spec: goals, non-goals, user flows, domain model, API

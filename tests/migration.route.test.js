@@ -115,7 +115,8 @@ describe('migration API & DB cleanup', () => {
     session = (await body(res)).data;
     expect(session.authenticated).toBe(false);
     expect(session.vaultExists).toBe(false);
-    expect(session.migrationRequired).toBe(true);
+    expect(session.migrationRequired).toBe(false);
+    expect(session.authMode).toBeNull();
 
     res = await req('GET', '/api/migration/export', undefined, { cookie });
     expect(res.status).toBe(200);

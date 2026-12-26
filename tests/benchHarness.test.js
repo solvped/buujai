@@ -410,9 +410,9 @@ describe('encrypted-store timing hooks', () => {
       const leakId = 'e'.repeat(32);
       harness.db
         .query(
-          'INSERT OR REPLACE INTO encrypted_records (id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?)'
+          'INSERT OR REPLACE INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)'
         )
-        .run(leakId, 'AAAAAAAAAAAAAAAA', markers[0], '2026-12-01T00:00:00.000Z');
+        .run(harness.auth.userId, leakId, 'AAAAAAAAAAAAAAAA', markers[0], '2026-12-01T00:00:00.000Z');
       const dbLeak = harness.checkZeroKnowledge(markers);
       expect(dbLeak.verdict).toBe('FAIL');
       expect(dbLeak.reason).toBe('PLAINTEXT_IN_DB');
