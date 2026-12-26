@@ -317,6 +317,21 @@ function sessionIdleTimeoutUp(db) {
   }
 }
 
+/**
+ * 021 auth-lockout: persistent account password failure counters and lock.
+ * @param {import('bun:sqlite').Database} db
+ */
+function authLockoutUp(db) {
+  const columns = columnsOf(db, 'users');
+  if (!columns.includes('failed_login_attempts')) {
+    db.run('ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!columns.includes('locked_until')) {
+    db.run('ALTER TABLE users ADD COLUMN locked_until TEXT');
+  }
+  db.query('UPDATE users SET failed_login_attempts = 0 WHERE failed_login_attempts IS NULL').run();
+}
+
 /** @type {Array<{version: number, name: string, up: (db: import('bun:sqlite').Database) => ({vacuum?: boolean}|void)}>} */
 export const MIGRATIONS = [
   { version: 1, name: 'baseline', up: baselineUp },
@@ -325,6 +340,7 @@ export const MIGRATIONS = [
   { version: 4, name: 'account-sessions', up: accountSessionsUp },
   { version: 5, name: 'session-forget', up: sessionForgetUp },
   { version: 6, name: 'session-idle-timeout', up: sessionIdleTimeoutUp },
+  { version: 7, name: 'auth-lockout', up: authLockoutUp },
 ];
 
 /** Latest migration version known to this app. */

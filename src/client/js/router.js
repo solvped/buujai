@@ -524,35 +524,91 @@ define(
       var resetButton = mountEl.querySelector('#reset-vault-button');
       if (!resetButton) return;
       resetButton.addEventListener('click', function () {
+        var state = session.getState();
+        var prefilledEmail =
+          (state && state.user && state.user.email) || vault.getEmail() || '';
         var holder = document.createElement('div');
-        holder.innerHTML = resetModalTpl({});
+        holder.innerHTML = resetModalTpl({ email: prefilledEmail });
         var modalEl = holder.firstElementChild;
         document.body.appendChild(modalEl);
         var modal = new bootstrap.Modal(modalEl);
         modalEl.addEventListener('hidden.bs.modal', function () {
           if (modalEl.parentNode) modalEl.parentNode.removeChild(modalEl);
         });
+        var emailInput = modalEl.querySelector('#vault-reset-email');
+        var passwordInput = modalEl.querySelector('#vault-reset-password');
+        var errorBox = modalEl.querySelector('#vault-reset-error');
         var cancel = modalEl.querySelector('#vault-reset-cancel');
-        if (cancel) cancel.addEventListener('click', function () { modal.hide(); });
         var confirm = modalEl.querySelector('#vault-reset-confirm');
+        var resetBusy = false;
+
+        function setModalError(message) {
+          if (!errorBox) return;
+          if (message) {
+            errorBox.textContent = message;
+            errorBox.classList.remove('d-none');
+          } else {
+            errorBox.textContent = '';
+            errorBox.classList.add('d-none');
+          }
+        }
+        function updateResetConfirm() {
+          if (!confirm) return;
+          var hasEmail = !!(emailInput && emailInput.value.trim() !== '');
+          var hasPassword = !!(passwordInput && passwordInput.value !== '');
+          confirm.disabled = resetBusy || !hasEmail || !hasPassword;
+        }
+        function setResetBusy(nextBusy) {
+          resetBusy = nextBusy;
+          if (!confirm) return;
+          if (nextBusy) {
+            confirm.disabled = true;
+            confirm.innerHTML =
+              '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Delete encrypted data';
+          } else {
+            confirm.textContent = 'Delete encrypted data';
+            updateResetConfirm();
+          }
+        }
+        if (emailInput) {
+          emailInput.addEventListener('input', updateResetConfirm);
+          emailInput.addEventListener('change', updateResetConfirm);
+        }
+        if (passwordInput) {
+          passwordInput.addEventListener('input', updateResetConfirm);
+          passwordInput.addEventListener('change', updateResetConfirm);
+        }
+        updateResetConfirm();
+        if (cancel) {
+          cancel.addEventListener('click', function () {
+            if (!resetBusy) modal.hide();
+          });
+        }
         if (confirm) {
           confirm.addEventListener('click', function () {
-            if (confirm.disabled) return;
-            confirm.disabled = true;
+            if (resetBusy || confirm.disabled) return;
+            var email = emailInput ? emailInput.value.trim() : '';
+            var password = passwordInput ? passwordInput.value : '';
+            setModalError('');
+            setResetBusy(true);
             vault
-              .reset()
+              .reset(email, password)
               .then(function () {
                 modal.hide();
                 session.setNotice('Encrypted data was deleted. Sign in to create a new vault.');
                 return session.refresh().catch(function () {});
               })
               .then(function () {
+                resetBusy = false;
                 lastRendered = null;
                 window.location.hash = '#/login';
               })
-              .catch(function () {
-                confirm.disabled = false;
-                modal.hide();
+              .catch(function (err) {
+                resetBusy = false;
+                setResetBusy(false);
+                setModalError(
+                  err && err.message ? err.message : 'Could not delete encrypted data'
+                );
               });
           });
         }

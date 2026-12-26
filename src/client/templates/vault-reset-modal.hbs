@@ -6,11 +6,20 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p class="mb-0">Delete the encrypted vault and all encrypted data? This cannot be undone.</p>
+        <p>Delete the encrypted vault and all encrypted data? This cannot be undone.</p>
+        <div class="mb-3">
+          <label class="form-label" for="vault-reset-email">Email</label>
+          <input type="email" class="form-control" id="vault-reset-email" autocomplete="username" value="{{email}}" />
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="vault-reset-password">Confirm your password</label>
+          <input type="password" class="form-control" id="vault-reset-password" autocomplete="current-password" />
+        </div>
+        <div id="vault-reset-error" class="alert alert-danger py-2 d-none"></div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" id="vault-reset-cancel">Cancel</button>
-        <button type="button" class="btn btn-danger" id="vault-reset-confirm">Delete encrypted data</button>
+        <button type="button" class="btn btn-danger" id="vault-reset-confirm" disabled>Delete encrypted data</button>
       </div>
     </div>
   </div>

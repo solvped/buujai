@@ -620,14 +620,16 @@ Test harness injects a fake via the AMD loader values (see §Testing).
       scenarios and `auth-setup-recovery-kit` still pass with no console/page
       errors and no external requests (all existing scenarios).
 
-### Performance ([bench])
+### Performance ([bench] — smoke profile only)
 
 - [ ] `[bench]` Given the changed `util/crypto.js` and bench page, when running
+      the scoped **smoke** scenarios
       `bun run bench -- --profile=smoke --only=crypto.deriveKek,crypto.encrypt.record,crypto.decrypt.record`,
-      then all pass their existing budgets (no budget changes). The bench page
-      trusted-device unlock path and `tests/benchHarness.test.js` assertions
-      are updated to the v2 APIs (`tests/benchHarness.test.js` is a normal
-      `bun test` file).
+      then all pass their existing budgets (no budget changes). Only
+      `--profile=smoke` may be run for this spec (no year/heavy/extreme/scaling
+      or full-profile bench). The bench page trusted-device unlock path and
+      `tests/benchHarness.test.js` source assertions are updated to the v2 APIs
+      (`tests/benchHarness.test.js` is a normal `bun test` file).
 
 ## Browser acceptance tests
 
@@ -705,7 +707,7 @@ Test harness injects a fake via the AMD loader values (see §Testing).
 7. **Bench:** update `src/client/js/bench/page.js` trusted-device unlock path
    to v2 `device-key-store` (+ legacy migration fallback or clear instruction)
    and `tests/benchHarness.test.js` source assertions; run the scoped smoke
-   bench.
+   bench gate (smoke profile only).
 8. **Docs:** update `AGENTS.md` (zero-knowledge trusted-device v2 storage,
    conditional password-change Secret Key, Settings recovery-kit card removal,
    test harness fake device store, e2e seed); add supersession notes in `010`,

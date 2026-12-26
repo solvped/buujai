@@ -192,6 +192,33 @@ describe('migration API & DB cleanup', () => {
     }
   });
 
+  test('export requires a session created within the last 15 minutes', async () => {
+    const db = openDatabase(':memory:');
+    seedLegacy(db);
+    const { auth, req } = setup(db);
+    const fresh = await req('GET', '/api/migration/export', undefined, { cookie: auth.cookie });
+    expect(fresh.status).toBe(200);
+    expect((await body(fresh)).data.required).toBe(true);
+
+    const old = new Date(Date.now() - 16 * 60_000).toISOString();
+    db.query('UPDATE sessions SET created_at = ? WHERE id = ?').run(old, auth.sessionId);
+    const expired = await req('GET', '/api/migration/export', undefined, { cookie: auth.cookie });
+    expect(expired.status).toBe(403);
+    const expiredPayload = await body(expired);
+    expect(expiredPayload.error).toEqual({
+      code: 'MIGRATION_EXPORT_EXPIRED',
+      message: 'Sign in again to migrate your legacy data.',
+    });
+    // The error body carries no snapshot data.
+    expect(JSON.stringify(expiredPayload)).not.toContain('LEGACY');
+
+    // MIGRATION_NOT_REQUIRED takes precedence over the window check.
+    db.query("UPDATE app_meta SET value = 'done' WHERE key = 'data_migration'").run();
+    const done = await req('GET', '/api/migration/export', undefined, { cookie: auth.cookie });
+    expect(done.status).toBe(409);
+    expect((await body(done)).error.code).toBe('MIGRATION_NOT_REQUIRED');
+  });
+
   test('finalize rejects malformed JSON and requires auth', async () => {
     const { auth, req } = setup();
     const cookie = auth.cookie;

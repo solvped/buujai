@@ -6,7 +6,7 @@ import { createEnv } from './env.js';
 import { ensureFixtureVault } from './crypto-fixtures.js';
 
 const EMAIL = 'me@example.com';
-const PASSWORD = 'password123';
+const PASSWORD = 'test-passphrase-2026';
 
 async function accountDb(opts = {}) {
   const db = openDatabase(':memory:');
@@ -79,6 +79,18 @@ describe('004/010 auth — UI acceptance', () => {
     env.click(env.$('#setup-submit'));
     const error = await env.waitFor(() => env.$('#auth-error'), { label: 'auth error' });
     expect(error.textContent).toContain('Passwords do not match');
+    expect(env.fetchLog.filter((f) => f.url === '/api/session/setup')).toHaveLength(0);
+  });
+
+  test('a 14-character setup password shows the 15-character minimum without calling setup', async () => {
+    const env = await createEnv({ hash: '#/setup', auth: false });
+    expect(env.$('#setup-password').closest('.mb-3').textContent).toContain(
+      'Use at least 15 characters. A passphrase or password-manager phrase works well.'
+    );
+    fillSetup(env, EMAIL, 'x'.repeat(14), 'x'.repeat(14));
+    env.click(env.$('#setup-submit'));
+    const error = await env.waitFor(() => env.$('#auth-error'), { label: 'min length error' });
+    expect(error.textContent.trim()).toBe('Password must be at least 15 characters');
     expect(env.fetchLog.filter((f) => f.url === '/api/session/setup')).toHaveLength(0);
   });
 

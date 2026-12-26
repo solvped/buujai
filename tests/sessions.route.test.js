@@ -32,7 +32,7 @@ function cookieFrom(res) {
 async function setupAccount(req, payload = {}) {
   const res = await req('POST', '/api/session/setup', {
     email: 'me@example.com',
-    password: 'password123',
+    password: 'test-passphrase-2026',
     ...payload,
   });
   const parsed = await body(res);
@@ -52,7 +52,7 @@ describe('011 session metadata & user agent capture', () => {
     const hdrRes = await req(
       'POST',
       '/api/session/login',
-      { email: 'me@example.com', password: 'password123' },
+      { email: 'me@example.com', password: 'test-passphrase-2026' },
       { 'user-agent': 'Header Browser/1.0' }
     );
     expect(hdrRes.status).toBe(200);
@@ -65,7 +65,7 @@ describe('011 session metadata & user agent capture', () => {
     const defRes = await req(
       'POST',
       '/api/session/login',
-      { email: 'me@example.com', password: 'password123', userAgent: '   ' },
+      { email: 'me@example.com', password: 'test-passphrase-2026', userAgent: '   ' },
       { 'user-agent': '   ' }
     );
     expect(defRes.status).toBe(200);
@@ -75,7 +75,7 @@ describe('011 session metadata & user agent capture', () => {
     const longUa = 'A'.repeat(512);
     const longRes = await req('POST', '/api/session/login', {
       email: 'me@example.com',
-      password: 'password123',
+      password: 'test-passphrase-2026',
       userAgent: longUa,
     });
     expect(longRes.status).toBe(200);
@@ -89,7 +89,7 @@ describe('011 session metadata & user agent capture', () => {
     for (const userAgent of [123, null, {}, 'x'.repeat(513)]) {
       const res = await req('POST', '/api/session/setup', {
         email: 'me@example.com',
-        password: 'password123',
+        password: 'test-passphrase-2026',
         userAgent,
       });
       expect(res.status).toBe(422);
@@ -102,7 +102,7 @@ describe('011 session metadata & user agent capture', () => {
     for (const userAgent of [123, null, [], 'x'.repeat(513)]) {
       const res = await req('POST', '/api/session/login', {
         email: 'me@example.com',
-        password: 'password123',
+        password: 'test-passphrase-2026',
         userAgent,
       });
       expect(res.status).toBe(422);
@@ -223,14 +223,17 @@ describe('011 sessions list/revoke API', () => {
     expect((await req('DELETE', '/api/sessions/' + row.id, undefined, { cookie })).status).toBe(401);
     const httpsSession = createSession(db, data.user.id, 'HTTPS Browser');
     const httpsCookie = 'buujai_session=' + httpsSession.token;
-    const https = await req('DELETE', '/api/sessions/' + httpsSession.id, undefined, {
-      cookie: httpsCookie,
-      'x-forwarded-proto': 'https',
-    });
-    expect(https.status).toBe(200);
-    expect((await body(https)).data).toEqual({ id: httpsSession.id, current: true });
-    expect(https.headers.get('set-cookie')).toContain('Secure');
-    expect(https.headers.get('set-cookie')).toContain('Max-Age=0');
+    const httpsFetch = createFetchHandler(db, { trustProxy: true });
+    const httpsRes = await httpsFetch(
+      new Request('http://localhost/api/sessions/' + httpsSession.id, {
+        method: 'DELETE',
+        headers: { cookie: httpsCookie, 'x-forwarded-proto': 'https' },
+      })
+    );
+    expect(httpsRes.status).toBe(200);
+    expect((await body(httpsRes)).data).toEqual({ id: httpsSession.id, current: true });
+    expect(httpsRes.headers.get('set-cookie')).toContain('Secure');
+    expect(httpsRes.headers.get('set-cookie')).toContain('Max-Age=0');
   });
 
   test('DELETE validates ids, returns 404 for missing, 401 unauth, 403 origin mismatch', async () => {

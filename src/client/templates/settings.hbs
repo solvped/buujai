@@ -115,7 +115,7 @@
     <div class="app-card-head">
       <h2 class="app-card-title">Password</h2>
     </div>
-    <p class="text-body-secondary">Changing your password keeps your Secret Key and encrypted data. Other browsers will be signed out and need the new password.</p>
+    <p class="text-body-secondary">Passwords must be at least 15 characters. Changing your password keeps your Secret Key and encrypted data. Other browsers will be signed out and need the new password.</p>
     <form id="change-password-form" novalidate>
       <div class="mb-3">
         <label class="form-label" for="current-password">Current password</label>
@@ -124,6 +124,7 @@
       <div class="mb-3">
         <label class="form-label" for="new-password">New password</label>
         <input type="password" class="form-control" id="new-password" autocomplete="new-password" />
+        <div class="form-text">Use at least 15 characters. A passphrase or password-manager phrase works well.</div>
       </div>
       <div class="mb-3">
         <label class="form-label" for="confirm-password">Confirm new password</label>

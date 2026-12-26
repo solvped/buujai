@@ -18,7 +18,7 @@ export const clientCrypto = loader.load('util/crypto');
 
 export const FIXED_SECRET_KEY = '0123456789abcdef0123456789abcdef';
 export const DEFAULT_FIXTURE_EMAIL = 'test@example.com';
-export const FIXTURE_PASSWORD_DEFAULT = 'password123';
+export const FIXTURE_PASSWORD_DEFAULT = 'test-passphrase-2026';
 
 /** @type {Map<string, Promise<object>>} */
 const vaultCache = new Map();

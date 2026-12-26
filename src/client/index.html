@@ -6,21 +6,7 @@
     <meta name="theme-color" content="#f26422" />
     <meta name="color-scheme" content="light dark" />
     <title>Buujai</title>
-    <script>
-      (function () {
-        try {
-          var pref = localStorage.getItem('buujai.theme.v1');
-          var dark =
-            pref === 'dark' ||
-            (pref !== 'light' &&
-              window.matchMedia &&
-              window.matchMedia('(prefers-color-scheme: dark)').matches);
-          document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
-        } catch (e) {
-          /* storage/matchMedia unavailable: keep the light fallback */
-        }
-      })();
-    </script>
+    <script src="/js/boot-theme.js"></script>
     <link rel="stylesheet" href="/vendor/bootstrap.min.css" />
     <link rel="stylesheet" href="/css/app.css" />
   </head>
@@ -34,21 +20,6 @@
     </div>
 
     <script src="/vendor/require.js"></script>
-    <script>
-      require.config({
-        baseUrl: '/js',
-        paths: {
-          handlebars: '/vendor/handlebars.min',
-          bootstrap: '/vendor/bootstrap.bundle.min',
-          text: '/vendor/text',
-          hbs: 'util/hbs',
-          templates: '../templates',
-          chart: '/vendor/chart.umd',
-        },
-      });
-      require(['main'], function (main) {
-        main.start();
-      });
-    </script>
+    <script src="/js/boot-require.js"></script>
   </body>
 </html>

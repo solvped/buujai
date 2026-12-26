@@ -67,6 +67,14 @@ user, and failed-attempt rate limiting. No Unicode NFC normalization is applied
   authenticator at ≤100 — an upper bound with lower limits allowed — requires
   resetting the count on success, allows progressive waits/bot challenges, and
   expects failed-attempt throttling; see §Password lockout.)
+- Add a **general request rate limiter** (token bucket, per client + global
+  across all clients) applied to **every HTTP request** — API and static,
+  authenticated and unauthenticated, successful and failed — so non-failed
+  request floods, repeated successful logins, static-file scraping and API
+  hammering are bounded independently of authentication outcomes
+  (`429 RATE_LIMITED` + `Retry-After`). NIST §3.2.2 covers failed
+  authentication; this general limiter is the complementary OWASP-style
+  anti-automation/DoS control.
 - Raise the password floor to 15 code points with a bundled blocklist and
   guidance for setup and password change (login of existing shorter passwords
   keeps working).
@@ -127,9 +135,11 @@ user, and failed-attempt rate limiting. No Unicode NFC normalization is applied
    branches in `submitLogin`): the client keeps the session and navigates to the
    global corrupt/unsupported card exactly as today; the corrupt card can reset
    via the password-confirmed modal.
-4. **Rate-limited login** (`429 TOO_MANY_ATTEMPTS`): no password hash/verify is
-   attempted; `#auth-error` shows the server message (`Too many attempts. Try
-   again in N seconds.`).
+4. **Rate-limited login** (`429 TOO_MANY_ATTEMPTS` from lockout/auth limiter, or
+   `429 RATE_LIMITED` from the general request limiter): no password
+   hash/verify is attempted; `#auth-error` shows the server message (`Too many
+   attempts. Try again in N seconds.` / `Too many requests. Try again in N
+   seconds.`).
 
 ### Flow — delete encrypted data with password (login page and corrupt card)
 
@@ -194,6 +204,36 @@ user, and failed-attempt rate limiting. No Unicode NFC normalization is applied
    persistent lockout; a fresh DB/handler starts unlocked. Limiter tests inject a
    clock; route tests may set `locked_until` in the past to simulate expiry.
 
+### Flow — general request rate limiting (traditional, all requests)
+
+1. Before path/origin/auth handling in `createFetchHandler`, every HTTP request
+   (API and static; successful login/verify/write, valid session reads, failed
+   validation, 404s, 429s) checks and consumes tokens from **two in-memory token
+   buckets** in this order: global bucket (all clients) and per-client bucket
+   (same client key extraction as above). Both buckets start full; tokens refill
+   continuously (`refillPerSec`); if either bucket has fewer than 1 token the
+   request is rejected **without consuming tokens from either bucket**.
+2. Defaults: per-client capacity **300**, refill **30 tokens/s**; global capacity
+   **600**, refill **100 tokens/s**. These allow a full app asset load (~tens of
+   requests), normal API use and a 50 000-row import (≈250 batch requests in a
+   burst) while capping a single client at ~30 req/s sustained and all clients
+   together at ~100 req/s on the 256 MB Machine.
+3. Response: `429` with `Retry-After: <ceil seconds until next token, min 1>`,
+   security headers, `Cache-Control: no-store`, and
+   `{ "error": { "code": "RATE_LIMITED", "message": "Too many requests. Try again in <N> seconds." } }`.
+   No route/DB/auth/crypto work runs for a rejected request.
+4. The general limiter is independent of authentication outcome: successful
+   logins, valid authenticated requests, passkey assertions and static captures
+   all consume tokens; a general `429` never increments failed-auth counters or
+   `users.failed_login_attempts`/`locked_until`.
+5. Buckets are in-memory per `createFetchHandler` instance (reset on restart),
+   bounded to `maxKeys` client entries with expired entry pruning; the global
+   bucket needs no keys. Fly concurrency limits (`soft_limit = 200`,
+   `hard_limit = 250`), body caps, record quota and the persistent password
+   lockout remain in place as outer/complementary layers. Tests/bench may pass
+   `requestLimits: { enabled: false }` or custom values through
+   `createFetchHandler` options; production defaults stay on.
+
 ## Domain model
 
 No database schema or entity changes.
@@ -215,6 +255,10 @@ No database schema or entity changes.
 | `MAX_FAILED_PASSWORD_ATTEMPTS` | `src/server/services/auth.js` | `5` consecutive failures |
 | `PASSWORD_LOCKOUT_MS` | `src/server/services/auth.js` | `300000` (5 min) |
 | client login/reset limit | `src/server/lib/rate-limit.js` | `20` failures per `900000` ms |
+| `REQUEST_LIMIT_CLIENT_CAPACITY` | `src/server/lib/rate-limit.js` | `300` tokens |
+| `REQUEST_LIMIT_CLIENT_REFILL_PER_SEC` | `src/server/lib/rate-limit.js` | `30` tokens/s |
+| `REQUEST_LIMIT_GLOBAL_CAPACITY` | `src/server/lib/rate-limit.js` | `600` tokens |
+| `REQUEST_LIMIT_GLOBAL_REFILL_PER_SEC` | `src/server/lib/rate-limit.js` | `100` tokens/s |
 
 ### Migration 7 — `auth-lockout` (append-only in `src/server/db/migrations.js`)
 
@@ -237,10 +281,18 @@ constants; existing calls `createFetchHandler(db)` stay valid):
 createFetchHandler(db, {
   trustProxy: process.env.BUUJAI_TRUST_PROXY === '1', // override in tests
   recordQuota: { maxRecords: MAX_TOTAL_RECORDS, maxCiphertextChars: MAX_TOTAL_CIPHERTEXT_CHARS },
+  requestLimits: {
+    enabled: true,
+    clientCapacity: REQUEST_LIMIT_CLIENT_CAPACITY,
+    clientRefillPerSec: REQUEST_LIMIT_CLIENT_REFILL_PER_SEC,
+    globalCapacity: REQUEST_LIMIT_GLOBAL_CAPACITY,
+    globalRefillPerSec: REQUEST_LIMIT_GLOBAL_REFILL_PER_SEC,
+  },
 })
 ```
 
-`ctx` passed to routes gains `trustProxy` and `recordQuota`.
+`ctx` passed to routes gains `trustProxy` and `recordQuota`; the general request
+limiter state lives on the handler instance (see §General request rate limit).
 
 ### Security headers
 
@@ -406,18 +458,34 @@ No response shapes change except errors listed. `api.<resource>.<action>` remain
     must use a valid ≥15-character password so it still receives
     `422 PASSWORD_UNCHANGED` (e.g. current `test-passphrase-2026`, new same).
 - `src/server/services/password-blocklist.js` exports `COMMON_PASSWORDS` (frozen
-  array of lowercase common/breached passwords, all ≥ 15 chars, at least 60
-  entries including `passwordpassword`, `123456789012345`, `qwertyuiopasdfg`,
-  `letmeinletmein`, `iloveyouiloveyou`) and
-  `isBlockedPassword(password, { email })`:
+  array of lowercase common/breached passwords, at least 60 entries including
+  `passwordpassword`, `123456789012345`, `qwertyuiopasdfg`, `letmeinletmein`,
+  `iloveyouiloveyou`; most entries are ≥ 15 chars, but entries shorter than 15
+  such as `letmeinletmein` (14) may be included and are still matched by
+  `isBlockedPassword` — validation rejects a candidate shorter than 15 first)
+  and `isBlockedPassword(password, { email })`:
   - lowercases the candidate; matches against `COMMON_PASSWORDS` (exact whole
-    password);
-  - also matches generated context entries (exact whole password): email local
-    part repeated 2× and 3×, `localPart + '1234567890'`, `localPart + 'buujai'`,
-    `'buujai' + localPart` (local part = normalized email before `@`; ignore
-    entries shorter than 15 — length check already rejects them).
+    password, regardless of length);
+  - also matches generated context entries (exact whole password, regardless of
+    length — validation rejects short candidates first): email local part
+    repeated 2× and 3×, `localPart + '1234567890'`, `localPart + 'buujai'`,
+    `'buujai' + localPart` (local part = normalized email before `@`).
 - `POST /api/account/password` selects `email` alongside `id, password_hash`
   for the blocklist check; `PASSWORD_UNCHANGED` check stays.
+
+### General request rate limit (all endpoints + static)
+
+- Applied at the very top of `createFetchHandler` (before route matching,
+  origin/auth checks and static file serving) using `createTokenBucketLimiter`
+  from `src/server/lib/rate-limit.js` (or sibling `request-limiter.js`): global
+  bucket + per-client bucket, injectable clock, bounded client map
+  (`maxKeys: 10000`, expired keys pruned), rejected requests consume nothing.
+- `429 RATE_LIMITED` message `Too many requests. Try again in <N> seconds.` +
+  `Retry-After` + security headers/no-store; no auth counters change.
+- Defaults and handler `requestLimits` option per §Constants / §Handler options.
+  The limiter runs before the password lockout, failed-attempt limiter and
+  Argon2/WebAuthn work; a general `429` is therefore cheap and does not lock
+  accounts.
 
 ### `POST /api/session/login`, `/api/vault/reset`, `/api/session/verify`, `/api/account/password`, `/api/account/delete` — password lockout & rate limit
 
@@ -558,6 +626,13 @@ No response shapes change except errors listed. `api.<resource>.<action>` remain
 - Rate-limit boundary: the 5th failure succeeds as a failure response, the 6th
   is `429`; correct password while limited is still `429`; window expiry
   resets; buckets bounded (10 000 keys).
+- General request limiter: burst up to capacity, sustained refill, per-client
+  vs global interaction, rejected request does not consume tokens, `Retry-After`
+  computed from missing tokens, successful/non-failed/unsupported-method/404 and
+  static requests all consume tokens, general `429` does not lock accounts or
+  touch failed-auth counters, handler restart resets in-memory buckets,
+  `requestLimits.enabled: false` used only by tests/bench if needed (production
+  defaults on).
 - Password policy: 14 code points fails, 15 passes; 14 emoji (UTF-16 length 28)
   fails; 15 emoji passes; 201 fails; spaces/leading/trailing allowed and not
   trimmed; existing shorter passwords still log in; blocked password rejected
@@ -613,6 +688,12 @@ No response shapes change except errors listed. `api.<resource>.<action>` remain
       client failure inside a 15-minute window is limited with positive retry
       seconds, and after advancing the clock past the window attempts are
       allowed again.
+- [ ] `[unit]` Given the general token-bucket limiter with an injected clock,
+      then a fresh bucket allows exactly its capacity, subsequent requests in
+      the same instant are rejected with `retryAfterSec >= 1`, rejected requests
+      consume no tokens, tokens refill at `refillPerSec` after advancing time,
+      global and per-client buckets are independent, keys are bounded/pruned,
+      and `enabled: false` bypasses the limiter.
 - [ ] `[unit]` Given `checkPasswordLock`/`recordPasswordFailure`/
       `resetPasswordFailures` over a fresh DB user, then 4 failures do not lock,
       the 5th sets `locked_until` to now + 5 minutes, the 6th check reports
@@ -687,6 +768,24 @@ No response shapes change except errors listed. `api.<resource>.<action>` remain
 - [ ] `[api]` Given 20 failed password/reset attempts for different emails or
       unknown emails from one client key, then the 21st returns `429` for that
       client key even with a new email/unknown email (in-memory client limiter).
+- [ ] `[api]` Given a handler with `requestLimits: { clientCapacity: 3,
+      clientRefillPerSec: 1, globalCapacity: 10, globalRefillPerSec: 10 }`, then
+      3 mixed successful requests (`GET /api/session`, static `/index.html`,
+      valid authenticated API call) succeed and the 4th returns `429
+      RATE_LIMITED` with `Retry-After >= 1`, message `Too many requests. Try
+      again in <N> seconds.` and security headers; after advancing the clock
+      the next request succeeds.
+- [ ] `[api]` Given two client keys where the global bucket has one token left,
+      then the first client's request succeeds and the other gets `429
+      RATE_LIMITED` even though its own client bucket has tokens (the rejected
+      request consumes neither bucket's token, so a retry after refill succeeds).
+- [ ] `[api]` Given a general-limiter `429`, then `users.failed_login_attempts`/
+      `locked_until` and failed-auth client buckets are unchanged; successful
+      login, valid authenticated writes, passkey login assertions and static
+      requests all consume general tokens (non-failed attempts are limited).
+- [ ] `[api]` Given the default constants, then client capacity/refill are
+      300/30 and global 600/100; `requestLimits.enabled: false` disables only
+      the general limiter (password lockout and failed-auth limits still run).
 - [ ] `[api]` Given 5 failed `POST /api/session/verify`, legacy
       `/api/account/password`, legacy `/api/account/delete`, or legacy
       `/api/vault/reset` password checks for the account, then the next password
@@ -787,9 +886,10 @@ No response shapes change except errors listed. `api.<resource>.<action>` remain
       (`GET /api/session` via `apiCall` reports `authenticated: false`), and
       `#login-reset-data` is visible (`tests/browser/vault.ui.test.js`).
 - [ ] `[browser]` Given `#/login` with a server `429` login response (client
-      limit `Too many attempts…` or account lockout `Too many failed password
-      attempts…`), then `#auth-error` displays the server's message
-      (`tests/browser/security.ui.test.js`, mock/real limiter).
+      limit `Too many attempts…`, account lockout `Too many failed password
+      attempts…`, or general limiter `Too many requests…`), then `#auth-error`
+      displays the server's message (`tests/browser/security.ui.test.js`,
+      mock/real limiter).
 - [ ] `[browser]` Given the login-page reset modal, when opened then
       `#vault-reset-email` is prefilled from `#login-email`/known email,
       `#vault-reset-confirm` is disabled until both email and password are
@@ -824,12 +924,18 @@ No response shapes change except errors listed. `api.<resource>.<action>` remain
       local recovery-kit blob download still works under the CSP and no CSP
       violation is logged.
 
-### Performance ([bench])
+### Performance ([bench] — smoke profile only)
 
-- [ ] `[bench]` Given the records route changes (quota checks), when running
-      the scoped bench scenarios `--profile=smoke
-      --only=api.records.put.single,api.records.batch.200puts,api.records.list.page1000`,
-      then all pass their existing budgets (no budget changes).
+- [ ] `[bench]` Given the records route changes (quota checks and general
+      request limiter), when running the scoped **smoke** scenarios
+      `bun run bench -- --profile=smoke --only=api.records.put.single,api.records.batch.200puts,api.records.list.page1000`,
+      then all pass their existing budgets (no budget changes). Only the
+      `--profile=smoke` profile may be run for this spec; do not run
+      year/heavy/extreme/scaling or full-profile benches. Keep quota/limiter
+      checks cheap (parameterized SQL over affected ids; O(1) token-bucket/
+      limiter checks); the bench harness passes `requestLimits: { enabled:
+      false }` so measurements are not distorted, while production defaults
+      stay on.
 
 ## Browser acceptance tests
 
@@ -853,13 +959,19 @@ No response shapes change except errors listed. `api.<resource>.<action>` remain
    `MIN_PASSWORD_LENGTH=15`, code-point counting, `validateNewPassword`, Argon2
    options, `setup`/`account/password`; update `tests/auth.test.js` and add
    `tests/passwordBlocklist.test.js`.
-2. **Hash queue, persistent password lockout & client rate limiter:** add
-   migration 7 `auth-lockout`; add `lib/hash-queue.js`, `lib/rate-limit.js` and
-   lockout helpers in `services/auth.js` (`checkPasswordLock`,
-   `recordPasswordFailure`, `resetPasswordFailures`); wire into login/reset/
-   verify/password/delete routes with pre-Argon2 checks and 429 responses; add
-   unit + route tests (including restart persistence and expiry/reset); update
-   `tests/helpers/auth.js` if needed.
+2. **Hash queue, persistent password lockout, client rate limiter & general
+   request limiter:** add migration 7 `auth-lockout`; add `lib/hash-queue.js`,
+   `lib/rate-limit.js` (failed-attempt limiter, `createTokenBucketLimiter`,
+   client-key extraction) and lockout helpers in `services/auth.js`
+   (`checkPasswordLock`, `recordPasswordFailure`,
+   `resetPasswordFailures`); wire general request limiter at the top of
+   `createFetchHandler` (`requestLimits` option, defaults 300/30 client and
+   600/100 global); wire failed-auth limits + lockout into login/reset/verify/
+   password/delete routes with pre-Argon2 checks and 429 responses; add unit +
+   route tests (including restart persistence, expiry/reset, non-failed
+   request limiting); update `tests/helpers/auth.js` / bench harness only if
+   their request volume legitimately exceeds defaults (prefer tuning the
+   scoped test/bench handler option, never production defaults).
 3. **HTTP body handling & errors:** refactor `lib/http.js` streaming reader with
    `Content-Length` + stream cap + content-type + plain-object helper; update
    `readJson` call sites (16 KiB default, 1.5 MiB records PUT, 10 MiB batch);
@@ -884,7 +996,7 @@ No response shapes change except errors listed. `api.<resource>.<action>` remain
    MIGRATION_EXPORT_EXPIRED`; update `tests/migration.route.test.js`.
 8. **Record quota:** add quota computation in `put`/`batch` using
    `ctx.recordQuota`; error `413 STORAGE_QUOTA_EXCEEDED`; tests via handler
-   options; run scoped bench.
+   options; run the scoped smoke bench gate (smoke profile only).
 9. **Client password UI:** update `views/auth.js`, `views/settings.js`,
    `setup.hbs`, `settings.hbs` min/guidance messages; update all password
    fixtures/tests/e2e to `test-passphrase-2026` (and other ≥15 literals).

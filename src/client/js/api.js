@@ -225,8 +225,12 @@ define(function () {
         ciphertext: payload.ciphertext,
       });
     },
-    reset: function () {
-      return request('DELETE', '/api/vault');
+    /** @param {{email: string, password: string}} payload */
+    reset: function (payload) {
+      return request('POST', '/api/vault/reset', {
+        email: payload.email,
+        password: payload.password,
+      });
     },
   };
 

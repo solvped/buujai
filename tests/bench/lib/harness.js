@@ -35,7 +35,7 @@ export async function createHarness(opts = {}) {
   if (!fixture) {
     throw new Error('Bench harness: could not create the fixture vault.');
   }
-  const handler = createFetchHandler(db);
+  const handler = createFetchHandler(db, { requestLimits: { enabled: false } });
 
   /** @type {Array<{url: string, method: string, body?: string, raw?: boolean}>} */
   const fetchLog = [];

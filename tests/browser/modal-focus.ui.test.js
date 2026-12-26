@@ -205,8 +205,8 @@ describe('020 modal autofocus — browser acceptance', () => {
     const env = await createEnv({ hash: '#/setup', auth: false });
     await env.waitFor(() => env.$('#setup-form'), { label: 'setup form' });
     env.type(env.$('#setup-email'), 'me@example.com');
-    env.type(env.$('#setup-password'), 'password123');
-    env.type(env.$('#setup-password-confirm'), 'password123');
+    env.type(env.$('#setup-password'), 'test-passphrase-2026');
+    env.type(env.$('#setup-password-confirm'), 'test-passphrase-2026');
     env.click(env.$('#setup-submit'));
 
     await env.waitFor(() => env.$('#recovery-kit-modal'), {

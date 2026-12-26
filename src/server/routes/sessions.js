@@ -51,7 +51,7 @@ export async function list(req, { db, user, session }) {
  * @param {{params: Record<string,string>, db: import('bun:sqlite').Database, user: {id: number}, session?: object|null}} ctx
  * @returns {Promise<Response>}
  */
-export async function remove(req, { params, db, user, session }) {
+export async function remove(req, { params, db, user, session, trustProxy }) {
   const id = parseSessionId(params.id);
   deleteExpiredSessions(db);
   let current = session || null;
@@ -67,7 +67,7 @@ export async function remove(req, { params, db, user, session }) {
   const isCurrent = currentId === id;
   const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
   if (isCurrent) {
-    headers['set-cookie'] = clearCookieHeader(isHttpsRequest(req));
+    headers['set-cookie'] = clearCookieHeader(isHttpsRequest(req, { trustProxy }));
   }
   return new Response(JSON.stringify({ data: { id, current: isCurrent } }), {
     status: 200,
@@ -82,7 +82,7 @@ export async function remove(req, { params, db, user, session }) {
  * @param {{params: Record<string,string>, db: import('bun:sqlite').Database, user: {id: number}, session?: object|null}} ctx
  * @returns {Promise<Response>}
  */
-export async function forget(req, { params, db, user, session }) {
+export async function forget(req, { params, db, user, session, trustProxy }) {
   const id = parseSessionId(params.id);
   deleteExpiredSessions(db);
   let current = session || null;
@@ -94,7 +94,7 @@ export async function forget(req, { params, db, user, session }) {
   const result = revokeSessionForget(db, user.id, id, currentId);
   const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
   if (result.current) {
-    headers['set-cookie'] = clearCookieHeader(isHttpsRequest(req));
+    headers['set-cookie'] = clearCookieHeader(isHttpsRequest(req, { trustProxy }));
   }
   return new Response(JSON.stringify({ data: { id: result.id, current: result.current } }), {
     status: 200,

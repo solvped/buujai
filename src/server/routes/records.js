@@ -1,12 +1,83 @@
 import { ApiError } from '../lib/errors.js';
-import { ok, noContent, readJson, readJsonLimited } from '../lib/http.js';
+import { ok, noContent, readJson } from '../lib/http.js';
 
 const RECORD_ID_RE = /^[0-9a-f]{32}$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 export const MAX_CIPHERTEXT_CHARS = 1_048_576;
 export const MAX_BATCH_PUTS = 200;
 export const MAX_BATCH_DELETES = 500;
+export const MAX_RECORD_BODY_BYTES = 1_572_864;
 export const MAX_BATCH_BODY_BYTES = 10_485_760;
+export const MAX_TOTAL_RECORDS = 250000;
+export const MAX_TOTAL_CIPHERTEXT_CHARS = 268435456;
+
+/**
+ * Resolve the effective encrypted-storage quota (handler `recordQuota`
+ * override or the production defaults).
+ * @param {{maxRecords?: number, maxCiphertextChars?: number}|undefined} recordQuota
+ * @returns {{maxRecords: number, maxCiphertextChars: number}}
+ */
+function quotaOf(recordQuota) {
+  return {
+    maxRecords:
+      recordQuota && Number.isFinite(recordQuota.maxRecords)
+        ? recordQuota.maxRecords
+        : MAX_TOTAL_RECORDS,
+    maxCiphertextChars:
+      recordQuota && Number.isFinite(recordQuota.maxCiphertextChars)
+        ? recordQuota.maxCiphertextChars
+        : MAX_TOTAL_CIPHERTEXT_CHARS,
+  };
+}
+
+/**
+ * @param {number} records
+ * @param {number} chars
+ * @param {{maxRecords: number, maxCiphertextChars: number}} quota
+ */
+function assertQuota(records, chars, quota) {
+  if (records > quota.maxRecords || chars > quota.maxCiphertextChars) {
+    throw new ApiError(
+      'STORAGE_QUOTA_EXCEEDED',
+      'Encrypted storage quota exceeded.',
+      413
+    );
+  }
+}
+
+/**
+ * @param {import('bun:sqlite').Database} db
+ * @returns {{records: number, chars: number}}
+ */
+function currentTotals(db) {
+  const row = db
+    .query('SELECT COUNT(*) AS c, COALESCE(SUM(LENGTH(ciphertext)), 0) AS chars FROM encrypted_records')
+    .get();
+  return { records: Number(row.c) || 0, chars: Number(row.chars) || 0 };
+}
+
+/**
+ * Fetch existing ciphertext character lengths for a set of record ids.
+ * @param {import('bun:sqlite').Database} db
+ * @param {string[]} ids
+ * @returns {Map<string, number>}
+ */
+function existingCipherLengths(db, ids) {
+  /** @type {Map<string, number>} */
+  const map = new Map();
+  if (!ids.length) return map;
+  const unique = Array.from(new Set(ids));
+  // SQLite's default variable limit is 999; chunk to stay safe.
+  for (let i = 0; i < unique.length; i += 400) {
+    const part = unique.slice(i, i + 400);
+    const placeholders = part.map(() => '?').join(',');
+    const rows = db
+      .query(`SELECT id, LENGTH(ciphertext) AS len FROM encrypted_records WHERE id IN (${placeholders})`)
+      .all(...part);
+    for (const row of rows) map.set(row.id, Number(row.len) || 0);
+  }
+  return map;
+}
 
 /**
  * @param {string} value
@@ -117,9 +188,12 @@ export async function get(req, { params, db }) {
  * @param {{params: Record<string,string>, db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function put(req, { params, db }) {
+export async function put(req, { params, db, recordQuota }) {
   assertRecordId(params.id);
-  const body = await readJson(req);
+  const body = await readJson(req, {
+    maxBytes: MAX_RECORD_BODY_BYTES,
+    tooLargeCode: 'PAYLOAD_TOO_LARGE',
+  });
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
     throw new ApiError('INVALID_RECORD', 'Record payload must be a JSON object', 422);
   }
@@ -128,16 +202,32 @@ export async function put(req, { params, db }) {
     throw new ApiError('INVALID_RECORD', 'Record payload must contain exactly iv and ciphertext', 422);
   }
   assertCipherFields(body.iv, body.ciphertext);
+  const quota = quotaOf(recordQuota);
   const now = new Date().toISOString();
-  db.query(
-    `INSERT INTO encrypted_records (id, iv, ciphertext, updated_at)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
-       iv = excluded.iv,
-       ciphertext = excluded.ciphertext,
-       updated_at = excluded.updated_at`
-  ).run(params.id, body.iv, body.ciphertext, now);
-  const row = db.query('SELECT * FROM encrypted_records WHERE id = ?').get(params.id);
+  const row = db.transaction(() => {
+    const totals = currentTotals(db);
+    const existing = db
+      .query('SELECT LENGTH(ciphertext) AS len FROM encrypted_records WHERE id = ?')
+      .get(params.id);
+    let recordsAfter = totals.records;
+    let charsAfter = totals.chars;
+    if (existing) {
+      charsAfter = charsAfter - (Number(existing.len) || 0) + body.ciphertext.length;
+    } else {
+      recordsAfter += 1;
+      charsAfter += body.ciphertext.length;
+    }
+    assertQuota(recordsAfter, charsAfter, quota);
+    db.query(
+      `INSERT INTO encrypted_records (id, iv, ciphertext, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         iv = excluded.iv,
+         ciphertext = excluded.ciphertext,
+         updated_at = excluded.updated_at`
+    ).run(params.id, body.iv, body.ciphertext, now);
+    return db.query('SELECT * FROM encrypted_records WHERE id = ?').get(params.id);
+  })();
   return ok(recordJson(row));
 }
 
@@ -177,8 +267,11 @@ function validateBatchPut(put) {
  * @param {{db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function batch(req, { db }) {
-  const body = await readJsonLimited(req, MAX_BATCH_BODY_BYTES, 'BATCH_TOO_LARGE');
+export async function batch(req, { db, recordQuota }) {
+  const body = await readJson(req, {
+    maxBytes: MAX_BATCH_BODY_BYTES,
+    tooLargeCode: 'BATCH_TOO_LARGE',
+  });
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
     throw new ApiError('INVALID_BATCH', 'Batch payload must be a JSON object', 422);
   }
@@ -218,9 +311,30 @@ export async function batch(req, { db }) {
     deletes.push(id);
   }
 
+  const quota = quotaOf(recordQuota);
   const now = new Date().toISOString();
   let deleted = 0;
   db.transaction(() => {
+    const totals = currentTotals(db);
+    const existing = existingCipherLengths(db, [...deletes, ...puts.map((p) => p.id)]);
+    let recordsAfter = totals.records;
+    let charsAfter = totals.chars;
+    for (const id of deletes) {
+      if (existing.has(id)) {
+        recordsAfter -= 1;
+        charsAfter -= existing.get(id);
+      }
+    }
+    for (const put of puts) {
+      if (existing.has(put.id)) {
+        charsAfter = charsAfter - existing.get(put.id) + put.ciphertext.length;
+      } else {
+        recordsAfter += 1;
+        charsAfter += put.ciphertext.length;
+      }
+    }
+    assertQuota(recordsAfter, charsAfter, quota);
+
     const del = db.query('DELETE FROM encrypted_records WHERE id = ?');
     for (const id of deletes) {
       deleted += del.run(id).changes;

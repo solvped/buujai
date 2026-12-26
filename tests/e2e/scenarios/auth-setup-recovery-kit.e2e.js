@@ -4,7 +4,7 @@
  */
 const RECOVERY_KIT_FILENAME = 'buujai-recovery-kit.txt';
 const SETUP_EMAIL = 'owner@example.com';
-const SETUP_PASSWORD = 'password123';
+const SETUP_PASSWORD = 'test-passphrase-2026';
 
 export default {
   id: 'auth-setup-recovery-kit',

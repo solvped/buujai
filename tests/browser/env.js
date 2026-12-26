@@ -30,7 +30,7 @@ import {
 const require = createRequire(import.meta.url);
 
 /** Password used for the seeded authenticated test account. */
-export const FIXTURE_PASSWORD = 'password123';
+export const FIXTURE_PASSWORD = 'test-passphrase-2026';
 
 /** @type {Promise<string>|null} */
 let fixturePasswordHashPromise = null;

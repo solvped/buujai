@@ -129,6 +129,10 @@ define(
       if (resetLink) resetLink.addEventListener('click', openResetModal);
     }
 
+    function codePointLength(value) {
+      return Array.from(String(value === undefined || value === null ? '' : value)).length;
+    }
+
     function fail(message) {
       error = message;
       busy = false;
@@ -154,8 +158,8 @@ define(
           fail('Passwords do not match');
           return;
         }
-        if (password.length < 8) {
-          fail('Password must be at least 8 characters');
+        if (codePointLength(password) < 15) {
+          fail('Password must be at least 15 characters');
           return;
         }
         var currencyInput = el.querySelector('#setup-currency');
@@ -286,16 +290,31 @@ define(
           busy = false;
           var code = err && err.code;
           if (code === 'UNLOCK_FAILED' || code === 'INVALID_SECRET_KEY') {
+            busy = false;
             error = 'Incorrect password or Secret Key.';
             resetLinkVisible = true;
-            busy = false;
-            render();
-            return;
+            return api.session
+              .logout()
+              .catch(function () {})
+              .then(function () {
+                session.clear();
+                busy = false;
+                render();
+              });
           }
           if (code === 'CRYPTO_UNAVAILABLE') {
-            error = err.message || 'Encryption is not available in this browser (WebCrypto missing)';
-            render();
-            return;
+            var cryptoMessage =
+              err.message || 'Encryption is not available in this browser (WebCrypto missing)';
+            return api.session
+              .logout()
+              .catch(function () {})
+              .then(function () {
+                session.clear();
+                busy = false;
+                error = cryptoMessage;
+                resetLinkVisible = false;
+                render();
+              });
           }
           if ((code === 'DATA_CORRUPT' || code === 'VAULT_CORRUPT') && loginData) {
             session.setUser(
@@ -307,7 +326,21 @@ define(
             window.location.hash = readNext();
             return;
           }
-          error = err && err.message ? err.message : 'Something went wrong';
+          var message = err && err.message ? err.message : 'Something went wrong';
+          if (loginData) {
+            return api.session
+              .logout()
+              .catch(function () {})
+              .then(function () {
+                session.clear();
+                busy = false;
+                error = message;
+                resetLinkVisible = false;
+                render();
+              });
+          }
+          busy = false;
+          error = message;
           render();
         });
     }
@@ -439,23 +472,75 @@ define(
 
     function openResetModal() {
       if (!el || el.querySelector('#vault-reset-modal')) return;
+      var loginEmailInput = el.querySelector('#login-email');
+      var prefilledEmail =
+        (loginEmailInput && loginEmailInput.value) || vault.getEmail() || '';
       var holder = document.createElement('div');
-      holder.innerHTML = resetModalTpl({});
+      holder.innerHTML = resetModalTpl({ email: prefilledEmail });
       var modalEl = holder.firstElementChild;
       el.appendChild(modalEl);
       var modal = new bootstrap.Modal(modalEl);
       modalEl.addEventListener('hidden.bs.modal', function () {
         removeModal(modalEl);
       });
+      var emailInput = modalEl.querySelector('#vault-reset-email');
+      var passwordInput = modalEl.querySelector('#vault-reset-password');
+      var errorBox = modalEl.querySelector('#vault-reset-error');
       var cancel = modalEl.querySelector('#vault-reset-cancel');
-      if (cancel) cancel.addEventListener('click', function () { modal.hide(); });
       var confirm = modalEl.querySelector('#vault-reset-confirm');
+      var resetBusy = false;
+
+      function setModalError(message) {
+        if (!errorBox) return;
+        if (message) {
+          errorBox.textContent = message;
+          errorBox.classList.remove('d-none');
+        } else {
+          errorBox.textContent = '';
+          errorBox.classList.add('d-none');
+        }
+      }
+      function updateResetConfirm() {
+        if (!confirm) return;
+        var hasEmail = !!(emailInput && emailInput.value.trim() !== '');
+        var hasPassword = !!(passwordInput && passwordInput.value !== '');
+        confirm.disabled = resetBusy || !hasEmail || !hasPassword;
+      }
+      function setResetBusy(nextBusy) {
+        resetBusy = nextBusy;
+        if (!confirm) return;
+        if (nextBusy) {
+          confirm.disabled = true;
+          confirm.innerHTML =
+            '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Delete encrypted data';
+        } else {
+          confirm.textContent = 'Delete encrypted data';
+          updateResetConfirm();
+        }
+      }
+      if (emailInput) {
+        emailInput.addEventListener('input', updateResetConfirm);
+        emailInput.addEventListener('change', updateResetConfirm);
+      }
+      if (passwordInput) {
+        passwordInput.addEventListener('input', updateResetConfirm);
+        passwordInput.addEventListener('change', updateResetConfirm);
+      }
+      updateResetConfirm();
+      if (cancel) {
+        cancel.addEventListener('click', function () {
+          if (!resetBusy) modal.hide();
+        });
+      }
       if (confirm) {
         confirm.addEventListener('click', function () {
-          if (confirm.disabled) return;
-          confirm.disabled = true;
+          if (resetBusy || confirm.disabled) return;
+          var email = emailInput ? emailInput.value.trim() : '';
+          var password = passwordInput ? passwordInput.value : '';
+          setModalError('');
+          setResetBusy(true);
           vault
-            .reset()
+            .reset(email, password)
             .then(function () {
               modal.hide();
               removeModal(modalEl);
@@ -463,6 +548,7 @@ define(
               return session.refresh().catch(function () {});
             })
             .then(function () {
+              resetBusy = false;
               busy = false;
               error = null;
               resetLinkVisible = false;
@@ -473,9 +559,11 @@ define(
               }
             })
             .catch(function (err) {
-              confirm.disabled = false;
-              error = err && err.message ? err.message : 'Could not delete encrypted data';
-              render();
+              resetBusy = false;
+              setResetBusy(false);
+              setModalError(
+                err && err.message ? err.message : 'Could not delete encrypted data'
+              );
             });
         });
       }

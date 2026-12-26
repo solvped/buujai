@@ -7,7 +7,7 @@ import { assignTag, seedRule, seedTag, seedTransaction, uploadCsv } from './fixt
 
 const YEAR = 2026;
 const EMAIL = 'me@example.com';
-const PASSWORD = 'password123';
+const PASSWORD = 'test-passphrase-2026';
 
 async function accountDb() {
   const db = openDatabase(':memory:');

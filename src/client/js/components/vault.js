@@ -478,6 +478,7 @@ define([
             dekKey: dekKey,
             envelope: plainEnvelope(envelope),
             email: address,
+            password: password,
             encryptedRecords: encrypted,
             legacyRulesSkipped: mapped.legacyRulesSkipped,
             recordCount: mapped.records.length,
@@ -509,9 +510,12 @@ define([
   }
 
   function rollbackMigration(writtenIds) {
+    var pending = state.pending;
+    var email = pending && pending.email ? pending.email : state.email || accountEmail();
+    var password = pending && pending.password ? pending.password : '';
     return deleteWrittenRecords(writtenIds)
       .then(function () {
-        return api.vault.reset().catch(function () {});
+        return api.vault.reset({ email: email, password: password }).catch(function () {});
       })
       .then(function () {
         deleteTrustedDevice();
@@ -624,8 +628,9 @@ define([
       function handleUnlockFailure(err) {
         if (err && err.code === 'CRYPTO_UNAVAILABLE') throw err;
         if (data.migrationRequired) {
+          var resetEmail = email || accountEmail();
           return api.vault
-            .reset()
+            .reset({ email: resetEmail, password: password })
             .catch(function () {})
             .then(function () {
               deleteTrustedDevice();
@@ -635,7 +640,12 @@ define([
               state.status = 'locked';
               state.meta = null;
               state.vaultExists = false;
-              return migrationFromLegacy(password, email);
+              return api.session
+                .login({ email: resetEmail, password: password })
+                .catch(function () {});
+            })
+            .then(function () {
+              return migrationFromLegacy(password, resetEmail);
             });
         }
         throw err;
@@ -854,12 +864,16 @@ define([
   }
 
   /**
-   * Delete vault + all records + trusted-device record and end the session.
+   * Delete vault + all records + trusted-device record and end the session
+   * using the password-confirmed reset endpoint. Rejects with the API error
+   * without clearing local state on failure.
+   * @param {string} email
+   * @param {string} password
    * @returns {Promise<void>}
    */
-  function reset() {
+  function reset(email, password) {
     return api.vault
-      .reset()
+      .reset({ email: email, password: password })
       .then(function () {
         deleteTrustedDevice();
         store.clear();

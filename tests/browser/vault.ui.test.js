@@ -232,9 +232,10 @@ describe('010 trusted device & vault lifecycle', () => {
     expect(env.$('#transaction-edit-modal')).toBeNull();
     expect(env.$('#report-year')).toBeNull();
     expect(env.$('#login-reset-data')).toBeTruthy();
-    // The server session from the correct password login is kept.
+    // A failed unlock logs the browser out; no authenticated session remains.
+    expect(env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/session/logout')).toBe(true);
     const stillAuthed = await env.apiCall('GET', '/api/session');
-    expect(stillAuthed.authenticated).toBe(true);
+    expect(stillAuthed.authenticated).toBe(false);
 
     fillLogin(env, EMAIL, PASSWORD, formatted);
     await env.waitFor(() => env.window.location.hash === '#/reports/2026', { label: 'correct secret key navigates', timeout: 12000 });
@@ -303,9 +304,32 @@ describe('010 trusted device & vault lifecycle', () => {
 
     env.click(env.$('#reset-vault-button'));
     await env.waitFor(() => env.$('#vault-reset-modal'), { label: 'reset confirmation modal' });
-    env.click(env.$('#vault-reset-confirm'));
-    await env.waitFor(() => env.$('#login-form'), { label: 'back to login after reset', timeout: 8000 });
-    expect(env.fetchLog.some((f) => f.method === 'DELETE' && f.url === '/api/vault')).toBe(true);
+    expect(env.$('#vault-reset-email').value).toBe(EMAIL);
+    expect(env.$('#vault-reset-confirm').disabled).toBe(true);
+    env.type(env.$('#vault-reset-password'), PASSWORD);
+    expect(env.$('#vault-reset-confirm').disabled).toBe(false);
+    const api = env.loader.load('api');
+    const originalReset = api.vault.reset;
+    api.vault.reset = function (payload) {
+      const promise = originalReset(payload);
+      return new Promise(function (resolve, reject) {
+        setTimeout(function () {
+          promise.then(resolve, reject);
+        }, 40);
+      });
+    };
+    try {
+      env.click(env.$('#vault-reset-confirm'));
+      expect(env.$('#vault-reset-confirm').disabled).toBe(true);
+      expect(env.$('#vault-reset-confirm').querySelector('.spinner-border')).toBeTruthy();
+      await env.waitFor(() => env.$('#login-form'), { label: 'back to login after reset', timeout: 8000 });
+    } finally {
+      api.vault.reset = originalReset;
+    }
+    const resetCall = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/vault/reset');
+    expect(resetCall).toBeTruthy();
+    expect(JSON.parse(resetCall.body)).toEqual({ email: EMAIL, password: PASSWORD });
+    expect(env.fetchLog.some((f) => f.method === 'DELETE' && f.url === '/api/vault')).toBe(false);
     expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     expect(env.$('#auth-notice').textContent).toContain('Encrypted data was deleted. Sign in to create a new vault.');
     expect(env.db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(0);
@@ -315,6 +339,29 @@ describe('010 trusted device & vault lifecycle', () => {
     await env.waitFor(() => env.$('#recovery-kit-modal'), { label: 'new vault recovery kit flow', timeout: 15000 });
     expect(env.$('#recovery-kit-secret').textContent).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{8}){3}$/);
   }, 35000);
+
+  test('corrupt-card reset modal keeps open on wrong password and shows the inline error', async () => {
+    const db = await accountDb();
+    const now = new Date().toISOString();
+    db.query(
+      `INSERT INTO data_vault (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+       VALUES (1, 3, 'AES-GCM', '2SKD-PBKDF2-SHA-256+HKDF-SHA-256', 650000, ?, ?, ?, ?, ?)`
+    ).run(Buffer.alloc(16, 1).toString('base64'), Buffer.alloc(12, 2).toString('base64'), 'AAAA', now, now);
+    const env = await createEnv({ hash: '#/reports/2026', db });
+    await env.waitFor(() => env.$('#vault-corrupt-card'), { label: 'corrupt card', timeout: 8000 });
+    env.click(env.$('#reset-vault-button'));
+    await env.waitFor(() => env.$('#vault-reset-modal'), { label: 'reset modal' });
+    expect(env.$('#vault-reset-email').value).toBe(EMAIL);
+    env.type(env.$('#vault-reset-password'), 'wrong-passphrase-2026');
+    env.click(env.$('#vault-reset-confirm'));
+    await env.waitFor(
+      () => env.$('#vault-reset-error').textContent.includes('Invalid email or password'),
+      { label: 'reset modal error' }
+    );
+    expect(env.$('#vault-reset-modal')).toBeTruthy();
+    expect(env.$('#vault-reset-confirm').disabled).toBe(false);
+    expect(env.db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
+  }, 30000);
 
   test('tampered encrypted record renders the corrupt card with reset only', async () => {
     const db = openDatabase(':memory:');
@@ -332,7 +379,7 @@ describe('010 trusted device & vault lifecycle', () => {
     void fixture;
   });
 
-  test('failed login decryption shows reset link; confirming deletes vault+records and logs out', async () => {
+  test('failed login decryption shows reset link; modal validates email/password then deletes data', async () => {
     const db = await accountDb();
     await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD });
     const env = await createEnv({ hash: '#/login', db, auth: false });
@@ -345,12 +392,30 @@ describe('010 trusted device & vault lifecycle', () => {
     expect(link.textContent.trim()).toBe('Lost your Secret Key? Delete encrypted data');
     env.click(link);
     await env.waitFor(() => env.$('#vault-reset-modal'), { label: 'reset modal from login' });
+    expect(env.$('#vault-reset-email').value).toBe(EMAIL);
+    expect(env.$('#vault-reset-confirm').disabled).toBe(true);
+    env.type(env.$('#vault-reset-password'), 'wrong-passphrase-2026');
+    expect(env.$('#vault-reset-confirm').disabled).toBe(false);
+    env.click(env.$('#vault-reset-confirm'));
+    await env.waitFor(
+      () => env.$('#vault-reset-error').textContent.includes('Invalid email or password'),
+      { label: 'wrong reset password error' }
+    );
+    expect(env.$('#vault-reset-modal')).toBeTruthy();
+    expect(env.db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
+    env.type(env.$('#vault-reset-password'), PASSWORD);
     env.click(env.$('#vault-reset-confirm'));
     await env.waitFor(
       () => env.$('#auth-notice') && env.$('#auth-notice').textContent.includes('Encrypted data was deleted.'),
       { label: 'reset notice', timeout: 8000 }
     );
-    expect(env.fetchLog.some((f) => f.method === 'DELETE' && f.url === '/api/vault')).toBe(true);
+    const resetCalls = env.fetchLog.filter((f) => f.method === 'POST' && f.url === '/api/vault/reset');
+    expect(resetCalls.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.parse(resetCalls[resetCalls.length - 1].body)).toEqual({
+      email: EMAIL,
+      password: PASSWORD,
+    });
+    expect(env.fetchLog.some((f) => f.method === 'DELETE' && f.url === '/api/vault')).toBe(false);
     expect(env.db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(0);
     expect(env.db.query('SELECT COUNT(*) AS c FROM encrypted_records').get().c).toBe(0);
     expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();

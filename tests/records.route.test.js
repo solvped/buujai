@@ -1,12 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../src/server/db/index.js';
 import { createFetchHandler } from '../src/server/index.js';
+import {
+  MAX_TOTAL_CIPHERTEXT_CHARS,
+  MAX_TOTAL_RECORDS,
+} from '../src/server/routes/records.js';
 import { seedAuth } from './helpers/auth.js';
 
-function setup() {
+function setup(options = {}) {
   const db = openDatabase(':memory:');
   const auth = seedAuth(db);
-  const fetch = createFetchHandler(db);
+  const fetch = createFetchHandler(db, options);
   const req = (method, path, payload, headers) => {
     const h = Object.assign({}, headers || {});
     if (payload !== undefined) h['content-type'] = 'application/json';
@@ -212,5 +216,105 @@ describe('encrypted records API', () => {
       expect(res.status).toBe(401);
       expect((await body(res)).error.code).toBe('UNAUTHENTICATED');
     }
+  });
+});
+
+describe('record storage quota and body limits', () => {
+  test('default quota constants', () => {
+    expect(MAX_TOTAL_RECORDS).toBe(250000);
+    expect(MAX_TOTAL_CIPHERTEXT_CHARS).toBe(268435456);
+  });
+
+  test('record count quota rejects a new record, allows overwrite, and batch deletes/puts net counts', async () => {
+    const { db, auth, req } = setup({
+      recordQuota: { maxRecords: 2, maxCiphertextChars: 100 },
+    });
+    const cookie = auth.cookie;
+    const ciphertext = b64(20, 3);
+    expect(
+      (await req('PUT', '/api/records/' + rid('1'), { iv, ciphertext }, { cookie })).status
+    ).toBe(200);
+    expect(
+      (await req('PUT', '/api/records/' + rid('2'), { iv, ciphertext }, { cookie })).status
+    ).toBe(200);
+    const third = await req('PUT', '/api/records/' + rid('3'), { iv, ciphertext }, { cookie });
+    expect(third.status).toBe(413);
+    expect((await body(third)).error).toEqual({
+      code: 'STORAGE_QUOTA_EXCEEDED',
+      message: 'Encrypted storage quota exceeded.',
+    });
+    expect(db.query('SELECT COUNT(*) AS c FROM encrypted_records').get().c).toBe(2);
+
+    // Overwriting an existing id at the limit succeeds.
+    const overwrite = await req(
+      'PUT',
+      '/api/records/' + rid('1'),
+      { iv, ciphertext: b64(21, 4) },
+      { cookie }
+    );
+    expect(overwrite.status).toBe(200);
+    expect(db.query('SELECT COUNT(*) AS c FROM encrypted_records').get().c).toBe(2);
+
+    // A batch that deletes one and puts two new records (net +1 over 1) succeeds.
+    const { db: db2, auth: auth2, req: req2 } = setup({
+      recordQuota: { maxRecords: 2, maxCiphertextChars: 1000 },
+    });
+    const cookie2 = auth2.cookie;
+    await req2('PUT', '/api/records/' + rid('1'), { iv, ciphertext }, { cookie: cookie2 });
+    const batch = await req2(
+      'POST',
+      '/api/records/batch',
+      {
+        puts: [
+          { id: rid('2'), iv, ciphertext },
+          { id: rid('3'), iv, ciphertext },
+        ],
+        deletes: [rid('1')],
+      },
+      { cookie: cookie2 }
+    );
+    expect(batch.status).toBe(200);
+    expect((await body(batch)).data).toEqual({ put: 2, deleted: 1 });
+    expect(db2.query('SELECT COUNT(*) AS c FROM encrypted_records').get().c).toBe(2);
+  });
+
+  test('batch ciphertext quota rejects the whole batch atomically (no puts or deletes)', async () => {
+    const { db, auth, req } = setup({
+      recordQuota: { maxRecords: 100, maxCiphertextChars: 50 },
+    });
+    const cookie = auth.cookie;
+    const ciphertext = b64(20, 3); // 28 chars
+    await req('PUT', '/api/records/' + rid('1'), { iv, ciphertext }, { cookie });
+    const before = JSON.stringify(db.query('SELECT * FROM encrypted_records ORDER BY id').all());
+    const res = await req(
+      'POST',
+      '/api/records/batch',
+      {
+        puts: [
+          { id: rid('2'), iv, ciphertext },
+          { id: rid('3'), iv, ciphertext },
+        ],
+        deletes: [rid('1')],
+      },
+      { cookie }
+    );
+    expect(res.status).toBe(413);
+    expect((await body(res)).error.code).toBe('STORAGE_QUOTA_EXCEEDED');
+    expect(JSON.stringify(db.query('SELECT * FROM encrypted_records ORDER BY id').all())).toBe(before);
+  });
+
+  test('PUT body over 1.5 MiB is PAYLOAD_TOO_LARGE before validation; 1 MiB ciphertext is RECORD_TOO_LARGE', async () => {
+    const { auth, req } = setup();
+    const cookie = auth.cookie;
+    const oversizedBody =
+      '{"iv":"' + iv + '","ciphertext":"' + 'A'.repeat(1_600_000) + '"}';
+    let res = await req('PUT', '/api/records/' + rid('a'), oversizedBody, { cookie });
+    expect(res.status).toBe(413);
+    expect((await body(res)).error.code).toBe('PAYLOAD_TOO_LARGE');
+
+    const hugeCiphertext = b64(1_048_576, 1);
+    res = await req('PUT', '/api/records/' + rid('a'), { iv, ciphertext: hugeCiphertext }, { cookie });
+    expect(res.status).toBe(413);
+    expect((await body(res)).error.code).toBe('RECORD_TOO_LARGE');
   });
 });

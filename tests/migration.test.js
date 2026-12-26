@@ -13,7 +13,7 @@ const records = loader.load('util/records');
 const migration = loader.load('util/migration');
 const { mapLegacySnapshot } = migration;
 
-const PASSWORD = 'password123';
+const PASSWORD = 'test-passphrase-2026';
 const NOW = '2026-03-01T10:00:00.000Z';
 
 async function legacyV2Vault(rules, password = PASSWORD) {

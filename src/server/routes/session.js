@@ -3,7 +3,7 @@ import { ok, readJson } from '../lib/http.js';
 import {
   normalizeEmail,
   validateEmail,
-  validatePassword,
+  validateNewPassword,
   hashPassword,
   verifyPassword,
   verifyUnknownPassword,
@@ -21,6 +21,12 @@ import {
   DEFAULT_IDLE_TIMEOUT_MINUTES,
   resolveUserAgent,
 } from '../services/auth.js';
+import {
+  checkPasswordAccountLock,
+  checkPasswordClientLimit,
+  recordFailedPasswordAttempt,
+  recordSuccessfulPasswordAttempt,
+} from '../lib/password-attempts.js';
 
 /**
  * Validate the optional body `userAgent` and resolve the effective agent.
@@ -131,18 +137,18 @@ export async function getSession(req, { db }) {
  * @param {{db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function setup(req, { db }) {
-  const body = await readJson(req);
+export async function setup(req, { db, trustProxy }) {
+  const body = await readJson(req, { requireObject: true });
   const userAgent = resolveRequestUserAgent(req, body);
   const email = validateEmail(body.email);
-  const password = validatePassword(body.password);
+  const password = validateNewPassword(body.password, { email });
 
   if (userCount(db) > 0) {
     throw new ApiError('SETUP_CLOSED', 'Setup has already been completed', 409);
   }
 
   const passwordHash = await hashPassword(password);
-  const secure = isHttpsRequest(req);
+  const secure = isHttpsRequest(req, { trustProxy });
 
   const result = db.transaction(() => {
     // Re-check inside the transaction (concurrent setup requests).
@@ -178,8 +184,9 @@ export async function setup(req, { db }) {
  * @param {{db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function login(req, { db }) {
-  const body = await readJson(req);
+export async function login(req, ctx) {
+  const { db, trustProxy } = ctx;
+  const body = await readJson(req, { requireObject: true });
   const userAgent = resolveRequestUserAgent(req, body);
   const emailRaw = body.email;
   const passwordRaw = body.password;
@@ -195,6 +202,9 @@ export async function login(req, { db }) {
     throw new ApiError('SETUP_REQUIRED', 'Setup is required before logging in', 409);
   }
 
+  const clientLimited = checkPasswordClientLimit(ctx);
+  if (clientLimited) return clientLimited;
+
   const email = normalizeEmail(emailRaw);
   const user = db.query('SELECT * FROM users WHERE email = ?').get(email);
 
@@ -202,8 +212,12 @@ export async function login(req, { db }) {
 
   if (!user) {
     await verifyUnknownPassword(passwordRaw);
+    recordFailedPasswordAttempt(ctx, null);
     throw invalid();
   }
+
+  const locked = checkPasswordAccountLock(ctx, user.id);
+  if (locked) return locked;
 
   let okPassword = false;
   try {
@@ -211,9 +225,13 @@ export async function login(req, { db }) {
   } catch {
     okPassword = false;
   }
-  if (!okPassword) throw invalid();
+  if (!okPassword) {
+    recordFailedPasswordAttempt(ctx, user.id);
+    throw invalid();
+  }
+  recordSuccessfulPasswordAttempt(ctx, user.id);
 
-  const secure = isHttpsRequest(req);
+  const secure = isHttpsRequest(req, { trustProxy });
   const session = createSession(db, user.id, userAgent);
   const idleTimeoutMinutes = user.idle_timeout_minutes === undefined
     ? DEFAULT_IDLE_TIMEOUT_MINUTES
@@ -237,7 +255,8 @@ export async function login(req, { db }) {
  * @param {{db: import('bun:sqlite').Database, user: {id: number}}} ctx
  * @returns {Promise<Response>}
  */
-export async function verify(req, { db, user }) {
+export async function verify(req, ctx) {
+  const { db, user } = ctx;
   const body = await readJson(req);
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
     throw new ApiError('INVALID_PASSWORD', 'Password is required', 422);
@@ -250,7 +269,13 @@ export async function verify(req, { db, user }) {
     throw new ApiError('INVALID_PASSWORD', 'Password is required', 422);
   }
 
+  const clientLimited = checkPasswordClientLimit(ctx);
+  if (clientLimited) return clientLimited;
+
   const account = db.query('SELECT id, password_hash FROM users WHERE id = ?').get(user.id);
+  const locked = checkPasswordAccountLock(ctx, user.id);
+  if (locked) return locked;
+
   let valid = false;
   if (account) {
     try {
@@ -260,8 +285,10 @@ export async function verify(req, { db, user }) {
     }
   }
   if (!valid) {
+    recordFailedPasswordAttempt(ctx, user.id);
     throw new ApiError('INVALID_PASSWORD', 'Incorrect password', 401);
   }
+  recordSuccessfulPasswordAttempt(ctx, user.id);
   return ok({ valid: true });
 }
 
@@ -284,10 +311,10 @@ export async function activity(req, { db, session }) {
  * @param {{db: import('bun:sqlite').Database}} ctx
  * @returns {Promise<Response>}
  */
-export async function logout(req, { db }) {
+export async function logout(req, { db, trustProxy }) {
   const token = parseSessionCookie(req.headers.get('cookie'));
   if (token) deleteSession(db, token);
-  const secure = isHttpsRequest(req);
+  const secure = isHttpsRequest(req, { trustProxy });
   return new Response(null, {
     status: 204,
     headers: { 'cache-control': 'no-store', 'set-cookie': clearCookieHeader(secure) },

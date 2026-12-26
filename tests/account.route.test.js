@@ -2,9 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../src/server/db/index.js';
 import { createFetchHandler } from '../src/server/index.js';
 
-function setup() {
+function setup(options = {}) {
   const db = openDatabase(':memory:');
-  const fetch = createFetchHandler(db);
+  const fetch = createFetchHandler(db, options);
   const req = (method, path, payload, headers) => {
     const h = Object.assign({}, headers || {});
     if (payload !== undefined) h['content-type'] = 'application/json';
@@ -28,7 +28,7 @@ function cookieFrom(res) {
   return header ? header.split(';')[0] : null;
 }
 
-async function setupAccount(req, email = 'me@example.com', password = 'password123') {
+async function setupAccount(req, email = 'me@example.com', password = 'test-passphrase-2026') {
   const res = await req('POST', '/api/session/setup', { email, password });
   const payload = await body(res);
   return { res, cookie: cookieFrom(res), setCookie: res.headers.get('set-cookie'), data: payload.data };
@@ -72,7 +72,7 @@ describe('PUT /api/account/idle-timeout', () => {
     expect(res.status).toBe(401);
     expect((await body(res)).error.code).toBe('UNAUTHENTICATED');
 
-    const login = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'password123' });
+    const login = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'test-passphrase-2026' });
     const cookie2 = cookieFrom(login);
     res = await req('PUT', '/api/account/idle-timeout', { minutes: null }, { cookie: cookie2 });
     expect(res.status).toBe(200);
@@ -162,7 +162,7 @@ describe('POST /api/account/password', () => {
     const { cookie, data } = await setupAccount(req);
     const oldVault = vaultEnvelope(1);
     await req('PUT', '/api/vault', oldVault, { cookie });
-    const otherLogin = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'password123' });
+    const otherLogin = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'test-passphrase-2026' });
     const otherCookie = cookieFrom(otherLogin);
     const beforeSessions = db.query('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?').get(data.user.id).c;
     expect(beforeSessions).toBe(2);
@@ -172,7 +172,7 @@ describe('POST /api/account/password', () => {
     const res = await req(
       'POST',
       '/api/account/password',
-      { currentPassword: 'password123', newPassword: 'new-password-456', vault: newVault },
+      { currentPassword: 'test-passphrase-2026', newPassword: 'new-password-456', vault: newVault },
       { cookie }
     );
     expect(res.status).toBe(200);
@@ -194,7 +194,7 @@ describe('POST /api/account/password', () => {
     expect(currentBefore.length).toBe(2);
 
     // Old password no longer logs in; new password does.
-    const oldLogin = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'password123' });
+    const oldLogin = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'test-passphrase-2026' });
     expect(oldLogin.status).toBe(401);
     expect((await body(oldLogin)).error.code).toBe('INVALID_CREDENTIALS');
     const newLogin = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'new-password-456' });
@@ -202,11 +202,11 @@ describe('POST /api/account/password', () => {
 
     // No plaintext password is stored or returned.
     const userRow = db.query('SELECT * FROM users WHERE id = ?').get(data.user.id);
-    expect(userRow.password_hash).not.toBe('password123');
+    expect(userRow.password_hash).not.toBe('test-passphrase-2026');
     expect(userRow.password_hash).not.toBe('new-password-456');
     expect(userRow.password_hash).toMatch(/^\$argon2/);
     const dump = JSON.stringify(db.query('SELECT * FROM data_vault').all()) + JSON.stringify(db.query('SELECT * FROM encrypted_records').all());
-    expect(dump).not.toContain('password123');
+    expect(dump).not.toContain('test-passphrase-2026');
     expect(dump).not.toContain('new-password-456');
   });
 
@@ -235,13 +235,15 @@ describe('POST /api/account/password', () => {
     const { req, fetch } = setup();
     const { cookie } = await setupAccount(req);
     const valid = () => ({
-      currentPassword: 'password123',
+      currentPassword: 'test-passphrase-2026',
       newPassword: 'new-password-456',
       vault: vaultEnvelope(4),
     });
     const cases = [
       [{ ...valid(), newPassword: 'short' }, 422, 'INVALID_PASSWORD'],
-      [{ ...valid(), newPassword: 'password123' }, 422, 'PASSWORD_UNCHANGED'],
+      [{ ...valid(), newPassword: 'a'.repeat(14) }, 422, 'INVALID_PASSWORD'],
+      [{ ...valid(), newPassword: 'passwordpassword' }, 422, 'PASSWORD_BLOCKED'],
+      [{ ...valid(), newPassword: 'test-passphrase-2026' }, 422, 'PASSWORD_UNCHANGED'],
       [{ ...valid(), currentPassword: '' }, 422, 'INVALID_PASSWORD'],
       [{ ...valid(), currentPassword: 123 }, 422, 'INVALID_PASSWORD'],
       [{ ...valid(), newPassword: 'x'.repeat(201) }, 422, 'INVALID_PASSWORD'],
@@ -255,6 +257,30 @@ describe('POST /api/account/password', () => {
       expect(res.status).toBe(status);
       expect((await body(res)).error.code).toBe(code);
     }
+    const blocked = await req(
+      'POST',
+      '/api/account/password',
+      { ...valid(), newPassword: 'passwordpassword' },
+      { cookie }
+    );
+    expect((await body(blocked)).error.message).toBe(
+      'This password is too common or easy to guess. Choose a different password.'
+    );
+    // Context-blocked new password (email local part repeated) is rejected.
+    const ctx = setup();
+    const ctxAccount = await setupAccount(ctx.req, 'aliceandbob@example.com');
+    const contextBlocked = await ctx.req(
+      'POST',
+      '/api/account/password',
+      {
+        currentPassword: 'test-passphrase-2026',
+        newPassword: 'aliceandbobaliceandbob',
+        vault: vaultEnvelope(4),
+      },
+      { cookie: ctxAccount.cookie }
+    );
+    expect(contextBlocked.status).toBe(422);
+    expect((await body(contextBlocked)).error.code).toBe('PASSWORD_BLOCKED');
     const noCookie = await req('POST', '/api/account/password', valid());
     expect(noCookie.status).toBe(401);
     expect((await body(noCookie)).error.code).toBe('UNAUTHENTICATED');
@@ -288,11 +314,11 @@ describe('POST /api/account/delete', () => {
       { cookie }
     );
     expect(recordRes.status).toBe(200);
-    await req('POST', '/api/session/login', { email: 'me@example.com', password: 'password123' });
+    await req('POST', '/api/session/login', { email: 'me@example.com', password: 'test-passphrase-2026' });
     db.run('CREATE TABLE IF NOT EXISTS transactions (id INTEGER)');
     db.query("UPDATE app_meta SET value = 'pending' WHERE key = 'data_migration'").run();
 
-    const res = await req('POST', '/api/account/delete', { password: 'password123' }, { cookie });
+    const res = await req('POST', '/api/account/delete', { password: 'test-passphrase-2026' }, { cookie });
     expect(res.status).toBe(204);
     const setCookie = res.headers.get('set-cookie');
     expect(setCookie).toContain('buujai_session=;');
@@ -328,7 +354,7 @@ describe('POST /api/account/delete', () => {
     });
     let canSetup = await req('POST', '/api/session/setup', {
       email: 'new@example.com',
-      password: 'newpassword1',
+      password: 'test-passphrase-2026',
     });
     expect(canSetup.status).toBe(201);
     expect(data.user.id).toBe(1);
@@ -349,19 +375,19 @@ describe('POST /api/account/delete', () => {
       [{}, 'INVALID_PASSWORD'],
       [{ password: '' }, 'INVALID_PASSWORD'],
       [{ password: 123 }, 'INVALID_PASSWORD'],
-      [{ password: 'password123', extra: true }, 'INVALID_REQUEST'],
+      [{ password: 'test-passphrase-2026', extra: true }, 'INVALID_REQUEST'],
     ]) {
       const res = await req('POST', '/api/account/delete', payload, { cookie });
       expect(res.status).toBe(422);
       expect((await body(res)).error.code).toBe(code);
     }
-    const noCookie = await req('POST', '/api/account/delete', { password: 'password123' });
+    const noCookie = await req('POST', '/api/account/delete', { password: 'test-passphrase-2026' });
     expect(noCookie.status).toBe(401);
     expect((await body(noCookie)).error.code).toBe('UNAUTHENTICATED');
     const evil = await req(
       'POST',
       '/api/account/delete',
-      { password: 'password123' },
+      { password: 'test-passphrase-2026' },
       { cookie, origin: 'https://evil.example' }
     );
     expect(evil.status).toBe(403);
@@ -377,17 +403,96 @@ describe('POST /api/account/delete', () => {
     expect((await body(malformed)).error.code).toBe('MALFORMED_JSON');
   });
 
-  test('clearing cookie is Secure over HTTPS / X-Forwarded-Proto', async () => {
-    const { req } = setup();
+  test('clearing cookie is Secure over HTTPS / X-Forwarded-Proto with trustProxy', async () => {
+    const { req } = setup({ trustProxy: true });
     const { cookie } = await setupAccount(req);
     const res = await req(
       'POST',
       '/api/account/delete',
-      { password: 'password123' },
+      { password: 'test-passphrase-2026' },
       { cookie, 'x-forwarded-proto': 'https' }
     );
     expect(res.status).toBe(204);
     expect(res.headers.get('set-cookie')).toContain('Secure');
+  });
+
+  test('legacy account/password and account/delete password checks obey persistent lockout', async () => {
+    {
+      const { db, req } = setup();
+      const { cookie } = await setupAccount(req);
+      for (let i = 0; i < 5; i++) {
+        const res = await req(
+          'POST',
+          '/api/account/password',
+          {
+            currentPassword: 'wrong-passphrase-2026',
+            newPassword: 'new-password-456',
+            vault: vaultEnvelope(4),
+          },
+          { cookie }
+        );
+        expect(res.status).toBe(401);
+      }
+      const locked = await req(
+        'POST',
+        '/api/account/password',
+        {
+          currentPassword: 'test-passphrase-2026',
+          newPassword: 'new-password-456',
+          vault: vaultEnvelope(4),
+        },
+        { cookie }
+      );
+      expect(locked.status).toBe(429);
+      expect((await body(locked)).error.code).toBe('TOO_MANY_ATTEMPTS');
+      db.query('UPDATE users SET locked_until = ?').run(new Date(Date.now() - 1000).toISOString());
+      const unlocked = await req(
+        'POST',
+        '/api/account/password',
+        {
+          currentPassword: 'test-passphrase-2026',
+          newPassword: 'new-password-456',
+          vault: vaultEnvelope(4),
+        },
+        { cookie }
+      );
+      expect(unlocked.status).toBe(200);
+      const row = db.query('SELECT * FROM users WHERE id = ?').get(1);
+      expect(row.failed_login_attempts).toBe(0);
+      expect(row.locked_until).toBeNull();
+    }
+    {
+      const { db, req } = setup();
+      const { cookie } = await setupAccount(req);
+      for (let i = 0; i < 5; i++) {
+        const res = await req(
+          'POST',
+          '/api/account/delete',
+          { password: 'wrong-passphrase-2026' },
+          { cookie }
+        );
+        expect(res.status).toBe(401);
+      }
+      const locked = await req(
+        'POST',
+        '/api/account/delete',
+        { password: 'test-passphrase-2026' },
+        { cookie }
+      );
+      expect(locked.status).toBe(429);
+      expect((await body(locked)).error.code).toBe('TOO_MANY_ATTEMPTS');
+      // A successful password check resets the persistent counter.
+      db.query('UPDATE users SET locked_until = ?').run(new Date(Date.now() - 1000).toISOString());
+      const okRes = await req(
+        'POST',
+        '/api/account/delete',
+        { password: 'wrong-passphrase-2026' },
+        { cookie }
+      );
+      expect(okRes.status).toBe(401);
+      const row = db.query('SELECT failed_login_attempts FROM users WHERE id = 1').get();
+      expect(row.failed_login_attempts).toBe(1);
+    }
   });
 
   test('sessions list and responses never expose hashes, tokens or idle settings beyond shape', async () => {
@@ -413,11 +518,11 @@ describe('POST /api/account/delete', () => {
     const passwordRes = await req(
       'POST',
       '/api/account/password',
-      { currentPassword: 'password123', newPassword: 'new-password-456', vault: vaultEnvelope(4) },
+      { currentPassword: 'test-passphrase-2026', newPassword: 'new-password-456', vault: vaultEnvelope(4) },
       { cookie }
     );
     const text = await passwordRes.text();
-    expect(text).not.toContain('password123');
+    expect(text).not.toContain('test-passphrase-2026');
     expect(text).not.toContain('new-password-456');
     const hash = db.query('SELECT password_hash FROM users WHERE id = ?').get(data.user.id).password_hash;
     expect(hash).not.toContain('new-password-456');

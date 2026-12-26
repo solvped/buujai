@@ -1,5 +1,19 @@
 import { ApiError } from '../lib/errors.js';
-import { ok, noContent, readJson } from '../lib/http.js';
+import { ok, readJson } from '../lib/http.js';
+import {
+  clearCookieHeader,
+  isHttpsRequest,
+  userCount,
+  validateEmail,
+  verifyPassword,
+  verifyUnknownPassword,
+} from '../services/auth.js';
+import {
+  checkPasswordAccountLock,
+  checkPasswordClientLimit,
+  recordFailedPasswordAttempt,
+  recordSuccessfulPasswordAttempt,
+} from '../lib/password-attempts.js';
 
 const ALLOWED_KEYS = ['version', 'alg', 'kdf', 'iterations', 'salt', 'iv', 'ciphertext'];
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -177,15 +191,73 @@ export async function save(req, { db }) {
 }
 
 /**
- * `DELETE /api/vault` — delete vault row and every encrypted record.
+ * `POST /api/vault/reset` (public, password-confirmed) — delete the vault row,
+ * every encrypted record and all sessions after verifying the account
+ * password. Keeps `users`, `app_meta` and any legacy tables untouched.
  * @param {Request} req
- * @param {{db: import('bun:sqlite').Database}} ctx
+ * @param {object} ctx
  * @returns {Promise<Response>}
  */
-export async function remove(req, { db }) {
+export async function reset(req, ctx) {
+  const { db, trustProxy } = ctx;
+  const body = await readJson(req, { requireObject: true });
+  const keys = Object.keys(body);
+  if (keys.some((key) => key !== 'email' && key !== 'password')) {
+    throw new ApiError(
+      'INVALID_REQUEST',
+      'Request body must contain only email and password',
+      422
+    );
+  }
+  const email = validateEmail(body.email);
+  if (typeof body.password !== 'string' || body.password === '') {
+    throw new ApiError('INVALID_PASSWORD', 'Password is required', 422);
+  }
+  const password = body.password;
+
+  if (userCount(db) === 0) {
+    throw new ApiError('SETUP_REQUIRED', 'Setup is required before logging in', 409);
+  }
+
+  const clientLimited = checkPasswordClientLimit(ctx);
+  if (clientLimited) return clientLimited;
+
+  const account = db
+    .query('SELECT id, password_hash FROM users WHERE email = ?')
+    .get(email);
+  const invalid = () => new ApiError('INVALID_CREDENTIALS', 'Invalid email or password', 401);
+  if (!account) {
+    await verifyUnknownPassword(password);
+    recordFailedPasswordAttempt(ctx, null);
+    throw invalid();
+  }
+
+  const locked = checkPasswordAccountLock(ctx, account.id);
+  if (locked) return locked;
+
+  let valid = false;
+  try {
+    valid = await verifyPassword(password, account.password_hash);
+  } catch {
+    valid = false;
+  }
+  if (!valid) {
+    recordFailedPasswordAttempt(ctx, account.id);
+    throw invalid();
+  }
+  recordSuccessfulPasswordAttempt(ctx, account.id);
+
   db.transaction(() => {
     db.query('DELETE FROM data_vault WHERE id = 1').run();
     db.query('DELETE FROM encrypted_records').run();
+    db.query('DELETE FROM sessions').run();
   })();
-  return noContent();
+
+  return new Response(null, {
+    status: 204,
+    headers: {
+      'cache-control': 'no-store',
+      'set-cookie': clearCookieHeader(isHttpsRequest(req, { trustProxy })),
+    },
+  });
 }

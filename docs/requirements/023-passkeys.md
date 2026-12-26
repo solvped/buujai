@@ -407,7 +407,10 @@ returns `authMode` (also when unauthenticated/setupRequired; `null` when
   passkey login/step-up/register options). Successful attempts clear the
   matching account bucket. `TOO_MANY_ATTEMPTS` / `429` + `Retry-After`
   unchanged. (`021` persistent password lockout still applies to password
-  accounts' password endpoints; passkey/recovery auth is not blocked by it.)
+  accounts' password endpoints; passkey/recovery auth is not blocked by it.
+  `021`'s general request rate limiter also runs before all passkey/recovery
+  endpoints and static requests, returning `429 RATE_LIMITED` independently of
+  failed-attempt counters.)
 
 ### Shared password policy
 

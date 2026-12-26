@@ -37,6 +37,7 @@ const VALID_IDS = [
   'modal-autofocus',
   'reports-charts',
   'reports-live-updates',
+  'security-headers',
   'theme-dark-mode',
   'ux-refinements',
 ];

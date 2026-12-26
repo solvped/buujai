@@ -292,16 +292,18 @@ describe('016 report live updates — tokens, templates & docs', () => {
     expect(block).toMatch(/--bs-body-color\s*:\s*var\(--buu-ink\)/);
   });
 
-  test('017 index.html keeps the light fallback and applies the early theme script before CSS', () => {
+  test('017 index.html keeps the light fallback and loads the early theme script before CSS', () => {
     const html = read('index.html');
+    const themeScript = read('js/boot-theme.js');
     expect(html).toMatch(/<html\s+lang="en"\s+data-bs-theme="light"/);
-    const scriptIndex = html.indexOf('buujai.theme.v1');
+    const scriptIndex = html.indexOf('/js/boot-theme.js');
     const bootstrapIndex = html.indexOf('/vendor/bootstrap.min.css');
     const appIndex = html.indexOf('/css/app.css');
     expect(scriptIndex).toBeGreaterThan(-1);
     expect(scriptIndex).toBeLessThan(bootstrapIndex);
     expect(bootstrapIndex).toBeLessThan(appIndex);
-    expect(html).toContain('prefers-color-scheme: dark');
+    expect(themeScript).toContain('buujai.theme.v1');
+    expect(themeScript).toContain('prefers-color-scheme: dark');
   });
 
   test('docs/style-guide.md and AGENTS.md document live report updates, update(hash) and in-place charts', () => {

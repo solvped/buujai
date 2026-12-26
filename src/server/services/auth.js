@@ -1,15 +1,27 @@
 import { ApiError } from '../lib/errors.js';
+import { isHttpsRequest } from '../lib/origin.js';
+import { PASSWORD_HASH_CONCURRENCY, createHashQueue } from '../lib/hash-queue.js';
+import { isBlockedPassword } from './password-blocklist.js';
 
 /**
- * Authentication primitives for the single-account install (004-auth).
+ * Authentication primitives for the single-account install (004-auth / 021).
  * Passwords use Bun's built-in argon2id; session tokens are random 32-byte
  * values whose sha256 is the only thing persisted.
  */
 
+export { isHttpsRequest };
+
 export const COOKIE_NAME = 'buujai_session';
 export const SESSION_TTL_DAYS = 30;
-export const MIN_PASSWORD_LENGTH = 8;
+export const MIN_PASSWORD_LENGTH = 15;
 export const MAX_PASSWORD_LENGTH = 200;
+export const ARGON2_OPTIONS = Object.freeze({ algorithm: 'argon2id', memoryCost: 19456, timeCost: 2 });
+export const MAX_FAILED_PASSWORD_ATTEMPTS = 5;
+export const PASSWORD_LOCKOUT_MS = 300000;
+export const MAX_COOKIE_TOKEN_LENGTH = 256;
+export { PASSWORD_HASH_CONCURRENCY };
+
+const passwordHashQueue = createHashQueue(PASSWORD_HASH_CONCURRENCY);
 export const MAX_EMAIL_LENGTH = 254;
 export const TOKEN_BYTES = 32;
 export const DEFAULT_USER_AGENT = 'Unknown browser';
@@ -86,17 +98,36 @@ export function validateEmail(raw) {
 }
 
 /**
- * Validate a password (never trimmed).
- * @param {unknown} raw
- * @returns {string}
- * @throws {ApiError} `INVALID_PASSWORD`
+ * Count Unicode code points (not UTF-16 code units).
+ * @param {string} value
+ * @returns {number}
  */
-export function validatePassword(raw) {
+export function codePointLength(value) {
+  return Array.from(String(value)).length;
+}
+
+/**
+ * Validate a new password (never trimmed): 15–200 Unicode code points and not
+ * blocklisted. Blocklist checks run after the length check.
+ * @param {unknown} raw
+ * @param {{email?: string}} [opts]
+ * @returns {string}
+ * @throws {ApiError} `INVALID_PASSWORD` / `PASSWORD_BLOCKED`
+ */
+export function validatePassword(raw, opts = {}) {
   if (typeof raw !== 'string') throw new ApiError('INVALID_PASSWORD', 'Password is required', 422);
-  if (raw.length < MIN_PASSWORD_LENGTH || raw.length > MAX_PASSWORD_LENGTH) {
+  const length = codePointLength(raw);
+  if (length < MIN_PASSWORD_LENGTH || length > MAX_PASSWORD_LENGTH) {
     throw new ApiError(
       'INVALID_PASSWORD',
       `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`,
+      422
+    );
+  }
+  if (isBlockedPassword(raw, opts)) {
+    throw new ApiError(
+      'PASSWORD_BLOCKED',
+      'This password is too common or easy to guess. Choose a different password.',
       422
     );
   }
@@ -104,22 +135,33 @@ export function validatePassword(raw) {
 }
 
 /**
- * Hash a password with argon2id.
+ * Validate a new password with optional account email context for the
+ * blocklist.
+ * @param {unknown} raw
+ * @param {{email?: string}} [opts]
+ * @returns {string}
+ */
+export function validateNewPassword(raw, opts = {}) {
+  return validatePassword(raw, opts);
+}
+
+/**
+ * Hash a password with argon2id through the global hash queue.
  * @param {string} password
  * @returns {Promise<string>}
  */
 export function hashPassword(password) {
-  return Bun.password.hash(password, { algorithm: 'argon2id' });
+  return passwordHashQueue.run(() => Bun.password.hash(password, ARGON2_OPTIONS));
 }
 
 /**
- * Verify a password against an encoded hash.
+ * Verify a password against an encoded hash through the global hash queue.
  * @param {string} password
  * @param {string} hash
  * @returns {Promise<boolean>}
  */
 export function verifyPassword(password, hash) {
-  return Bun.password.verify(password, hash);
+  return passwordHashQueue.run(() => Bun.password.verify(password, hash));
 }
 
 /** @type {Promise<string>|null} */
@@ -132,7 +174,7 @@ let dummyHashPromise = null;
  */
 export function dummyHash() {
   if (!dummyHashPromise) {
-    dummyHashPromise = Bun.password.hash('buujai-dummy-password', { algorithm: 'argon2id' });
+    dummyHashPromise = hashPassword('buujai-dummy-password');
   }
   return dummyHashPromise;
 }
@@ -144,10 +186,91 @@ export function dummyHash() {
  */
 export async function verifyUnknownPassword(password) {
   try {
-    await Bun.password.verify(password, await dummyHash());
+    await verifyPassword(password, await dummyHash());
   } catch {
     /* timing equaliser only */
   }
+}
+
+/**
+ * Check whether an account is currently locked by persistent password
+ * failures. An expired lock is lazily reset to 0/NULL.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
+ * @param {number} [nowMs=Date.now()]
+ * @returns {{locked: boolean, retryAfterSec: number}}
+ */
+export function checkPasswordLock(db, userId, nowMs = Date.now()) {
+  const row = db
+    .query('SELECT failed_login_attempts, locked_until FROM users WHERE id = ?')
+    .get(userId);
+  if (!row) return { locked: false, retryAfterSec: 0 };
+  if (row.locked_until) {
+    const lockedUntilMs = Date.parse(row.locked_until);
+    if (Number.isFinite(lockedUntilMs)) {
+      if (lockedUntilMs > nowMs) {
+        return {
+          locked: true,
+          retryAfterSec: Math.max(1, Math.ceil((lockedUntilMs - nowMs) / 1000)),
+        };
+      }
+      db.query('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?').run(userId);
+      return { locked: false, retryAfterSec: 0 };
+    }
+    db.query('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?').run(userId);
+  }
+  return { locked: false, retryAfterSec: 0 };
+}
+
+/**
+ * Record a failed password verification transactionally on the account row.
+ * The 5th consecutive failure locks the account for 5 minutes; already-locked
+ * accounts are not modified.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
+ * @param {number} [nowMs=Date.now()]
+ * @returns {{locked: boolean, retryAfterSec: number}}
+ */
+export function recordPasswordFailure(db, userId, nowMs = Date.now()) {
+  return db.transaction(() => {
+    const row = db
+      .query('SELECT failed_login_attempts, locked_until FROM users WHERE id = ?')
+      .get(userId);
+    if (!row) return { locked: false, retryAfterSec: 0 };
+    if (row.locked_until) {
+      const lockedUntilMs = Date.parse(row.locked_until);
+      if (Number.isFinite(lockedUntilMs) && lockedUntilMs > nowMs) {
+        return {
+          locked: true,
+          retryAfterSec: Math.max(1, Math.ceil((lockedUntilMs - nowMs) / 1000)),
+        };
+      }
+    }
+    let attempts = Number(row.failed_login_attempts) || 0;
+    if (row.locked_until) attempts = 0;
+    attempts += 1;
+    let lockedUntil = null;
+    if (attempts >= MAX_FAILED_PASSWORD_ATTEMPTS) {
+      lockedUntil = new Date(nowMs + PASSWORD_LOCKOUT_MS).toISOString();
+    }
+    db.query('UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?').run(
+      attempts,
+      lockedUntil,
+      userId
+    );
+    return lockedUntil
+      ? { locked: true, retryAfterSec: Math.ceil(PASSWORD_LOCKOUT_MS / 1000) }
+      : { locked: false, retryAfterSec: 0 };
+  })();
+}
+
+/**
+ * Reset persistent password failure state after a successful verification.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
+ */
+export function resetPasswordFailures(db, userId) {
+  db.query('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?').run(userId);
 }
 
 /**
@@ -561,22 +684,8 @@ export function parseSessionCookie(header) {
     const name = part.slice(0, idx).trim();
     if (name !== COOKIE_NAME) continue;
     const value = part.slice(idx + 1).trim();
-    return value || null;
+    if (!value || value.length > MAX_COOKIE_TOKEN_LENGTH) return null;
+    return value;
   }
   return null;
-}
-
-/**
- * Whether the request arrived over HTTPS (directly or via a reverse proxy).
- * @param {Request} request
- * @returns {boolean}
- */
-export function isHttpsRequest(request) {
-  try {
-    if (new URL(request.url).protocol === 'https:') return true;
-  } catch {
-    /* fall through */
-  }
-  const proto = request.headers.get('x-forwarded-proto');
-  return typeof proto === 'string' && proto.toLowerCase().split(',')[0].trim() === 'https';
 }

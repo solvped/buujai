@@ -75,6 +75,7 @@ describe('fly.toml', () => {
     expect(fly).toMatch(/^\s*BUUJAI_DB = "\/data\/buujai\.sqlite"\s*$/m);
     expect(fly).toMatch(/^\s*PORT = "3000"\s*$/m);
     expect(fly).toMatch(/^\s*BUUJAI_REQUIRE_DATA_VOLUME = "1"\s*$/m);
+    expect(fly).toMatch(/^\s*BUUJAI_TRUST_PROXY = "1"\s*$/m);
   });
 
   test('configures one small shared-cpu-1x VM', () => {

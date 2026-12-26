@@ -5,7 +5,7 @@ import { seedUser } from '../helpers/auth.js';
 import { createEnv, sleep } from './env.js';
 
 const EMAIL = 'me@example.com';
-const PASSWORD = 'password123';
+const PASSWORD = 'test-passphrase-2026';
 const REPO_URL = 'https://github.com/solvped/buujai';
 
 async function accountDb() {

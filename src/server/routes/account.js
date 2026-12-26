@@ -1,7 +1,7 @@
 import { ApiError } from '../lib/errors.js';
 import { ok, readJson } from '../lib/http.js';
 import {
-  validatePassword,
+  validateNewPassword,
   verifyPassword,
   hashPassword,
   validateIdleTimeout,
@@ -11,6 +11,12 @@ import {
   clearCookieHeader,
   isHttpsRequest,
 } from '../services/auth.js';
+import {
+  checkPasswordAccountLock,
+  checkPasswordClientLimit,
+  recordFailedPasswordAttempt,
+  recordSuccessfulPasswordAttempt,
+} from '../lib/password-attempts.js';
 import { validateVaultPayload } from './vault.js';
 
 /**
@@ -48,7 +54,8 @@ export async function setIdleTimeoutRoute(req, { db, user }) {
  * @param {{db: import('bun:sqlite').Database, user: {id: number}, session: {id: number}}} ctx
  * @returns {Promise<Response>}
  */
-export async function changePassword(req, { db, user, session }) {
+export async function changePassword(req, ctx) {
+  const { db, user, session } = ctx;
   const body = await readJson(req);
   if (!isPlainObject(body)) {
     throw new ApiError('INVALID_REQUEST', 'Request body must be a JSON object', 422);
@@ -61,10 +68,18 @@ export async function changePassword(req, { db, user, session }) {
   if (typeof body.currentPassword !== 'string' || body.currentPassword === '') {
     throw new ApiError('INVALID_PASSWORD', 'Current password is required', 422);
   }
-  const newPassword = validatePassword(body.newPassword);
+  const account = db.query('SELECT id, email, password_hash FROM users WHERE id = ?').get(user.id);
+  const newPassword = validateNewPassword(body.newPassword, {
+    email: account ? account.email : '',
+  });
   const vault = validateVaultPayload(body.vault);
 
-  const account = db.query('SELECT id, password_hash FROM users WHERE id = ?').get(user.id);
+  const clientLimited = checkPasswordClientLimit(ctx);
+  if (clientLimited) return clientLimited;
+
+  const locked = checkPasswordAccountLock(ctx, user.id);
+  if (locked) return locked;
+
   let valid = false;
   if (account) {
     try {
@@ -74,8 +89,10 @@ export async function changePassword(req, { db, user, session }) {
     }
   }
   if (!valid) {
+    recordFailedPasswordAttempt(ctx, user.id);
     throw new ApiError('INVALID_PASSWORD', 'Current password is incorrect', 401);
   }
+  recordSuccessfulPasswordAttempt(ctx, user.id);
   if (newPassword === body.currentPassword) {
     throw new ApiError(
       'PASSWORD_UNCHANGED',
@@ -100,7 +117,8 @@ export async function changePassword(req, { db, user, session }) {
  * @param {{db: import('bun:sqlite').Database, user: {id: number}}} ctx
  * @returns {Promise<Response>}
  */
-export async function deleteAccount(req, { db, user }) {
+export async function deleteAccount(req, ctx) {
+  const { db, user, trustProxy } = ctx;
   const body = await readJson(req);
   if (!isPlainObject(body)) {
     throw new ApiError('INVALID_REQUEST', 'Request body must be a JSON object', 422);
@@ -113,7 +131,13 @@ export async function deleteAccount(req, { db, user }) {
     throw new ApiError('INVALID_PASSWORD', 'Password is required', 422);
   }
 
+  const clientLimited = checkPasswordClientLimit(ctx);
+  if (clientLimited) return clientLimited;
+
   const account = db.query('SELECT id, password_hash FROM users WHERE id = ?').get(user.id);
+  const locked = checkPasswordAccountLock(ctx, user.id);
+  if (locked) return locked;
+
   let valid = false;
   if (account) {
     try {
@@ -123,15 +147,17 @@ export async function deleteAccount(req, { db, user }) {
     }
   }
   if (!valid) {
+    recordFailedPasswordAttempt(ctx, user.id);
     throw new ApiError('INVALID_PASSWORD', 'Incorrect password', 401);
   }
+  recordSuccessfulPasswordAttempt(ctx, user.id);
 
   deleteAccountData(db, user.id);
   return new Response(null, {
     status: 204,
     headers: {
       'cache-control': 'no-store',
-      'set-cookie': clearCookieHeader(isHttpsRequest(req)),
+      'set-cookie': clearCookieHeader(isHttpsRequest(req, { trustProxy })),
     },
   });
 }

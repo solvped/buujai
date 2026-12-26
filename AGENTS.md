@@ -221,7 +221,14 @@ Rules:
   resets; checked before Argon2) plus an in-process per-client limiter
   (20 failures / 15 min per `Fly-Client-IP`/last XFF/direct);
   `429 TOO_MANY_ATTEMPTS` + `Retry-After`; Argon2id uses
-  `memoryCost: 19456, timeCost: 2` through a 2-slot hash queue. Forwarded
+  `memoryCost: 19456, timeCost: 2` through a 2-slot hash queue. A **general
+  token-bucket request limiter** runs at the top of `createFetchHandler` for
+  every HTTP request (API + static, success/failure/authenticated or not):
+  defaults 300 tokens / 30 refill per second per client and 600 / 100 per second
+  globally (in-memory per handler; `requestLimits` handler option for
+  tests/bench) → `429 RATE_LIMITED` (`Too many requests. Try again in <N>
+  seconds.`) + `Retry-After`, independent of failed-auth counters/lockout.
+  Forwarded
   headers are trusted **only** when `BUUJAI_TRUST_PROXY=1` (set in `fly.toml`);
   `Origin` and `Sec-Fetch-Site` checks apply to state-changing methods.
   Encrypted records have a total quota (`MAX_TOTAL_RECORDS = 250000`,
@@ -634,10 +641,13 @@ config file or HTML reporter — same pattern as the `013` bench runner.
   crypto/record encode-decode, `encrypted-store` load/write/validation indexes,
   the records REST routes/SQLite queries, the pure transaction/report/tag/scrub
   engines, or the bench profiles/generator/scenarios/budgets — or (c) the user
-  asks for it. When triggered, prefer scoped runs:
-  `bun run bench -- --profile=smoke` or `--only=<ids>`; use a full run only for
-  `[bench]` gates, baseline collection or a before/after comparison requested by
-  the architect. State in the handoff whether a bench was run and why.
+  asks for it. **Use the smoke profile only for routine implementation
+  verification:** `bun run bench -- --profile=smoke` (preferably scoped with
+  `--only=<affected ids>`). Do not run `year`, `heavy`, `extreme`, `scaling` or
+  an unscoped/full-profile run unless the architect or user explicitly asks for
+  a baseline/comparison; a spec `[bench]` gate is satisfied by its scoped smoke
+  run unless the spec says otherwise. State in the handoff whether a bench was
+  run and why.
 - **No interactive browser / no browser MCP.** Agents do not click around in a
   live browser and no Playwright MCP is configured. If an exploratory browser
   flow is needed, encode it as a scenario in `tests/e2e/scenarios/` (or a

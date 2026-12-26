@@ -391,8 +391,9 @@ define([
       fail('Current password is required');
       return;
     }
-    if (next.length < 8 || next.length > 200) {
-      fail('Password must be between 8 and 200 characters');
+    var nextLength = Array.from(String(next)).length;
+    if (nextLength < 15 || nextLength > 200) {
+      fail('Password must be between 15 and 200 characters');
       return;
     }
     if (next !== confirm) {

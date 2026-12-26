@@ -183,7 +183,7 @@ describe('017 currency & account settings — browser acceptance', () => {
       'GBP',
       'JPY',
     ]);
-    await submitSetupAndConfirm(env, 'eur@example.com', 'password123', 'EUR');
+    await submitSetupAndConfirm(env, 'eur@example.com', 'test-passphrase-2026', 'EUR');
     const store = storeFor(env);
     const settings = store.getAll('account_settings');
     expect(settings).toHaveLength(1);
@@ -211,7 +211,7 @@ describe('017 currency & account settings — browser acceptance', () => {
 
   test('default CAD setup record has CAD and displays $', async () => {
     const env = await createEnv({ hash: '#/setup', auth: false });
-    await submitSetupAndConfirm(env, 'cad@example.com', 'password123');
+    await submitSetupAndConfirm(env, 'cad@example.com', 'test-passphrase-2026');
     const settings = storeFor(env).getAll('account_settings');
     expect(settings).toHaveLength(1);
     expect(settings[0].currency).toBe('CAD');
@@ -464,20 +464,27 @@ describe('017 password change — browser acceptance', () => {
     await env.waitFor(() => env.$('#change-password-form'), { label: 'password card' });
     const callsBefore = env.fetchLog.filter((f) => f.url === '/api/account/password').length;
 
-    fillPasswordForm(env, 'password123', 'new-password-456', 'different-456');
+    fillPasswordForm(env, 'test-passphrase-2026', 'new-password-456', 'different-456');
     env.click(env.$('#change-password-submit'));
     await env.waitFor(() => env.$('#change-password-error').textContent.includes('Passwords do not match'), {
       label: 'mismatch error',
     });
 
-    fillPasswordForm(env, 'password123', 'short', 'short');
+    fillPasswordForm(env, 'test-passphrase-2026', 'short', 'short');
     env.click(env.$('#change-password-submit'));
     await env.waitFor(
-      () => env.$('#change-password-error').textContent.includes('between 8 and 200'),
+      () => env.$('#change-password-error').textContent.includes('between 15 and 200'),
       { label: 'short error' }
     );
 
-    fillPasswordForm(env, 'password123', 'password123', 'password123');
+    fillPasswordForm(env, 'test-passphrase-2026', 'x'.repeat(14), 'x'.repeat(14));
+    env.click(env.$('#change-password-submit'));
+    await env.waitFor(
+      () => env.$('#change-password-error').textContent.includes('Password must be between 15 and 200 characters'),
+      { label: '14 character error' }
+    );
+
+    fillPasswordForm(env, 'test-passphrase-2026', 'test-passphrase-2026', 'test-passphrase-2026');
     env.click(env.$('#change-password-submit'));
     await env.waitFor(
       () => env.$('#change-password-error').textContent.includes('New password must be different'),
@@ -493,6 +500,25 @@ describe('017 password change — browser acceptance', () => {
     );
 
     expect(env.fetchLog.filter((f) => f.url === '/api/account/password').length).toBe(callsBefore);
+  });
+
+  test('blocklisted new password shows the server PASSWORD_BLOCKED message without changing the password', async () => {
+    const env = await createEnv({ hash: '#/settings' });
+    await env.waitFor(() => env.$('#change-password-form'), { label: 'password card' });
+    expect(env.$('#password-card').textContent).toContain('Passwords must be at least 15 characters.');
+    expect(env.$('#new-password').closest('.mb-3').textContent).toContain('Use at least 15 characters.');
+    const hashBefore = env.db.query('SELECT password_hash FROM users').get().password_hash;
+    fillPasswordForm(env, FIXTURE_PASSWORD, 'passwordpassword', 'passwordpassword');
+    env.click(env.$('#change-password-submit'));
+    await env.waitFor(
+      () =>
+        env.$('#change-password-error').textContent.includes(
+          'This password is too common or easy to guess. Choose a different password.'
+        ),
+      { label: 'blocked password message' }
+    );
+    expect(env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/account/password')).toBe(true);
+    expect(env.db.query('SELECT password_hash FROM users').get().password_hash).toBe(hashBefore);
   });
 
   test('changes password: new vault envelope, toast, sessions refresh, new password unlock and old fails', async () => {
@@ -658,7 +684,7 @@ describe('017 password change — browser acceptance', () => {
 
   test('login and setup pages have no forgot-password/email reset flow', async () => {
     const db = openDatabase(':memory:');
-    seedUser(db, { email: 'me@example.com', passwordHash: await hashPassword('password123') });
+    seedUser(db, { email: 'me@example.com', passwordHash: await hashPassword('test-passphrase-2026') });
     const envLogin = await createEnv({ hash: '#/login', db, auth: false });
     await envLogin.waitFor(() => envLogin.$('#login-form'), { label: 'login form' });
     expect(envLogin.document.body.textContent).not.toMatch(/forgot password|reset password|email reset/i);
@@ -752,7 +778,7 @@ describe('017 delete data & delete account — browser acceptance', () => {
     expect(env.$('#delete-data-confirm').disabled).toBe(true);
     env.check(env.$('#delete-data-redaction-rules'), true);
     expect(env.$('#delete-data-confirm').disabled).toBe(true);
-    env.type(env.$('#delete-data-password'), 'password123');
+    env.type(env.$('#delete-data-password'), 'test-passphrase-2026');
     expect(env.$('#delete-data-confirm').disabled).toBe(false);
     env.check(env.$('#delete-data-redaction-rules'), false);
     expect(env.$('#delete-data-confirm').disabled).toBe(true);
@@ -943,7 +969,7 @@ describe('017 delete data & delete account — browser acceptance', () => {
 
     let loginErr = null;
     try {
-      await env.apiCall('POST', '/api/session/login', { email: 'test@example.com', password: 'password123' });
+      await env.apiCall('POST', '/api/session/login', { email: 'test@example.com', password: 'test-passphrase-2026' });
     } catch (err) {
       loginErr = err;
     }
@@ -952,7 +978,7 @@ describe('017 delete data & delete account — browser acceptance', () => {
 
     await env.waitFor(() => toastTexts(env).includes('Account deleted'), { label: 'account deleted toast' });
     // Setup can create a new account and vault again.
-    await submitSetupAndConfirm(env, 'fresh@example.com', 'password123');
+    await submitSetupAndConfirm(env, 'fresh@example.com', 'test-passphrase-2026');
     expect(env.$('#nav-user-email').textContent.trim()).toBe('fresh@example.com');
     expect(env.db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
   }, 40000);
