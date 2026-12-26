@@ -23,7 +23,7 @@ import {
   fixtureForDb,
   migrationPending,
   readVaultRow,
-  writeFixtureTrustedDevice,
+  writeFixtureDeviceKey,
   clientCrypto,
 } from './crypto-fixtures.js';
 
@@ -167,6 +167,166 @@ function createChartStub() {
   return Chart;
 }
 
+/** @type {WeakMap<Storage, Map<string, object>>} */
+const deviceStoreProfiles = new WeakMap();
+
+function profileForStorage(storage) {
+  let profile = deviceStoreProfiles.get(storage);
+  if (!profile) {
+    profile = new Map();
+    deviceStoreProfiles.set(storage, profile);
+  }
+  return profile;
+}
+
+function isValidFakeDekKey(key) {
+  if (!key || typeof key !== 'object') return false;
+  const algorithm = key.algorithm;
+  if (!algorithm || algorithm.name !== 'AES-GCM' || algorithm.length !== 256) return false;
+  if (typeof key.extractable !== 'boolean' || key.extractable !== false) return false;
+  if (!Array.isArray(key.usages)) return false;
+  return key.usages.indexOf('encrypt') !== -1 && key.usages.indexOf('decrypt') !== -1;
+}
+
+/**
+ * Injected fake `components/device-key-store` for happy-dom (no IndexedDB):
+ * a per-localStorage-profile Map holding real CryptoKey objects, with the same
+ * marker/save/load/clear contract as the real module.
+ * @param {Storage|null} storage
+ * @param {{supported?: boolean}} [opts]
+ */
+function createFakeDeviceStore(storage, opts) {
+  const supported = !(opts && opts.supported === false);
+  const profile = storage ? profileForStorage(storage) : new Map();
+  const fingerprintRe = /^[0-9a-f]{64}$/;
+
+  function getMarker() {
+    if (!storage) return null;
+    let raw;
+    try {
+      raw = storage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+    if (!raw) return null;
+    let parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+    if (!clientCrypto.isValidDeviceMarker(parsed)) {
+      try {
+        storage.removeItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
+      } catch {
+        /* ignore */
+      }
+      return null;
+    }
+    return { version: parsed.version, vaultFingerprint: parsed.vaultFingerprint };
+  }
+
+  function hasMarker() {
+    return getMarker() !== null;
+  }
+
+  function clear() {
+    if (storage) {
+      try {
+        storage.removeItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
+      } catch {
+        /* ignore */
+      }
+      try {
+        storage.removeItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
+      } catch {
+        /* ignore */
+      }
+    }
+    profile.delete('vault');
+    return Promise.resolve();
+  }
+
+  function save(dekKey, vaultFingerprint) {
+    if (!supported) return Promise.resolve(false);
+    if (!isValidFakeDekKey(dekKey)) return Promise.resolve(false);
+    if (typeof vaultFingerprint !== 'string' || !fingerprintRe.test(vaultFingerprint)) {
+      return Promise.resolve(false);
+    }
+    if (!storage) return Promise.resolve(false);
+    profile.set('vault', {
+      version: 2,
+      vaultFingerprint: vaultFingerprint,
+      dekKey: dekKey,
+    });
+    try {
+      storage.setItem(
+        clientCrypto.TRUSTED_DEVICE_STORAGE_KEY,
+        JSON.stringify({ version: 2, vaultFingerprint: vaultFingerprint })
+      );
+    } catch {
+      profile.delete('vault');
+      return Promise.resolve(false);
+    }
+    return Promise.resolve(true);
+  }
+
+  function load(vaultFingerprint) {
+    if (!supported) {
+      return clear().then(() => null);
+    }
+    const marker = getMarker();
+    if (!marker) {
+      return clear().then(() => null);
+    }
+    if (
+      typeof vaultFingerprint !== 'string' ||
+      !fingerprintRe.test(vaultFingerprint) ||
+      marker.vaultFingerprint !== vaultFingerprint
+    ) {
+      return clear().then(() => null);
+    }
+    const record = profile.get('vault');
+    if (
+      !record ||
+      record.version !== 2 ||
+      record.vaultFingerprint !== marker.vaultFingerprint ||
+      !isValidFakeDekKey(record.dekKey)
+    ) {
+      return clear().then(() => null);
+    }
+    return Promise.resolve(record.dekKey);
+  }
+
+  return {
+    isSupported: function () {
+      return supported;
+    },
+    hasMarker: hasMarker,
+    getMarker: getMarker,
+    save: save,
+    load: load,
+    clear: clear,
+    // Test-only inspection helpers.
+    getRecord: function () {
+      const record = profile.get('vault');
+      if (!record) return null;
+      return {
+        version: record.version,
+        vaultFingerprint: record.vaultFingerprint,
+        dekKey: record.dekKey,
+      };
+    },
+    hasKey: function () {
+      const record = profile.get('vault');
+      return !!record && isValidFakeDekKey(record.dekKey);
+    },
+    deleteKey: function () {
+      profile.delete('vault');
+    },
+  };
+}
+
 /** @param {number} ms */
 export function sleep(ms) {
   return new Promise(function (resolve) {
@@ -176,11 +336,13 @@ export function sleep(ms) {
 
 /**
  * Create a fresh app environment (one per test).
- * @param {{hash?: string, db?: object, templatesDir?: string, auth?: boolean}} [opts]
+ * @param {{hash?: string, db?: object, templatesDir?: string, auth?: boolean, requestLimits?: object}} [opts]
  *   `hash` starts the router at a route (avoids the reports default redirect),
  *   `db` reuses an existing database (simulates reloading the page against the
  *   same server), `templatesDir` points the template loader at another folder,
- *   `auth: false` boots unauthenticated (no seeded user/session/cookie).
+ *   `auth: false` boots unauthenticated (no seeded user/session/cookie),
+ *   `requestLimits` customizes the general request limiter (disabled by
+ *   default for the harness; pass `{ enabled: true, ... }` to opt in).
  */
 export async function createEnv(opts) {
   const startHash = opts && opts.hash ? opts.hash : '';
@@ -232,6 +394,10 @@ export async function createEnv(opts) {
     '<main id="app" class="app-content"></main>' +
     '</div></div>';
 
+  const deviceStore = createFakeDeviceStore(win.localStorage, {
+    supported: !(opts && opts.deviceStoreSupported === false),
+  });
+
   const db = opts && opts.db ? opts.db : openDatabase(':memory:');
   const seedAuthenticated = !(opts && opts.auth === false);
   let auth = null;
@@ -257,15 +423,17 @@ export async function createEnv(opts) {
       !(opts && opts.storage)
     ) {
       try {
-        const existingTrusted = win.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
-        if (!existingTrusted) writeFixtureTrustedDevice(win.localStorage, fixture);
+        const existingMarker = win.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
+        const existingLegacy = win.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
+        if (!existingMarker && !existingLegacy) await writeFixtureDeviceKey(deviceStore, fixture);
       } catch {
         /* storage unavailable */
       }
     }
   }
 
-  const handler = createFetchHandler(db);
+  const requestLimits = opts && opts.requestLimits != null ? opts.requestLimits : { enabled: false };
+  const handler = createFetchHandler(db, { requestLimits: requestLimits });
 
   /** @type {Record<string,string>} */
   const jar = {};
@@ -354,6 +522,7 @@ export async function createEnv(opts) {
     values: {
       chart: Chart,
       bootstrap: bootstrap,
+      'components/device-key-store': deviceStore,
     },
   });
 
@@ -476,6 +645,7 @@ export async function createEnv(opts) {
     jar: jar,
     loader: loader,
     localStorage: win.localStorage,
+    deviceStore: deviceStore,
     password: FIXTURE_PASSWORD,
     fixture: fixture,
     email: auth ? auth.email : defaultEmailForDb(db),

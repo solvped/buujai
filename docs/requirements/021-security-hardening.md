@@ -214,10 +214,16 @@ user, and failed-attempt rate limiting. No Unicode NFC normalization is applied
    continuously (`refillPerSec`); if either bucket has fewer than 1 token the
    request is rejected **without consuming tokens from either bucket**.
 2. Defaults: per-client capacity **300**, refill **30 tokens/s**; global capacity
-   **600**, refill **100 tokens/s**. These allow a full app asset load (~tens of
-   requests), normal API use and a 50 000-row import (≈250 batch requests in a
-   burst) while capping a single client at ~30 req/s sustained and all clients
-   together at ~100 req/s on the 256 MB Machine.
+   **600**, refill **100 tokens/s**. A full page load fetches many modules and
+   templates (~120 requests), so 300 covers two immediate full loads plus normal
+   API use and a 50 000-row import (≈250 batch requests in a burst) while capping
+   a single client at ~30 req/s sustained and all clients together at ~100 req/s
+   on the 256 MB Machine. Test harnesses (happy-dom `createEnv`, e2e
+   `startAppServer`, bench) disable the general limiter by default so repeated
+   reloads in tests don't need sleeps; dedicated limiter tests opt in with
+   explicit `requestLimits`/`createEnv` options (the production defaults stay
+   on, and auth lockout/failed-attempt limits stay enabled in tests unless a
+   test targets them).
 3. Response: `429` with `Retry-After: <ceil seconds until next token, min 1>`,
    security headers, `Cache-Control: no-store`, and
    `{ "error": { "code": "RATE_LIMITED", "message": "Too many requests. Try again in <N> seconds." } }`.
@@ -910,7 +916,10 @@ No response shapes change except errors listed. `api.<resource>.<action>` remain
       the server message is shown (`tests/browser/account-settings.ui.test.js`).
 - [ ] `[browser]` Given the app booted under the new handler, then all existing
       browser suites pass with updated ≥15-character test passwords and reset
-      flows (no inline-script assumptions in happy-dom).
+      flows (no inline-script assumptions in happy-dom); `createEnv` disables
+      the general request limiter by default (opt-in via `createEnv({
+      requestLimits })` for limiter UI tests) while auth lockout/failed-auth
+      limits remain active.
 - [ ] `[browser-manual]` None.
 
 ### Real-browser ([e2e])
@@ -966,7 +975,10 @@ No response shapes change except errors listed. `api.<resource>.<action>` remain
    (`checkPasswordLock`, `recordPasswordFailure`,
    `resetPasswordFailures`); wire general request limiter at the top of
    `createFetchHandler` (`requestLimits` option, defaults 300/30 client and
-   600/100 global); wire failed-auth limits + lockout into login/reset/verify/
+   600/100 global); disable the general limiter by default in the happy-dom
+   `createEnv` harness and e2e `startAppServer` (with opt-in overrides for
+   limiter tests) and keep the bench harness disabled; wire failed-auth limits +
+   lockout into login/reset/verify/
    password/delete routes with pre-Argon2 checks and 429 responses; add unit +
    route tests (including restart persistence, expiry/reset, non-failed
    request limiting); update `tests/helpers/auth.js` / bench harness only if

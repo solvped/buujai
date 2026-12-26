@@ -12,7 +12,7 @@
     <div class="app-card-head">
       <h2 class="app-card-title">Devices &amp; sessions</h2>
     </div>
-    <p class="text-body-secondary">Sign out ends that session. Forget device clears that browser's stored Secret Key — immediately on this browser, or the next time another browser connects.</p>
+    <p class="text-body-secondary">Sign out ends that session. Forget device clears that browser's stored device key — immediately on this browser, or the next time another browser connects.</p>
     {{#if loading}}
       <div class="text-center py-4"><span class="spinner-border" role="status" aria-label="Loading settings"></span></div>
     {{else}}
@@ -57,16 +57,6 @@
       </div>
     {{/if}}
     <p id="device-status" class="text-muted small mb-0 mt-2">{{deviceStatus}}</p>
-  </section>
-
-  <section class="app-card" id="recovery-kit-card">
-    <div class="app-card-head">
-      <h2 class="app-card-title">Recovery kit</h2>
-      <div class="app-toolbar">
-        <button type="button" class="btn btn-sm btn-outline-secondary" id="download-recovery-kit-button">Download recovery kit</button>
-      </div>
-    </div>
-    <p class="mb-0">Your recovery kit contains your Secret Key. Keep it somewhere safe and offline. You need it with your password to unlock your data on a new browser.</p>
   </section>
 
   <section class="app-card" id="account-settings-card">
@@ -115,7 +105,7 @@
     <div class="app-card-head">
       <h2 class="app-card-title">Password</h2>
     </div>
-    <p class="text-body-secondary">Passwords must be at least 15 characters. Changing your password keeps your Secret Key and encrypted data. Other browsers will be signed out and need the new password.</p>
+    <p class="text-body-secondary">Passwords must be at least 15 characters. Changing your password re-encrypts your vault with the new password and your Secret Key. Other browsers will be signed out and need the new password.</p>
     <form id="change-password-form" novalidate>
       <div class="mb-3">
         <label class="form-label" for="current-password">Current password</label>
@@ -130,6 +120,16 @@
         <label class="form-label" for="confirm-password">Confirm new password</label>
         <input type="password" class="form-control" id="confirm-password" autocomplete="new-password" />
       </div>
+      {{#if needsSecretKey}}
+      <div class="mb-3" id="change-password-secret-group">
+        <label class="form-label" for="change-password-secret-key">Secret Key</label>
+        <input type="text" class="form-control" id="change-password-secret-key"
+               placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" />
+        <div class="form-text">Required to re-encrypt your vault. Found in your recovery kit.</div>
+      </div>
+      {{else}}
+      <div class="form-text mb-3" id="change-password-secret-in-memory">Using the Secret Key from this session.</div>
+      {{/if}}
       <div id="change-password-error" class="mb-3" role="alert"></div>
       <button type="submit" class="btn btn-primary" id="change-password-submit">Change password</button>
     </form>

@@ -12,6 +12,7 @@ define(
     '../components/vault',
     '../components/account-settings',
     '../components/recovery-kit',
+    '../components/device-key-store',
     '../components/modal-focus',
     'bootstrap',
     'hbs!templates/partials/source-link',
@@ -30,6 +31,7 @@ define(
     vault,
     accountSettings,
     recoveryKit,
+    deviceKeyStore,
     modalFocus,
     bootstrap,
     sourceLinkTpl,
@@ -103,6 +105,7 @@ define(
         error: error,
         notice: mode === 'login' ? state.notice : null,
         showSecretKey: showSecretKeyField(),
+        rememberSupported: deviceKeyStore.isSupported(),
         resetLinkVisible: mode === 'login' && resetLinkVisible,
         showZk: mode === 'login',
       };
@@ -183,7 +186,12 @@ define(
         }
       }
       var rememberInput = el.querySelector('#login-remember-device');
-      var rememberDevice = showSecret && rememberInput ? !!rememberInput.checked : false;
+      var rememberDevice =
+        showSecret &&
+        deviceKeyStore.isSupported() &&
+        rememberInput &&
+        !rememberInput.disabled &&
+        !!rememberInput.checked;
       submitLogin(email, password, canonicalSecretKey, rememberDevice);
     }
 
@@ -388,8 +396,13 @@ define(
       };
       recovery = current;
 
+      var rememberSupported = deviceKeyStore.isSupported();
       var holder = document.createElement('div');
-      holder.innerHTML = recoveryKitTpl({ email: email, secretKeyFormatted: formatted });
+      holder.innerHTML = recoveryKitTpl({
+        email: email,
+        secretKeyFormatted: formatted,
+        rememberSupported: rememberSupported,
+      });
       var modalEl = holder.firstElementChild;
       el.appendChild(modalEl);
       var modal = new bootstrap.Modal(modalEl);
@@ -400,7 +413,10 @@ define(
       });
 
       var remember = modalEl.querySelector('#recovery-kit-remember');
-      if (remember) remember.checked = true;
+      if (remember) {
+        remember.checked = rememberSupported;
+        remember.disabled = !rememberSupported;
+      }
       var download = modalEl.querySelector('#recovery-kit-download');
       var downloadStatus = modalEl.querySelector('#recovery-kit-download-status');
       var confirm = modalEl.querySelector('#recovery-kit-confirm');
@@ -422,7 +438,8 @@ define(
           if (!current.downloaded) return;
           if (confirm.disabled) return;
           if (current.busy) return;
-          var rememberDevice = remember ? !!remember.checked : true;
+          var rememberDevice =
+            rememberSupported && remember && !remember.disabled ? !!remember.checked : false;
           current.busy = true;
           showModalError(modalEl, '');
           setConfirmBusy(modalEl, true);

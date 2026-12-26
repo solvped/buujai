@@ -36,15 +36,15 @@ export const DEFAULT_EMAIL = 'test@example.com';
 
 /**
  * Seed the single account with a real password hash and session, ensure the
- * fixture v3 vault, and optionally add the browser context cookie and the
- * trusted-device localStorage init script.
+ * fixture v3 vault, and optionally add the browser context cookie and seed the
+ * v2 trusted-device IndexedDB key + marker (awaited before the app boots).
  *
- * @param {{db: import('bun:sqlite').Database, context: import('playwright').BrowserContext, baseURL: string}} state
+ * @param {{db: import('bun:sqlite').Database, context: import('playwright').BrowserContext, baseURL: string, page: import('playwright').Page}} state
  * @param {{auth?: boolean, trustedDevice?: boolean, password?: string, email?: string}} [opts]
  * @returns {Promise<{auth: object, fixture: object}>}
  */
 export async function seedSession(state, opts = {}) {
-  const { db, context, baseURL } = state;
+  const { db, context, baseURL, page } = state;
   const email = opts.email || DEFAULT_EMAIL;
   const password = opts.password || FIXTURE_PASSWORD;
   const withAuth = opts.auth !== false;
@@ -67,18 +67,69 @@ export async function seedSession(state, opts = {}) {
     ]);
   }
 
-  if (withTrustedDevice) {
-    const json = JSON.stringify(fixture.trustedDevice);
-    const key = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;
-    await context.addInitScript(
-      (payload) => {
+  if (withTrustedDevice && page) {
+    const markerKey = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;
+    const legacyKey = clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY;
+    if (!page.url().startsWith(baseURL)) {
+      await page.goto(baseURL + '/css/app.css', { waitUntil: 'load' });
+    }
+    await page.evaluate(
+      async (payload) => {
         try {
-          window.localStorage.setItem(payload.key, payload.json);
+          if (localStorage.getItem(payload.markerKey) || localStorage.getItem(payload.legacyKey)) {
+            return false;
+          }
+          const binary = atob(payload.dekBase64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          const dekKey = await crypto.subtle.importKey(
+            'raw',
+            bytes,
+            { name: 'AES-GCM' },
+            false,
+            ['encrypt', 'decrypt']
+          );
+          bytes.fill(0);
+          const db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open('buujai-device', 1);
+            request.onupgradeneeded = () => {
+              const idb = request.result;
+              if (!idb.objectStoreNames.contains('keys')) idb.createObjectStore('keys');
+            };
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error || new Error('idb open failed'));
+            request.onblocked = () => reject(new Error('idb open blocked'));
+          });
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction('keys', 'readwrite');
+            tx.objectStore('keys').put(
+              {
+                version: 2,
+                vaultFingerprint: payload.fingerprint,
+                dekKey: dekKey,
+              },
+              'vault'
+            );
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error || new Error('idb put failed'));
+            tx.onabort = () => reject(tx.error || new Error('idb put aborted'));
+          });
+          db.close();
+          localStorage.setItem(
+            payload.markerKey,
+            JSON.stringify({ version: 2, vaultFingerprint: payload.fingerprint })
+          );
+          return true;
         } catch {
-          /* storage unavailable on this document */
+          return false;
         }
       },
-      { key, json }
+      {
+        markerKey,
+        legacyKey,
+        fingerprint: fixture.fingerprint,
+        dekBase64: fixture.dekBytes,
+      }
     );
   }
 

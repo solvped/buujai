@@ -134,6 +134,7 @@ describe('017 idle session — browser acceptance', () => {
     );
     expect(env.window.location.hash).toBe('#/login?next=%2Ftransactions');
     expect(env.localStorage.getItem(TRUSTED)).toBeTruthy();
+    expect(env.deviceStore.getRecord()).toBeTruthy();
     expect(env.localStorage.getItem('buujai.idleLogout.v1')).toBe(String(clock.base + 30 * 60000));
     expect(storeFor(env).count()).toBe(0);
     expect(env.$('#app').textContent).not.toContain('Idle Secret');
@@ -257,6 +258,7 @@ describe('017 idle session — browser acceptance', () => {
     expect(storeFor(env).count()).toBe(0);
     expect(env.$('#app').textContent).not.toContain('Cross Tab Secret');
     expect(env.localStorage.getItem(TRUSTED)).toBeTruthy();
+    expect(env.deviceStore.getRecord()).toBeTruthy();
   });
 
   test('server-side idle expiry triggers login redirect via API 401 and watcher authenticated:false', async () => {

@@ -10,7 +10,7 @@ import {
   seedTag,
   seedTransaction,
   storeFor,
-  writeFixtureTrustedDevice,
+  writeFixtureDeviceKey,
 } from './fixtures.js';
 
 const PASSWORD = FIXTURE_PASSWORD;
@@ -187,7 +187,7 @@ describe('011 Redaction view — rules CRUD, scrub & redirect', () => {
   test('legacy buujai.redaction.key.v1 is removed on load and never read', async () => {
     const env1 = await createEnv({ hash: '#/redaction' });
     await waitForRulesCard(env1);
-    writeFixtureTrustedDevice(env1.window.localStorage, env1.fixture);
+    await writeFixtureDeviceKey(env1.deviceStore, env1.fixture);
     env1.window.localStorage.setItem('buujai.redaction.key.v1', 'legacy-key');
     const env2 = await createEnv({ hash: '#/redaction', storage: env1.window.localStorage });
     await waitForRulesCard(env2);

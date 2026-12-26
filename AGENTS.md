@@ -257,11 +257,14 @@ Rules:
   `memoryCost: 19456, timeCost: 2` through a 2-slot hash queue. A **general
   token-bucket request limiter** runs at the top of `createFetchHandler` for
   every HTTP request (API + static, success/failure/authenticated or not):
-  defaults 300 tokens / 30 refill per second per client and 600 / 100 per second
-  globally (in-memory per handler; `requestLimits` handler option for
+  defaults 300 tokens / 30 refill per second per client and 600 / 100 per
+  second globally (in-memory per handler; `requestLimits` handler option for
   tests/bench) → `429 RATE_LIMITED` (`Too many requests. Try again in <N>
   seconds.`) + `Retry-After`, independent of failed-auth counters/lockout.
-  Forwarded
+  Test harnesses disable the general limiter by default (`createEnv`/e2e
+  `startAppServer` pass `requestLimits: { enabled: false }`, bench disables it;
+  limiter tests opt in with explicit limits) while auth lockout/failed-attempt
+  limits stay active; production defaults stay on. Forwarded
   headers are trusted **only** when `BUUJAI_TRUST_PROXY=1` (set in `fly.toml`);
   `Origin` and `Sec-Fetch-Site` checks apply to state-changing methods.
   Encrypted records have a total quota (`MAX_TOTAL_RECORDS = 250000`,

@@ -149,6 +149,16 @@ function buildContext(opts) {
     if (result.fixture) {
       trackSecret(result.fixture.secretKey);
       trackSecret(clientCrypto.formatSecretKey(result.fixture.secretKey));
+      if (result.fixture.dekBytes) {
+        trackSecret(result.fixture.dekBytes);
+        try {
+          trackSecret(
+            clientCrypto.bytesToHex(clientCrypto.base64ToBytes(result.fixture.dekBytes))
+          );
+        } catch {
+          /* ignore */
+        }
+      }
     }
     return result;
   }

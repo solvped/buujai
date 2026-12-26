@@ -513,8 +513,10 @@ describe('bench page source constraints', () => {
 
     const pageSource = fs.readFileSync(pagePath, 'utf8');
     expect(pageSource).toContain('api.vault.get()');
-    expect(pageSource).toContain('crypto.unwrapTrustedDek');
-    expect(pageSource).toContain('TRUSTED_DEVICE_STORAGE_KEY');
+    expect(pageSource).toContain('../components/device-key-store');
+    expect(pageSource).toContain('deviceStore.load');
+    expect(pageSource).toContain('unwrapLegacyTrustedDek');
+    expect(pageSource).toContain('LEGACY_TRUSTED_DEVICE_STORAGE_KEY');
     expect(pageSource).toContain('saveRecords');
     expect(pageSource).toContain('bench-browser-');
     expect(pageSource).toContain('userAgent');

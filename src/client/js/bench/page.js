@@ -2,7 +2,8 @@
  * Standalone browser benchmark page (013, `[browser-manual]`).
  *
  * Runs the browser-side scenario subset on the real logged-in vault: unlocks
- * the DEK from the trusted-device record, seeds a synthetic dataset through
+ * the DEK from the v2 device key store (migrating a legacy v1 record when
+ * present), seeds a synthetic dataset through
  * `encrypted-store.saveRecords`, measures crypto/store/ui/domain/packed work,
  * renders real Handlebars templates for the `ui.*` scenarios into a detached
  * container, and downloads a JSON report with no plaintext or secrets.
@@ -18,6 +19,7 @@ define([
   '../util/tag-legend',
   '../util/pagination',
   '../components/encrypted-store',
+  '../components/device-key-store',
   'bench/profiles',
   'bench/data',
   'bench/stats',
@@ -47,6 +49,7 @@ define([
   tagLegend,
   pagination,
   store,
+  deviceStore,
   profiles,
   data,
   stats,
@@ -296,14 +299,22 @@ define([
   // environment / trusted-device unlock
   // -------------------------------------------------------------------------
 
-  function readTrustedDevice() {
+  function hasTrustedDevice() {
     try {
-      var raw = localStorage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY);
-      if (!raw) return null;
-      var record = JSON.parse(raw);
-      return crypto.isValidTrustedDeviceRecord(record) ? record : null;
+      if (deviceStore.hasMarker()) return true;
+      var legacy = localStorage.getItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
+      if (!legacy) return false;
+      return crypto.isValidLegacyTrustedDeviceRecord(JSON.parse(legacy));
     } catch (err) {
-      return null;
+      return false;
+    }
+  }
+
+  function clearLegacyTrustedDevice() {
+    try {
+      localStorage.removeItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
+    } catch (err) {
+      /* ignore */
     }
   }
 
@@ -382,7 +393,7 @@ define([
       /* ignore */
     }
     setText('bench-env-screen', sw && sh ? sw + ' \u00d7 ' + sh : 'unavailable');
-    setText('bench-env-trusted-device', readTrustedDevice() ? 'yes' : 'no');
+    setText('bench-env-trusted-device', hasTrustedDevice() ? 'yes' : 'no');
     updateControls();
 
     return api.session
@@ -390,7 +401,7 @@ define([
       .then(function (session) {
         var exists = !!(session && session.vaultExists);
         setText('bench-env-vault', exists ? 'yes' : 'no');
-        state.available = !!(session && session.authenticated && exists && readTrustedDevice());
+        state.available = !!(session && session.authenticated && exists && hasTrustedDevice());
         if (state.available) {
           showStatus('Ready. Seed a synthetic profile into the disposable vault.', 'info');
         } else {
@@ -407,13 +418,46 @@ define([
   }
 
   function unlockDek() {
-    var record = readTrustedDevice();
-    if (!record) return Promise.reject({ code: 'TRUSTED_DEVICE_INVALID', message: SIGN_IN_INSTRUCTION });
+    if (!hasTrustedDevice()) {
+      return Promise.reject({ code: 'TRUSTED_DEVICE_INVALID', message: SIGN_IN_INSTRUCTION });
+    }
     return api.vault.get().then(function (envelope) {
       if (!envelope || envelope.exists === false) {
         return Promise.reject({ code: 'VAULT_LOCKED', message: SIGN_IN_INSTRUCTION });
       }
-      return crypto.unwrapTrustedDek(record, envelope);
+      return crypto.vaultFingerprint(envelope).then(function (fingerprint) {
+        if (deviceStore.hasMarker()) {
+          return deviceStore.load(fingerprint).then(function (dekKey) {
+            if (dekKey) return dekKey;
+            return unlockFromLegacy(envelope, fingerprint);
+          });
+        }
+        return unlockFromLegacy(envelope, fingerprint);
+      });
+    });
+  }
+
+  function unlockFromLegacy(envelope, fingerprint) {
+    var legacy = null;
+    try {
+      var raw = localStorage.getItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
+      if (!raw) return Promise.reject({ code: 'TRUSTED_DEVICE_INVALID', message: SIGN_IN_INSTRUCTION });
+      legacy = JSON.parse(raw);
+    } catch (err) {
+      legacy = null;
+    }
+    if (!crypto.isValidLegacyTrustedDeviceRecord(legacy) || legacy.vaultFingerprint !== fingerprint) {
+      clearLegacyTrustedDevice();
+      return Promise.reject({ code: 'TRUSTED_DEVICE_INVALID', message: SIGN_IN_INSTRUCTION });
+    }
+    return crypto.unwrapLegacyTrustedDek(legacy, envelope).then(function (dekKey) {
+      return deviceStore.save(dekKey, fingerprint).then(function (saved) {
+        clearLegacyTrustedDevice();
+        if (!saved) {
+          return Promise.reject({ code: 'TRUSTED_DEVICE_INVALID', message: SIGN_IN_INSTRUCTION });
+        }
+        return dekKey;
+      });
     });
   }
 

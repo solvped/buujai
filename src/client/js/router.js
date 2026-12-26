@@ -337,7 +337,8 @@ define(
 
     function forgetLocalDeviceBestEffort() {
       try {
-        vault.forgetDevice();
+        var promise = vault.forgetDevice();
+        if (promise && typeof promise.catch === 'function') promise.catch(function () {});
       } catch (err) {
         /* best effort */
       }

@@ -17,12 +17,19 @@ import {
   readEncryptedRecord,
   readVaultRow,
   updateEncryptedRecord,
-  writeFixtureTrustedDevice,
+  writeFixtureDeviceKey,
+  writeLegacyTrustedDevice,
   FIXED_SECRET_KEY,
   getFixtureVault,
 } from './crypto-fixtures.js';
 
-export { FIXTURE_PASSWORD, FIXED_SECRET_KEY, clientCrypto, writeFixtureTrustedDevice };
+export {
+  FIXTURE_PASSWORD,
+  FIXED_SECRET_KEY,
+  clientCrypto,
+  writeFixtureDeviceKey,
+  writeLegacyTrustedDevice,
+};
 
 let seq = 0;
 
@@ -244,7 +251,7 @@ export async function seedVault(env, opts = {}) {
   }
   env.fixture = fixture;
   if (opts.trustedDevice !== false) {
-    writeFixtureTrustedDevice(env.window.localStorage, fixture);
+    await writeFixtureDeviceKey(env.deviceStore, fixture);
   }
   return fixture;
 }

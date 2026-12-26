@@ -10,6 +10,8 @@ import {
   seedTransaction,
   seedRule,
   assignTag,
+  writeFixtureDeviceKey,
+  writeLegacyTrustedDevice,
 } from './fixtures.js';
 import { ensureFixtureVault, fixtureForDb } from './crypto-fixtures.js';
 
@@ -148,13 +150,41 @@ describe('010 auth zero-knowledge promotion & recovery kit', () => {
     expect(env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/vault')).toBe(true);
     const saved = env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
     expect(saved).toBeTruthy();
-    const record = JSON.parse(saved);
-    expect(record.secretKey).toBe(formatted.replace(/-/g, ''));
+    const marker = JSON.parse(saved);
+    expect(marker).toEqual({
+      version: 2,
+      vaultFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(Object.keys(marker).sort()).toEqual(['vaultFingerprint', 'version']);
+    expect(saved).not.toContain(formatted);
+    expect(saved).not.toContain(formatted.replace(/-/g, ''));
     expect(saved).not.toContain(PASSWORD);
     expect(saved).not.toContain('"title"');
+    expect(env.window.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    const storedRecord = env.deviceStore.getRecord();
+    expect(storedRecord).toBeTruthy();
+    expect(storedRecord.version).toBe(2);
+    expect(storedRecord.vaultFingerprint).toBe(marker.vaultFingerprint);
+    expect(storedRecord.dekKey.algorithm.name).toBe('AES-GCM');
+    expect(storedRecord.dekKey.algorithm.length).toBe(256);
+    expect(storedRecord.dekKey.extractable).toBe(false);
+    expect(storedRecord.dekKey.usages).toEqual(['encrypt', 'decrypt']);
+    const vaultModule = env.loader.load('components/vault');
+    expect(vaultModule.getSecretKey()).toBe(formatted.replace(/-/g, ''));
     const vaultBody = env.fetchLog.find((f) => f.method === 'PUT' && f.url === '/api/vault').body;
     expect(vaultBody).not.toContain(formatted);
     expect(vaultBody).not.toContain(PASSWORD);
+    const canonicalSecret = formatted.replace(/-/g, '');
+    for (const call of env.fetchLog) {
+      if (!call.body) continue;
+      expect(call.body).not.toContain(canonicalSecret);
+      expect(call.body).not.toContain(formatted);
+    }
+    const dbDump = JSON.stringify(env.db.query('SELECT * FROM data_vault').all()) +
+      JSON.stringify(env.db.query('SELECT * FROM encrypted_records').all());
+    expect(dbDump).not.toContain(canonicalSecret);
+    expect(dbDump).not.toContain(formatted);
+    expect(dbDump).not.toContain(PASSWORD);
     const hash = env.window.location.hash;
     expect(hash === '#/' || hash.indexOf('#/reports/') === 0).toBe(true);
   }, 25000);
@@ -201,6 +231,8 @@ describe('010 trusted device & vault lifecycle', () => {
     const reload = await createEnv({ hash: '#/reports/2026', db, storage: env1.window.localStorage });
     await reload.waitFor(() => reload.$('#monthly-bar'), { label: 'report rendered without login', timeout: 8000 });
     expect(reload.$('#login-form')).toBeNull();
+    expect(reload.loader.load('components/vault').getSecretKey()).toBeNull();
+    expect(reload.fetchLog.some((f) => f.url === '/api/session/login')).toBe(false);
     expect(reload.$('#vault-password-modal')).toBeNull();
     expect(reload.$('#unlock-vault-button')).toBeNull();
     for (const call of reload.fetchLog) {
@@ -242,7 +274,13 @@ describe('010 trusted device & vault lifecycle', () => {
     await env.waitFor(() => env.$('#report-year'), { label: 'report rendered', timeout: 8000 });
     const trusted = env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
     expect(trusted).toBeTruthy();
-    expect(JSON.parse(trusted).secretKey).toBe(fixture.secretKey);
+    expect(JSON.parse(trusted)).toEqual({ version: 2, vaultFingerprint: fixture.fingerprint });
+    expect(trusted).not.toContain(fixture.secretKey);
+    const stored = env.deviceStore.getRecord();
+    expect(stored).toBeTruthy();
+    expect(stored.vaultFingerprint).toBe(fixture.fingerprint);
+    expect(stored.dekKey.algorithm.name).toBe('AES-GCM');
+    expect(stored.dekKey.extractable).toBe(false);
   }, 35000);
 
   test('logout clears decrypted DOM/memory but keeps trusted device; next login needs password only', async () => {
@@ -256,31 +294,40 @@ describe('010 trusted device & vault lifecycle', () => {
     await env.waitFor(() => env.$('tr[data-transaction-id="' + tx + '"]'), { label: 'transactions list' });
     expect(env.$('#app').textContent).toContain('Secret Title');
     const trustedBefore = env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
+    const keyBefore = env.deviceStore.getRecord().dekKey;
     env.click(env.$('#logout-button'));
     await env.waitFor(() => env.$('#login-form'), { label: 'login form after logout', timeout: 8000 });
     expect(env.$('#login-secret-key-group')).toBeNull();
     expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBe(trustedBefore);
+    expect(env.deviceStore.getRecord()).toBeTruthy();
+    expect(env.deviceStore.getRecord().dekKey).toBe(keyBefore);
     expect(env.$('#app').textContent).not.toContain('Secret Title');
     expect(env.$('tr[data-transaction-id]')).toBeNull();
     expect(await env.loader.load('components/encrypted-store').count()).toBe(0);
 
     fillLogin(env, email, PASSWORD);
     await env.waitFor(() => env.$('#nav-user-email'), { label: 'logged in with password only', timeout: 12000 });
+    expect(env.loader.load('components/vault').getSecretKey()).toBeNull();
     await env.goto('#/transactions');
     await env.waitFor(() => env.$('tr[data-transaction-id="' + tx + '"]'), { label: 'data shown after re-login' });
     expect(env.$('#vault-password-modal')).toBeNull();
   }, 30000);
 
-  test('stale trusted-device record fingerprint is deleted and login asks for the Secret Key', async () => {
+  test('stale device marker fingerprint clears marker+key and login asks for the Secret Key', async () => {
     const db = await accountDb();
     await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD });
     const fixture = await fixtureForDb(db);
-    const stale = Object.assign({}, fixture.trustedDevice, { vaultFingerprint: 'f'.repeat(64) });
     const temp = await createEnv({ hash: '#/setup', auth: false });
-    temp.window.localStorage.setItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY, JSON.stringify(stale));
+    await writeFixtureDeviceKey(temp.deviceStore, fixture);
+    temp.window.localStorage.setItem(
+      clientCrypto.TRUSTED_DEVICE_STORAGE_KEY,
+      JSON.stringify({ version: 2, vaultFingerprint: 'f'.repeat(64) })
+    );
     const reload = await createEnv({ hash: '#/reports/2026', db, storage: temp.window.localStorage });
     await reload.waitFor(() => reload.$('#login-form'), { label: 'stale device asks login', timeout: 8000 });
     expect(reload.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(reload.deviceStore.getRecord()).toBeNull();
+    expect(reload.deviceStore.hasKey()).toBe(false);
     expect(reload.$('#auth-notice').textContent).toContain('Sign in to unlock your data on this device.');
     expect(reload.$('#login-secret-key-group')).toBeTruthy();
   }, 30000);
@@ -443,6 +490,7 @@ describe('010 trusted device & vault lifecycle', () => {
       'This device was forgotten by another session. Sign in with your recovery kit.'
     );
     expect(env2.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env2.deviceStore.getRecord()).toBeNull();
     expect(env2.$('#login-secret-key-group')).toBeTruthy();
     expect(env2.$('#report-year')).toBeNull();
     expect(env2.$('#app').textContent).not.toContain('Secret Boot Data');
@@ -466,6 +514,7 @@ describe('010 trusted device & vault lifecycle', () => {
       'This device was forgotten by another session. Sign in with your recovery kit.'
     );
     expect(env.window.localStorage.getItem(key)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
     expect(env.$('#login-secret-key-group')).toBeTruthy();
     expect(env.$('#app').textContent).not.toContain('Watched Secret');
     expect(await env.loader.load('components/encrypted-store').count()).toBe(0);
@@ -485,6 +534,7 @@ describe('010 trusted device & vault lifecycle', () => {
       'This device was forgotten by another session. Sign in with your recovery kit.'
     );
     expect(env.window.localStorage.getItem(key)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
     expect(env.$('#login-secret-key-group')).toBeTruthy();
     expect(env.$('#settings-view')).toBeNull();
     expect(env.$('#app').textContent).not.toContain('API Secret');
@@ -568,4 +618,155 @@ describe('010 trusted device & vault lifecycle', () => {
     expect(db2.query('SELECT COUNT(*) AS c FROM encrypted_records WHERE id = ?').get(id).c).toBe(1);
   }, 30000);
 
+
+describe('022 trusted-device key storage — browser acceptance', () => {
+  test('reload with marker but missing device key clears marker, logs out with notice and shows Secret Key login', async () => {
+    const db = openDatabase(':memory:');
+    const tx = await seedTransaction(db, { occurredOn: '2026-03-05', title: 'Missing Key Data', amountMinor: -1000 });
+    const env1 = await createEnv({ hash: '#/transactions', db });
+    await env1.waitFor(() => env1.$('tr[data-transaction-id="' + tx + '"]'), { label: 'first env data' });
+    expect(env1.deviceStore.getRecord()).toBeTruthy();
+    expect(env1.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeTruthy();
+    env1.deviceStore.deleteKey();
+
+    const reload = await createEnv({
+      hash: '#/reports/2026',
+      db,
+      storage: env1.window.localStorage,
+    });
+    await reload.waitFor(() => reload.$('#login-form'), { label: 'login after missing key', timeout: 8000 });
+    expect(reload.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(reload.deviceStore.getRecord()).toBeNull();
+    expect(reload.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/session/logout')).toBe(true);
+    expect(reload.$('#auth-notice').textContent).toContain('Sign in to unlock your data on this device.');
+    expect(reload.$('#login-secret-key-group')).toBeTruthy();
+    expect(reload.$('#login-secret-key')).toBeTruthy();
+    expect(reload.$('#report-year')).toBeNull();
+  }, 30000);
+
+  test('seed legacy v1 record migrates on boot: v2 marker+key written, v1 deleted, Secret Key kept in memory only', async () => {
+    const db = await accountDb();
+    const fixture = await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD });
+    const temp = await createEnv({ hash: '#/setup', auth: false });
+    writeLegacyTrustedDevice(temp.window.localStorage, fixture);
+    expect(temp.window.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)).toBeTruthy();
+
+    const env = await createEnv({
+      hash: '#/reports/2026',
+      db,
+      storage: temp.window.localStorage,
+      trustedDevice: false,
+    });
+    await env.waitFor(() => env.$('#report-year'), { label: 'migrated boot unlocks report', timeout: 10000 });
+    expect(env.$('#login-form')).toBeNull();
+    expect(env.fetchLog.some((f) => f.url === '/api/session/login')).toBe(false);
+    expect(env.window.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
+    expect(marker).toEqual({ version: 2, vaultFingerprint: fixture.fingerprint });
+    const record = env.deviceStore.getRecord();
+    expect(record).toBeTruthy();
+    expect(record.vaultFingerprint).toBe(fixture.fingerprint);
+    expect(record.dekKey.algorithm.name).toBe('AES-GCM');
+    expect(record.dekKey.extractable).toBe(false);
+    expect(env.loader.load('components/vault').getSecretKey()).toBe(fixture.secretKey);
+    // Secret Key is not persisted anywhere in local storage or device store marker.
+    const dump = JSON.stringify(env.window.localStorage);
+    expect(dump).not.toContain(fixture.secretKey);
+    expect(dump).not.toContain(clientCrypto.formatSecretKey(fixture.secretKey));
+  }, 30000);
+
+  test('legacy v1 record with wrong fingerprint is deleted and login requires the Secret Key', async () => {
+    const db = await accountDb();
+    const fixture = await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD });
+    const temp = await createEnv({ hash: '#/setup', auth: false });
+    const stale = Object.assign({}, fixture.legacyTrustedDevice, { vaultFingerprint: 'f'.repeat(64) });
+    temp.window.localStorage.setItem(
+      clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY,
+      JSON.stringify(stale)
+    );
+
+    const env = await createEnv({
+      hash: '#/reports/2026',
+      db,
+      storage: temp.window.localStorage,
+      trustedDevice: false,
+    });
+    await env.waitFor(() => env.$('#login-form'), { label: 'stale v1 asks login', timeout: 8000 });
+    expect(env.window.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
+    expect(env.$('#auth-notice').textContent).toContain('Sign in to unlock your data on this device.');
+    expect(env.$('#login-secret-key-group')).toBeTruthy();
+  }, 30000);
+
+  test('legacy v1 record is deleted when the device store is unavailable and login requires the Secret Key', async () => {
+    const db = await accountDb();
+    const fixture = await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD });
+    const temp = await createEnv({ hash: '#/setup', auth: false });
+    writeLegacyTrustedDevice(temp.window.localStorage, fixture);
+
+    const env = await createEnv({
+      hash: '#/reports/2026',
+      db,
+      storage: temp.window.localStorage,
+      trustedDevice: false,
+      deviceStoreSupported: false,
+    });
+    await env.waitFor(() => env.$('#login-form'), { label: 'unsupported IDB v1 asks login', timeout: 8000 });
+    expect(env.window.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
+    expect(env.$('#login-secret-key-group')).toBeTruthy();
+  }, 30000);
+
+  test('unsupported device store disables remember-device UI; setup and login still work without remembering', async () => {
+    const db = openDatabase(':memory:');
+    const setupEnv = await createEnv({ hash: '#/setup', db, auth: false, deviceStoreSupported: false });
+    fillSetup(setupEnv, EMAIL, PASSWORD);
+    setupEnv.click(setupEnv.$('#setup-submit'));
+    await setupEnv.waitFor(() => setupEnv.$('#recovery-kit-modal'), { label: 'recovery kit modal', timeout: 12000 });
+    const remember = setupEnv.$('#recovery-kit-remember');
+    expect(remember.disabled).toBe(true);
+    expect(remember.checked).toBe(false);
+    const hint = setupEnv.$('#recovery-kit-remember-unavailable');
+    expect(hint).toBeTruthy();
+    expect(hint.textContent.trim()).toBe('Remembering this device is not available in this browser.');
+    setupEnv.click(setupEnv.$('#recovery-kit-download'));
+    await setupEnv.waitFor(() => setupEnv.$('#recovery-kit-confirm').disabled === false, { label: 'continue enabled' });
+    setupEnv.click(setupEnv.$('#recovery-kit-confirm'));
+    await setupEnv.waitFor(() => setupEnv.$('#nav-user-email'), { label: 'setup completes unsupported', timeout: 12000 });
+    expect(setupEnv.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(setupEnv.deviceStore.getRecord()).toBeNull();
+    expect(setupEnv.loader.load('components/vault').getSecretKey()).toBeTruthy();
+
+    const loginDb = await (async () => {
+      const d = openDatabase(':memory:');
+      seedUser(d, { email: EMAIL, passwordHash: await hashPassword(PASSWORD) });
+      await ensureFixtureVault(d, { email: EMAIL, password: PASSWORD });
+      return d;
+    })();
+    const loginEnv = await createEnv({
+      hash: '#/login',
+      db: loginDb,
+      auth: false,
+      deviceStoreSupported: false,
+    });
+    await loginEnv.waitFor(() => loginEnv.$('#login-form'), { label: 'login form unsupported' });
+    const loginRemember = loginEnv.$('#login-remember-device');
+    expect(loginRemember.disabled).toBe(true);
+    expect(loginRemember.checked).toBe(false);
+    const loginHint = loginEnv.$('#login-remember-device-unavailable');
+    expect(loginHint).toBeTruthy();
+    expect(loginHint.textContent.trim()).toBe('Remembering this device is not available in this browser.');
+    const fixture = await fixtureForDb(loginDb);
+    fillLogin(loginEnv, EMAIL, PASSWORD, clientCrypto.formatSecretKey(fixture.secretKey));
+    await loginEnv.waitFor(() => loginEnv.$('#nav-user-email'), { label: 'login works unsupported', timeout: 12000 });
+    expect(loginEnv.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(loginEnv.deviceStore.getRecord()).toBeNull();
+    await loginEnv.goto('#/settings');
+    await loginEnv.waitFor(() => loginEnv.$('#sessions-table tr[data-current="true"]'), { label: 'settings unsupported' });
+    expect(loginEnv.$('#forget-device-button').disabled).toBe(true);
+    expect(loginEnv.$('#device-status').textContent).toContain('This browser is not remembered.');
+  }, 40000);
+});
 });

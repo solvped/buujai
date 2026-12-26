@@ -8,11 +8,15 @@ import { createFetchHandler } from '../../../src/server/index.js';
 
 /**
  * Start an isolated app server on `127.0.0.1` with a fresh `:memory:` database.
+ * The general request limiter is disabled by default for scenarios; pass
+ * `requestLimits` to opt in or customize it (auth lockout limits remain active).
+ * @param {{requestLimits?: object}} [opts]
  * @returns {Promise<{db: import('bun:sqlite').Database, server: import('bun').Server, baseURL: string, port: number, close: () => Promise<void>}>}
  */
-export async function startAppServer() {
+export async function startAppServer(opts = {}) {
   const db = openDatabase(':memory:');
-  const handler = createFetchHandler(db);
+  const requestLimits = opts && opts.requestLimits != null ? opts.requestLimits : { enabled: false };
+  const handler = createFetchHandler(db, { requestLimits: requestLimits });
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,

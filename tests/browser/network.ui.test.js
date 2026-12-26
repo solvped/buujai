@@ -132,6 +132,17 @@ describe('010 frontend zero-knowledge network surface — UI acceptance', () => 
       expect(storageDump).not.toContain(marker);
     }
     expect(storageDump).not.toContain(env.password);
+    expect(storageDump).not.toContain(env.fixture.secretKey);
+    expect(storageDump).not.toContain('deviceKey');
+    expect(storageDump).not.toContain('wrappedDek');
+    const markerRaw = env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
+    expect(markerRaw).toBeTruthy();
+    const marker = JSON.parse(markerRaw);
+    expect(Object.keys(marker).sort()).toEqual(['vaultFingerprint', 'version']);
+    expect(marker).toEqual({ version: 2, vaultFingerprint: env.fixture.fingerprint });
+    expect(env.window.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeTruthy();
+    expect(env.deviceStore.getRecord().dekKey.extractable).toBe(false);
     const keys = Object.keys(env.window.localStorage).filter((k) => typeof env.window.localStorage.getItem(k) === 'string');
     const allowedStorageKeys = [
       clientCrypto.TRUSTED_DEVICE_STORAGE_KEY,

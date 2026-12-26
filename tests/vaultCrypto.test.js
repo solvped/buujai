@@ -223,42 +223,78 @@ describe('010 vault crypto — records & trusted device', () => {
     expect(otherKey.length).toBe(32);
   });
 
-  test('trusted device record wraps/unwraps the DEK, checks fingerprint and rejects tampering', async () => {
+  test('legacy v1 trusted-device record wraps/unwraps the DEK, checks fingerprint and rejects tampering', async () => {
     const envelope = await fixtureEnvelope();
-    const record = await crypto.createTrustedDeviceRecord({
+    const dekBytes = crypto.hexToBytes('00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff');
+    const record = await crypto.createLegacyTrustedDeviceRecord({
       secretKey: envelope.secretKey,
-      dekKey: envelope.dekKey,
+      dekBytes,
       envelope,
     });
     expect(record.version).toBe(1);
     expect(record.secretKey).toBe(envelope.secretKey);
-    expect(crypto.isValidTrustedDeviceRecord(record)).toBe(true);
+    expect(crypto.isValidLegacyTrustedDeviceRecord(record)).toBe(true);
     expect(JSON.stringify(record)).not.toContain(PASSWORD);
     expect(JSON.stringify(record)).not.toContain('secret-tag');
-    const dekKey = await crypto.unwrapTrustedDek(record, envelope);
+    const dekKey = await crypto.unwrapLegacyTrustedDek(record, envelope);
+    expect(dekKey.extractable).toBe(false);
+    expect(dekKey.algorithm.name).toBe('AES-GCM');
     const id = crypto.generateRecordId();
-    const env = await crypto.encryptRecord(id, { v: 1, kind: 'tag', name: 'x' }, dekKey);
-    expect((await crypto.decryptRecord(id, env, dekKey)).name).toBe('x');
+    const enc = await crypto.encryptRecord(id, { v: 1, kind: 'tag', name: 'x' }, dekKey);
+    expect((await crypto.decryptRecord(id, enc, dekKey)).name).toBe('x');
 
-    await expect(crypto.unwrapTrustedDek(record, 'f'.repeat(64))).rejects.toBeTruthy();
+    await expect(crypto.unwrapLegacyTrustedDek(record, 'f'.repeat(64))).rejects.toBeTruthy();
     const tampered = { ...record, wrappedDek: 'A'.repeat(64) };
-    await expect(crypto.unwrapTrustedDek(tampered, envelope)).rejects.toBeTruthy();
-    expect(crypto.isValidTrustedDeviceRecord({ ...record, version: 2 })).toBe(false);
-    expect(crypto.isValidTrustedDeviceRecord(null)).toBe(false);
-    expect(crypto.isValidTrustedDeviceRecord({})).toBe(false);
+    await expect(crypto.unwrapLegacyTrustedDek(tampered, envelope)).rejects.toBeTruthy();
+    expect(crypto.isValidLegacyTrustedDeviceRecord({ ...record, version: 2 })).toBe(false);
+    expect(crypto.isValidLegacyTrustedDeviceRecord(null)).toBe(false);
+    expect(crypto.isValidLegacyTrustedDeviceRecord({})).toBe(false);
   });
 
+  test('isValidDeviceMarker accepts only exact v2 markers with a 64-hex fingerprint', () => {
+    const fingerprint = 'a'.repeat(64);
+    expect(crypto.isValidDeviceMarker({ version: 2, vaultFingerprint: fingerprint })).toBe(true);
+    expect(crypto.isValidDeviceMarker({ version: 1, vaultFingerprint: fingerprint })).toBe(false);
+    expect(crypto.isValidDeviceMarker({ version: 2 })).toBe(false);
+    expect(crypto.isValidDeviceMarker({ version: 2, vaultFingerprint: 'z'.repeat(64) })).toBe(false);
+    expect(crypto.isValidDeviceMarker({ version: 2, vaultFingerprint: 'a'.repeat(63) })).toBe(false);
+    expect(
+      crypto.isValidDeviceMarker({ version: 2, vaultFingerprint: fingerprint, secretKey: 'x' })
+    ).toBe(false);
+    expect(crypto.isValidDeviceMarker(null)).toBe(false);
+    expect(crypto.isValidDeviceMarker('marker')).toBe(false);
+    expect(crypto.isValidDeviceMarker([])).toBe(false);
+  });
 
-  test('rewrapVaultEnvelope re-wraps the same raw DEK with a new password and fresh salt/IV', async () => {
+  test('createVaultEnvelope supports deterministic dekBytes and rejects invalid lengths', async () => {
+    const dekBytes = crypto.hexToBytes('00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff');
+    const envelope = await crypto.createVaultEnvelope(PASSWORD, EMAIL, {
+      secretKey: crypto.generateSecretKey(),
+      iterations: 1000,
+      dekBytes,
+    });
+    expect(envelope.version).toBe(3);
+    expect(envelope.dekKey.extractable).toBe(false);
+    expect(envelope.dekKey.algorithm.name).toBe('AES-GCM');
+    expect(envelope.dekKey.usages).toEqual(['encrypt', 'decrypt']);
+    // Caller's deterministic bytes are not mutated/zeroed.
+    expect(Array.from(dekBytes).every((b) => b === 0)).toBe(false);
+    for (const bad of [new Uint8Array(31), new Uint8Array(33), 'not-bytes', null]) {
+      await expect(
+        crypto.createVaultEnvelope(PASSWORD, EMAIL, { iterations: 1000, dekBytes: bad })
+      ).rejects.toBeTruthy();
+    }
+  });
+
+  test('rewrapVaultEnvelope re-wraps the same DEK from the existing envelope with a new password and fresh salt/IV', async () => {
     const envelope = await fixtureEnvelope();
     const newPassword = 'a brand new password';
-    const rawBefore = crypto.getRawDekBytes(envelope.dekKey);
-    expect(rawBefore.length).toBe(32);
     const rewrapped = await crypto.rewrapVaultEnvelope({
-      password: newPassword,
+      currentPassword: PASSWORD,
+      newPassword: newPassword,
       email: EMAIL,
       secretKey: envelope.secretKey,
-      dekKey: envelope.dekKey,
+      envelope: envelope,
     });
     expect(rewrapped.version).toBe(3);
     expect(rewrapped.alg).toBe('AES-GCM');
@@ -276,17 +312,101 @@ describe('010 vault crypto — records & trusted device', () => {
 
     const newKek = await crypto.deriveKek(newPassword, EMAIL, rewrapped.salt, rewrapped.iterations, envelope.secretKey);
     const newDek = await crypto.unwrapDek(rewrapped, newKek);
-    expect(crypto.getRawDekBytes(newDek)).toEqual(rawBefore);
+    expect(newDek.extractable).toBe(false);
 
     // Existing record ciphertext still decrypts with the re-wrapped DEK.
     const id = crypto.generateRecordId();
     const payload = { v: 1, kind: 'tag', name: 'existing', color: '#198754', createdAt: new Date().toISOString() };
     const env = await crypto.encryptRecord(id, payload, envelope.dekKey);
     expect(await crypto.decryptRecord(id, env, newDek)).toEqual(payload);
+  });
 
+  test('rewrapVaultEnvelope rejects wrong secrets, malformed secret keys and malformed envelopes', async () => {
+    const envelope = await crypto.createVaultEnvelope(PASSWORD, EMAIL, { iterations: 1000 });
+    const newPassword = 'a brand new password';
+    const wrongCurrent = crypto.rewrapVaultEnvelope({
+      currentPassword: 'wrong password',
+      newPassword,
+      email: EMAIL,
+      secretKey: envelope.secretKey,
+      envelope,
+      iterations: 1000,
+    });
+    await expect(wrongCurrent).rejects.toMatchObject({
+      code: 'UNLOCK_FAILED',
+      message: 'Incorrect password or Secret Key.',
+    });
+    const wrongSecret = crypto.rewrapVaultEnvelope({
+      currentPassword: PASSWORD,
+      newPassword,
+      email: EMAIL,
+      secretKey: crypto.generateSecretKey(),
+      envelope,
+      iterations: 1000,
+    });
+    await expect(wrongSecret).rejects.toMatchObject({
+      code: 'UNLOCK_FAILED',
+      message: 'Incorrect password or Secret Key.',
+    });
     await expect(
-      crypto.rewrapVaultEnvelope({ password: newPassword, email: EMAIL, secretKey: envelope.secretKey })
-    ).rejects.toBeTruthy();
+      crypto.rewrapVaultEnvelope({
+        currentPassword: PASSWORD,
+        newPassword,
+        email: EMAIL,
+        secretKey: 'not-a-secret',
+        envelope,
+        iterations: 1000,
+      })
+    ).rejects.toMatchObject({ code: 'INVALID_SECRET_KEY' });
+    await expect(
+      crypto.rewrapVaultEnvelope({
+        currentPassword: PASSWORD,
+        newPassword,
+        email: EMAIL,
+        secretKey: envelope.secretKey,
+        envelope: { version: 3 },
+      })
+    ).rejects.toMatchObject({ code: 'INVALID_VAULT' });
+    await expect(
+      crypto.rewrapVaultEnvelope({
+        currentPassword: PASSWORD,
+        newPassword,
+        email: EMAIL,
+        secretKey: envelope.secretKey,
+        envelope: null,
+      })
+    ).rejects.toMatchObject({ code: 'INVALID_VAULT' });
+
+    // Allowed test overrides for salt/iv/iterations.
+    const salt = crypto.generateSalt();
+    const iv = crypto.bytesToBase64(new Uint8Array(12).fill(9));
+    const rewrapped = await crypto.rewrapVaultEnvelope({
+      currentPassword: PASSWORD,
+      newPassword,
+      email: EMAIL,
+      secretKey: envelope.secretKey,
+      envelope,
+      salt,
+      iv,
+      iterations: 1000,
+    });
+    expect(rewrapped.salt).toBe(salt);
+    expect(rewrapped.iv).toBe(iv);
+    expect(rewrapped.iterations).toBe(1000);
+  });
+
+  test('util/crypto export surface uses v2 constants and removes raw DEK / v1 API', () => {
+    expect(crypto.TRUSTED_DEVICE_STORAGE_KEY).toBe('buujai.trustedDevice.v2');
+    expect(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY).toBe('buujai.trustedDevice.v1');
+    expect(crypto.TRUSTED_DEVICE_VERSION).toBe(2);
+    expect(crypto.getRawDekBytes).toBeUndefined();
+    expect(crypto.createTrustedDeviceRecord).toBeUndefined();
+    expect(crypto.isValidTrustedDeviceRecord).toBeUndefined();
+    expect(crypto.unwrapTrustedDek).toBeUndefined();
+    expect(typeof crypto.createLegacyTrustedDeviceRecord).toBe('function');
+    expect(typeof crypto.isValidLegacyTrustedDeviceRecord).toBe('function');
+    expect(typeof crypto.unwrapLegacyTrustedDek).toBe('function');
+    expect(typeof crypto.isValidDeviceMarker).toBe('function');
   });
 
   test('sha256Hex fingerprint matches the 001 formula and normalizeTitle', async () => {

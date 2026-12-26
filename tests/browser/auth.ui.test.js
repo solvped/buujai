@@ -4,6 +4,7 @@ import { hashPassword } from '../../src/server/services/auth.js';
 import { seedUser } from '../helpers/auth.js';
 import { createEnv } from './env.js';
 import { ensureFixtureVault } from './crypto-fixtures.js';
+import { clientCrypto } from './fixtures.js';
 
 const EMAIL = 'me@example.com';
 const PASSWORD = 'test-passphrase-2026';
@@ -71,6 +72,12 @@ describe('004/010 auth — UI acceptance', () => {
     expect(hash === '#/' || hash.indexOf('#/reports/') === 0).toBe(true);
     expect(env.db.query('SELECT email FROM users').get().email).toBe(EMAIL);
     expect(env.db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
+    const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
+    expect(marker).toEqual({
+      version: 2,
+      vaultFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(env.deviceStore.getRecord().dekKey.extractable).toBe(false);
   }, 25000);
 
   test('mismatching passwords show an error without calling the setup API', async () => {

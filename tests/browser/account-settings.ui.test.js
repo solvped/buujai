@@ -21,6 +21,7 @@ import {
 
 const YEAR = new Date().getFullYear();
 const TRUSTED = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;
+const SECRET_KEY_FORMATTED = clientCrypto.formatSecretKey(FIXED_SECRET_KEY);
 
 function toastTexts(env) {
   return env.$$('.toast-body').map((el) => el.textContent.trim());
@@ -58,10 +59,13 @@ async function submitSetupAndConfirm(env, email, password, currency) {
   await env.waitFor(() => env.$('#nav-user-email'), { label: 'logged in after setup', timeout: 12000 });
 }
 
-function fillPasswordForm(env, current, next, confirm) {
+function fillPasswordForm(env, current, next, confirm, secretKey) {
   env.type(env.$('#current-password'), current);
   env.type(env.$('#new-password'), next);
   env.type(env.$('#confirm-password'), confirm);
+  if (secretKey !== undefined && env.$('#change-password-secret-key')) {
+    env.type(env.$('#change-password-secret-key'), secretKey);
+  }
 }
 
 function batchCalls(env) {
@@ -508,7 +512,7 @@ describe('017 password change — browser acceptance', () => {
     expect(env.$('#password-card').textContent).toContain('Passwords must be at least 15 characters.');
     expect(env.$('#new-password').closest('.mb-3').textContent).toContain('Use at least 15 characters.');
     const hashBefore = env.db.query('SELECT password_hash FROM users').get().password_hash;
-    fillPasswordForm(env, FIXTURE_PASSWORD, 'passwordpassword', 'passwordpassword');
+    fillPasswordForm(env, FIXTURE_PASSWORD, 'passwordpassword', 'passwordpassword', SECRET_KEY_FORMATTED);
     env.click(env.$('#change-password-submit'));
     await env.waitFor(
       () =>
@@ -533,7 +537,7 @@ describe('017 password change — browser acceptance', () => {
     await seedTransaction(env, { occurredOn: YEAR + '-03-05', title: 'Keep My Data', amountMinor: -1000 });
     const oldVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
 
-    fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456');
+    fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456', SECRET_KEY_FORMATTED);
     env.click(env.$('#change-password-submit'));
     await env.waitFor(() => toastTexts(env).includes('Password changed'), { label: 'password toast' });
     await env.waitFor(() => env.$$('#sessions-table tr[data-session-id]').length === 1, {
@@ -587,7 +591,10 @@ describe('017 password change — browser acceptance', () => {
       env.fixture.secretKey
     );
     const newDek = await clientCrypto.unwrapDek(newVault, newKek);
-    expect(clientCrypto.getRawDekBytes(newDek)).toEqual(clientCrypto.getRawDekBytes(env.fixture.dekKey));
+    const probeId = clientCrypto.generateRecordId();
+    const probePayload = { v: 1, kind: 'tag', name: 'probe', color: '#198754', createdAt: new Date().toISOString() };
+    const probeEnv = await clientCrypto.encryptRecord(probeId, probePayload, env.fixture.dekKey);
+    expect(await clientCrypto.decryptRecord(probeId, probeEnv, newDek)).toEqual(probePayload);
 
     // A second browser cannot log in with the old password.
     const env2 = await createEnv({ hash: '#/login', db: env.db, auth: false });
@@ -620,15 +627,17 @@ describe('017 password change — browser acceptance', () => {
     expect(oldTrusted).toBeTruthy();
     await seedTransaction(env, { occurredOn: YEAR + '-03-05', title: 'Remembered Data', amountMinor: -1000 });
 
-    fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456');
+    fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456', SECRET_KEY_FORMATTED);
     env.click(env.$('#change-password-submit'));
     await env.waitFor(() => toastTexts(env).includes('Password changed'), { label: 'password toast' });
     const newVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
     const newFingerprint = await clientCrypto.vaultFingerprint(newVault);
-    const trustedRecord = JSON.parse(env.localStorage.getItem(TRUSTED));
+    const marker = JSON.parse(env.localStorage.getItem(TRUSTED));
+    expect(marker).toEqual({ version: 2, vaultFingerprint: newFingerprint });
+    const trustedRecord = env.deviceStore.getRecord();
     expect(trustedRecord.vaultFingerprint).toBe(newFingerprint);
-    const unwrapped = await clientCrypto.unwrapTrustedDek(trustedRecord, newVault);
-    expect(clientCrypto.getRawDekBytes(unwrapped)).toEqual(clientCrypto.getRawDekBytes(env.fixture.dekKey));
+    expect(trustedRecord.dekKey).toBe(env.fixture.dekKey);
+    expect(trustedRecord.dekKey.extractable).toBe(false);
 
     // Page reload with the same database/storage stays unlocked.
     const reload = await createEnv({
@@ -669,12 +678,14 @@ describe('017 password change — browser acceptance', () => {
     await env.waitFor(() => env.$('#change-password-form'), { label: 'password form' });
     const beforeVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
     const beforeHash = env.db.query('SELECT password_hash FROM users').get().password_hash;
-    fillPasswordForm(env, 'wrong-password', 'new-password-456', 'new-password-456');
+    const callsBefore = env.fetchLog.filter((f) => f.url === '/api/account/password').length;
+    fillPasswordForm(env, 'wrong-password', 'new-password-456', 'new-password-456', SECRET_KEY_FORMATTED);
     env.click(env.$('#change-password-submit'));
     await env.waitFor(
-      () => env.$('#change-password-error').textContent.includes('Current password is incorrect.'),
+      () => env.$('#change-password-error').textContent.includes('Current password or Secret Key is incorrect.'),
       { label: 'wrong current error' }
     );
+    expect(env.fetchLog.filter((f) => f.url === '/api/account/password').length).toBe(callsBefore);
     expect(env.db.query('SELECT * FROM data_vault WHERE id = 1').get()).toEqual(beforeVault);
     expect(env.db.query('SELECT password_hash FROM users').get().password_hash).toBe(beforeHash);
     expect(env.$('#login-form')).toBeNull();
@@ -1036,7 +1047,7 @@ describe('017 delete data & delete account — browser acceptance', () => {
     env.click(env.$('#delete-data-confirm'));
     await env.waitFor(() => env.$('#delete-data-modal') === null, { label: 'delete closed' });
 
-    fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456');
+    fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456', SECRET_KEY_FORMATTED);
     env.click(env.$('#change-password-submit'));
     await env.waitFor(() => toastTexts(env).includes('Password changed'), { label: 'password toast' });
 
@@ -1073,4 +1084,126 @@ describe('017 delete data & delete account — browser acceptance', () => {
     expect(vaultDump).not.toContain(FIXTURE_PASSWORD);
     expect(vaultDump).not.toContain('new-password-456');
   }, 35000);
+
+describe('022 conditional password change — browser acceptance', () => {
+  test('in-memory Secret Key session hides the Secret Key field, shows note and uses it without creating a marker when not remembered', async () => {
+    const db = openDatabase(':memory:');
+    seedUser(db, { email: 'rememberless@example.com', passwordHash: await hashPassword(FIXTURE_PASSWORD) });
+    const fixture = await (async () => {
+      const { ensureFixtureVault } = await import('./crypto-fixtures.js');
+      return ensureFixtureVault(db, { email: 'rememberless@example.com', password: FIXTURE_PASSWORD });
+    })();
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    await env.waitFor(() => env.$('#login-form'), { label: 'login form' });
+    env.type(env.$('#login-email'), 'rememberless@example.com');
+    env.type(env.$('#login-password'), FIXTURE_PASSWORD);
+    env.type(env.$('#login-secret-key'), clientCrypto.formatSecretKey(fixture.secretKey));
+    env.check(env.$('#login-remember-device'), false);
+    env.click(env.$('#login-submit'));
+    await env.waitFor(() => env.$('#nav-user-email'), { label: 'logged in without remembering', timeout: 12000 });
+    expect(env.localStorage.getItem(TRUSTED)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
+    await env.goto('#/settings');
+    await env.waitFor(() => env.$('#change-password-form'), { label: 'password card' });
+    expect(env.loader.load('components/vault').getSecretKey()).toBe(fixture.secretKey);
+    expect(env.$('#change-password-secret-group')).toBeNull();
+    expect(env.$('#change-password-secret-key')).toBeNull();
+    const note = env.$('#change-password-secret-in-memory');
+    expect(note).toBeTruthy();
+    expect(note.textContent.trim()).toBe('Using the Secret Key from this session.');
+    expect(env.$('#password-card').textContent).toContain(
+      'Passwords must be at least 15 characters. Changing your password re-encrypts your vault with the new password and your Secret Key. Other browsers will be signed out and need the new password.'
+    );
+
+    const oldVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456');
+    env.click(env.$('#change-password-submit'));
+    await env.waitFor(() => toastTexts(env).includes('Password changed'), { label: 'password toast' });
+    const call = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/account/password');
+    expect(call).toBeTruthy();
+    const sent = JSON.parse(call.body);
+    expect(sent.currentPassword).toBe(FIXTURE_PASSWORD);
+    expect(sent.newPassword).toBe('new-password-456');
+    expect(sent.vault.salt).not.toBe(oldVault.salt);
+    expect(sent.vault.iv).not.toBe(oldVault.iv);
+    expect(sent.vault.ciphertext).not.toBe(oldVault.ciphertext);
+    expect(env.localStorage.getItem(TRUSTED)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
+    expect(env.$('#change-password-secret-key')).toBeNull();
+  }, 45000);
+
+  test('after reload/device unlock Secret Key is required: missing/malformed and wrong show errors without API calls; valid change updates vault+marker and keeps the same key', async () => {
+    const db = openDatabase(':memory:');
+    const env = await createEnv({ hash: '#/settings', db });
+    await env.waitFor(() => env.$('#change-password-form'), { label: 'password card' });
+    expect(env.loader.load('components/vault').getSecretKey()).toBeNull();
+    expect(env.$('#change-password-secret-group')).toBeTruthy();
+    expect(env.$('#change-password-secret-key')).toBeTruthy();
+    expect(env.$('#change-password-secret-in-memory')).toBeNull();
+    expect(env.$('#change-password-secret-group').textContent).toContain(
+      'Required to re-encrypt your vault. Found in your recovery kit.'
+    );
+    const txId = await seedTransaction(env, { occurredOn: YEAR + '-03-05', title: 'Conditional Data', amountMinor: -1000 });
+    const passwordCalls = () => env.fetchLog.filter((f) => f.url === '/api/account/password').length;
+    const beforeCalls = passwordCalls();
+
+    fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456');
+    env.click(env.$('#change-password-submit'));
+    await env.waitFor(
+      () => env.$('#change-password-error').textContent.includes('Secret Key must be 32 hexadecimal characters.'),
+      { label: 'missing secret error' }
+    );
+    expect(passwordCalls()).toBe(beforeCalls);
+
+    fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456', 'not-a-secret');
+    env.click(env.$('#change-password-submit'));
+    await env.waitFor(
+      () => env.$('#change-password-error').textContent.includes('Secret Key must be 32 hexadecimal characters.'),
+      { label: 'malformed secret error' }
+    );
+    expect(passwordCalls()).toBe(beforeCalls);
+
+    fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456', '0'.repeat(32));
+    env.click(env.$('#change-password-submit'));
+    await env.waitFor(
+      () => env.$('#change-password-error').textContent.includes('Current password or Secret Key is incorrect.'),
+      { label: 'wrong secret error' }
+    );
+    expect(passwordCalls()).toBe(beforeCalls);
+
+    const storedKeyBefore = env.deviceStore.getRecord().dekKey;
+    const oldVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456', SECRET_KEY_FORMATTED);
+    env.click(env.$('#change-password-submit'));
+    await env.waitFor(() => toastTexts(env).includes('Password changed'), { label: 'password toast' });
+    expect(passwordCalls()).toBe(beforeCalls + 1);
+    const newVault = env.db.query('SELECT * FROM data_vault WHERE id = 1').get();
+    expect(newVault.salt).not.toBe(oldVault.salt);
+    expect(newVault.iv).not.toBe(oldVault.iv);
+    expect(newVault.ciphertext).not.toBe(oldVault.ciphertext);
+    const newFingerprint = await clientCrypto.vaultFingerprint(newVault);
+    expect(JSON.parse(env.localStorage.getItem(TRUSTED))).toEqual({
+      version: 2,
+      vaultFingerprint: newFingerprint,
+    });
+    const storedAfter = env.deviceStore.getRecord();
+    expect(storedAfter.vaultFingerprint).toBe(newFingerprint);
+    expect(storedAfter.dekKey).toBe(storedKeyBefore);
+    expect(storedAfter.dekKey.extractable).toBe(false);
+    // Existing encrypted records still decrypt after the rewrap.
+    expect(env.loader.load('components/encrypted-store').get(txId).title).toBe('Conditional Data');
+    const row = env.db.query('SELECT * FROM encrypted_records WHERE id = ?').get(txId);
+    const payload = await clientCrypto.decryptRecord(txId, row, env.fixture.dekKey);
+    expect(payload.title).toBe('Conditional Data');
+
+    // Reload with the same storage stays unlocked with the updated marker.
+    const reload = await createEnv({ hash: '#/transactions', db, storage: env.localStorage });
+    await reload.waitFor(() => reload.$('#app').textContent.includes('Conditional Data'), {
+      label: 'reload after password change',
+      timeout: 10000,
+    });
+    expect(reload.$('#login-form')).toBeNull();
+    expect(reload.loader.load('components/vault').getSecretKey()).toBeNull();
+  }, 60000);
+});
 });

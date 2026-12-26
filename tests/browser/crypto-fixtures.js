@@ -17,6 +17,8 @@ const loader = createAmdLoader({
 export const clientCrypto = loader.load('util/crypto');
 
 export const FIXED_SECRET_KEY = '0123456789abcdef0123456789abcdef';
+export const FIXED_DEK_HEX =
+  '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
 export const DEFAULT_FIXTURE_EMAIL = 'test@example.com';
 export const FIXTURE_PASSWORD_DEFAULT = 'test-passphrase-2026';
 
@@ -28,48 +30,47 @@ const fixtureByFingerprint = new Map();
 /**
  * @param {string} email
  * @param {string} [password]
- * @returns {Promise<{envelope: object, dekKey: CryptoKey, secretKey: string, fingerprint: string, trustedDevice: object, password: string, email: string}>}
+ * @returns {Promise<{envelope: object, dekKey: CryptoKey, secretKey: string, fingerprint: string, legacyTrustedDevice: object, dekBytes: string, password: string, email: string}>}
  */
 export function getFixtureVault(email, password = FIXTURE_PASSWORD_DEFAULT) {
   const normalizedEmail = String(email || DEFAULT_FIXTURE_EMAIL).trim().toLowerCase();
   const key = normalizedEmail + '|' + password;
   if (!vaultCache.has(key)) {
-    const promise = clientCrypto
-      .createVaultEnvelope(password, normalizedEmail, { secretKey: FIXED_SECRET_KEY })
-      .then((envelope) => {
-        const plain = {
-          version: envelope.version,
-          alg: envelope.alg,
-          kdf: envelope.kdf,
-          iterations: envelope.iterations,
-          salt: envelope.salt,
-          iv: envelope.iv,
-          ciphertext: envelope.ciphertext,
-        };
-        return clientCrypto
-          .vaultFingerprint(plain)
-          .then((fingerprint) =>
-            clientCrypto
-              .createTrustedDeviceRecord({
-                secretKey: envelope.secretKey,
-                dekKey: envelope.dekKey,
-                envelope: plain,
-              })
-              .then((trustedDevice) => {
-                const fixture = {
-                  envelope: plain,
-                  dekKey: envelope.dekKey,
-                  secretKey: envelope.secretKey,
-                  fingerprint,
-                  trustedDevice,
-                  password,
-                  email: normalizedEmail,
-                };
-                fixtureByFingerprint.set(fingerprint, fixture);
-                return fixture;
-              })
-          );
+    const promise = (async () => {
+      const rawDekBytes = clientCrypto.hexToBytes(FIXED_DEK_HEX);
+      const envelope = await clientCrypto.createVaultEnvelope(password, normalizedEmail, {
+        secretKey: FIXED_SECRET_KEY,
+        dekBytes: rawDekBytes,
       });
+      const plain = {
+        version: envelope.version,
+        alg: envelope.alg,
+        kdf: envelope.kdf,
+        iterations: envelope.iterations,
+        salt: envelope.salt,
+        iv: envelope.iv,
+        ciphertext: envelope.ciphertext,
+      };
+      const fingerprint = await clientCrypto.vaultFingerprint(plain);
+      const legacyTrustedDevice = await clientCrypto.createLegacyTrustedDeviceRecord({
+        secretKey: envelope.secretKey,
+        dekBytes: rawDekBytes,
+        envelope: plain,
+      });
+      const fixture = {
+        envelope: plain,
+        dekKey: envelope.dekKey,
+        secretKey: envelope.secretKey,
+        fingerprint,
+        legacyTrustedDevice,
+        dekBytes: clientCrypto.bytesToBase64(rawDekBytes),
+        password,
+        email: normalizedEmail,
+      };
+      rawDekBytes.fill(0);
+      fixtureByFingerprint.set(fingerprint, fixture);
+      return fixture;
+    })();
     vaultCache.set(key, promise);
   }
   return vaultCache.get(key);
@@ -166,11 +167,30 @@ export async function fixtureForDb(db) {
 }
 
 /**
- * @param {import('bun:sqlite').Database} db
+ * Seed the fake v2 device key store (browser harness) with the fixture key.
+ * @param {object} deviceStore injected fake components/device-key-store
  * @param {object} fixture
  */
-export function writeFixtureTrustedDevice(storage, fixture) {
-  storage.setItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY, JSON.stringify(fixture.trustedDevice));
+export function writeFixtureDeviceKey(deviceStore, fixture) {
+  return deviceStore.save(fixture.dekKey, fixture.fingerprint);
+}
+
+/**
+ * Write a legacy v1 trusted-device record to localStorage (migration tests).
+ * @param {Storage} storage
+ * @param {object} fixture
+ */
+export function writeLegacyTrustedDevice(storage, fixture) {
+  if (!storage) return;
+  try {
+    storage.removeItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+  storage.setItem(
+    clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY,
+    JSON.stringify(fixture.legacyTrustedDevice)
+  );
 }
 
 /**

@@ -26,17 +26,16 @@ define(function () {
   var DEVICE_WRAP_AAD = 'buujai-device-dek-v1';
   var RECORD_AAD_PREFIX = 'buujai-record-v1:';
   var RECORD_FORMAT_VERSION = 1;
-  var TRUSTED_DEVICE_STORAGE_KEY = 'buujai.trustedDevice.v1';
+  var TRUSTED_DEVICE_STORAGE_KEY = 'buujai.trustedDevice.v2';
+  var LEGACY_TRUSTED_DEVICE_STORAGE_KEY = 'buujai.trustedDevice.v1';
   var LEGACY_KEY_STORAGE_KEY = 'buujai.redaction.key.v1';
   var LEGACY_PBKDF2_ITERATIONS = 600000;
-  var TRUSTED_DEVICE_VERSION = 1;
+  var TRUSTED_DEVICE_VERSION = 2;
+  var LEGACY_TRUSTED_DEVICE_VERSION = 1;
 
   var SECRET_KEY_RE = /^[0-9a-f]{32}$/;
   var RECORD_ID_RE = /^[0-9a-f]{32}$/;
   var FINGERPRINT_RE = /^[0-9a-f]{64}$/;
-
-  /** @type {WeakMap<object, Uint8Array>|null} */
-  var rawDekByKey = typeof WeakMap === 'function' ? new WeakMap() : null;
 
   /** @returns {Crypto|null} */
   function getCrypto() {
@@ -191,19 +190,9 @@ define(function () {
     return api.subtle
       .importKey('raw', copy, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
       .then(function (key) {
-        if (rawDekByKey) rawDekByKey.set(key, new Uint8Array(bytes));
+        copy.fill(0);
         return key;
       });
-  }
-
-  /**
-   * @param {unknown} key
-   * @returns {Uint8Array|null}
-   */
-  function getRawDekBytes(key) {
-    if (!rawDekByKey || !key) return null;
-    var raw = rawDekByKey.get(key);
-    return raw ? new Uint8Array(raw) : null;
   }
 
   /**
@@ -291,7 +280,7 @@ define(function () {
    * also exposes non-enumerable `envelope` (self), `dekKey` and `secretKey`.
    * @param {string} password
    * @param {string} email
-   * @param {{secretKey?: string, iterations?: number, salt?: string}|string} [options]
+   * @param {{secretKey?: string, iterations?: number, salt?: string, dekBytes?: Uint8Array}|string} [options]
    * @returns {Promise<object>}
    */
   function createVaultEnvelope(password, email, options) {
@@ -321,7 +310,17 @@ define(function () {
     } catch (err) {
       return Promise.reject(err);
     }
-    var dekBytes = randomBytes(DEK_BYTES);
+    var providedDek = null;
+    if (opts.dekBytes !== undefined) {
+      var isBytes =
+        opts.dekBytes instanceof Uint8Array ||
+        Object.prototype.toString.call(opts.dekBytes) === '[object Uint8Array]';
+      if (!isBytes || opts.dekBytes.length !== DEK_BYTES) {
+        return Promise.reject(makeError('INVALID_VAULT', 'Invalid vault data key'));
+      }
+      providedDek = new Uint8Array(opts.dekBytes);
+    }
+    var dekBytes = providedDek || randomBytes(DEK_BYTES);
     var iv = randomIv();
 
     var dekKeyPromise = importDekKey(dekBytes);
@@ -361,8 +360,7 @@ define(function () {
             enumerable: false,
             configurable: true,
           });
-          // Best effort: drop the local raw DEK reference; the WeakMap holds it
-          // only for the in-memory CryptoKey's lifetime.
+          // Best effort: drop the local raw DEK copy after wrapping.
           dekBytes.fill(0);
           return envelope;
         });
@@ -370,10 +368,36 @@ define(function () {
   }
 
   /**
-   * Re-wrap an existing raw DEK with a fresh salt/IV and new password (same
-   * Secret Key and email), returning a v3 vault envelope. Existing record
-   * ciphertext is unchanged.
-   * @param {{password: string, email: string, secretKey: string, dekKey?: CryptoKey, dekBytes?: Uint8Array, salt?: string, iterations?: number}} params
+   * @param {unknown} envelope
+   * @returns {boolean}
+   */
+  function isValidVaultEnvelopeShape(envelope) {
+    if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) return false;
+    if (envelope.version !== VAULT_VERSION) return false;
+    if (envelope.alg !== ALG || envelope.kdf !== KDF) return false;
+    if (!Number.isInteger(envelope.iterations) || envelope.iterations <= 0) return false;
+    if (
+      typeof envelope.salt !== 'string' ||
+      typeof envelope.iv !== 'string' ||
+      typeof envelope.ciphertext !== 'string'
+    ) {
+      return false;
+    }
+    try {
+      if (base64ToBytes(envelope.salt).length !== SALT_BYTES) return false;
+      if (base64ToBytes(envelope.iv).length !== IV_BYTES) return false;
+      if (base64ToBytes(envelope.ciphertext).length !== DEK_BYTES + 16) return false;
+    } catch (err) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Re-wrap an existing v3 vault envelope with a new password (same Secret Key,
+   * email and DEK) and a fresh salt/IV. The existing envelope is decrypted with
+   * the current password + Secret Key; the raw DEK only lives transiently.
+   * @param {{currentPassword: string, newPassword: string, email: string, secretKey: string, envelope: object, salt?: string, iv?: string, iterations?: number}} params
    * @returns {Promise<{version: number, alg: string, kdf: string, iterations: number, salt: string, iv: string, ciphertext: string}>}
    */
   function rewrapVaultEnvelope(params) {
@@ -384,47 +408,122 @@ define(function () {
       return Promise.reject(err);
     }
     var p = params || {};
+    if (!isValidVaultEnvelopeShape(p.envelope)) {
+      return Promise.reject(makeError('INVALID_VAULT', 'Invalid vault envelope'));
+    }
     var secretKey;
     try {
       secretKey = normalizeSecretKey(p.secretKey);
     } catch (err) {
       return Promise.reject(err);
     }
-    var rawDek = p.dekBytes ? new Uint8Array(p.dekBytes) : getRawDekBytes(p.dekKey);
-    if (!rawDek || rawDek.length !== DEK_BYTES) {
-      return Promise.reject(makeError('DEK_UNAVAILABLE', 'The vault data key is not available in memory'));
-    }
-    var iterations = p.iterations || PBKDF2_ITERATIONS;
-    var salt;
-    var iv;
+    var unlockError = makeError('UNLOCK_FAILED', 'Incorrect password or Secret Key.');
+    var oldIv;
+    var oldCiphertext;
     try {
-      salt = p.salt || generateSalt();
-      if (base64ToBytes(salt).length !== SALT_BYTES) throw makeError('INVALID_VAULT', 'Invalid vault salt');
-      iv = randomIv();
+      oldIv = base64ToBytes(p.envelope.iv);
+      oldCiphertext = base64ToBytes(p.envelope.ciphertext);
     } catch (err) {
-      rawDek.fill(0);
-      return Promise.reject(err);
+      return Promise.reject(makeError('INVALID_VAULT', 'Invalid vault envelope'));
     }
-    return deriveKek(p.password, p.email, salt, iterations, secretKey)
-      .then(function (kek) {
-        return api.subtle.encrypt(
-          { name: 'AES-GCM', iv: iv, additionalData: utf8Bytes(DEK_WRAP_AAD) },
-          kek,
-          rawDek
-        );
+
+    var decryptPromise = deriveKek(
+      p.currentPassword,
+      p.email,
+      p.envelope.salt,
+      p.envelope.iterations,
+      secretKey
+    )
+      .then(
+        function (oldKek) {
+          return api.subtle.decrypt(
+            { name: 'AES-GCM', iv: oldIv, additionalData: utf8Bytes(DEK_WRAP_AAD) },
+            oldKek,
+            oldCiphertext
+          );
+        },
+        function (err) {
+          if (
+            err &&
+            (err.code === 'INVALID_SECRET_KEY' ||
+              err.code === 'CRYPTO_UNAVAILABLE' ||
+              err.code === 'INVALID_VAULT')
+          ) {
+            throw err;
+          }
+          throw unlockError;
+        }
+      )
+      .then(function (plain) {
+        return new Uint8Array(plain);
       })
-      .then(function (wrapped) {
-        rawDek.fill(0);
-        return {
-          version: VAULT_VERSION,
-          alg: ALG,
-          kdf: KDF,
-          iterations: iterations,
-          salt: salt,
-          iv: bytesToBase64(iv),
-          ciphertext: bytesToBase64(new Uint8Array(wrapped)),
-        };
+      .catch(function (err) {
+        if (
+          err &&
+          (err.code === 'INVALID_SECRET_KEY' ||
+            err.code === 'CRYPTO_UNAVAILABLE' ||
+            err.code === 'INVALID_VAULT')
+        ) {
+          throw err;
+        }
+        throw unlockError;
       });
+
+    return decryptPromise.then(function (rawDek) {
+      if (rawDek.length !== DEK_BYTES) {
+        rawDek.fill(0);
+        throw unlockError;
+      }
+      var iterations = p.iterations || PBKDF2_ITERATIONS;
+      var newSalt;
+      var newIvBytes;
+      var newIvBase64;
+      try {
+        newSalt = p.salt || generateSalt();
+        if (base64ToBytes(newSalt).length !== SALT_BYTES) {
+          throw makeError('INVALID_VAULT', 'Invalid vault salt');
+        }
+        if (p.iv !== undefined && p.iv !== null) {
+          newIvBytes = base64ToBytes(String(p.iv));
+          if (newIvBytes.length !== IV_BYTES) {
+            throw makeError('INVALID_VAULT', 'Invalid vault IV');
+          }
+          newIvBase64 = String(p.iv);
+        } else {
+          newIvBytes = randomIv();
+          newIvBase64 = bytesToBase64(newIvBytes);
+        }
+      } catch (err) {
+        rawDek.fill(0);
+        throw err;
+      }
+      return deriveKek(p.newPassword, p.email, newSalt, iterations, secretKey)
+        .then(function (newKek) {
+          return api.subtle.encrypt(
+            { name: 'AES-GCM', iv: newIvBytes, additionalData: utf8Bytes(DEK_WRAP_AAD) },
+            newKek,
+            rawDek
+          );
+        })
+        .then(
+          function (wrapped) {
+            rawDek.fill(0);
+            return {
+              version: VAULT_VERSION,
+              alg: ALG,
+              kdf: KDF,
+              iterations: iterations,
+              salt: newSalt,
+              iv: newIvBase64,
+              ciphertext: bytesToBase64(new Uint8Array(wrapped)),
+            };
+          },
+          function (err) {
+            rawDek.fill(0);
+            throw err;
+          }
+        );
+    });
   }
 
   /**
@@ -579,54 +678,63 @@ define(function () {
   }
 
   /**
-   * Wrap the DEK with a fresh random device key and return the trusted-device
-   * localStorage record (version 1).
-   * @param {{secretKey: string, dekKey?: CryptoKey, dekBytes?: Uint8Array, envelope: object, deviceKey?: string}} params
+   * @param {unknown} marker
+   * @returns {boolean}
+   */
+  function isValidDeviceMarker(marker) {
+    if (!marker || typeof marker !== 'object' || Array.isArray(marker)) return false;
+    var keys = Object.keys(marker);
+    if (keys.length !== 2) return false;
+    if (!Object.prototype.hasOwnProperty.call(marker, 'version')) return false;
+    if (!Object.prototype.hasOwnProperty.call(marker, 'vaultFingerprint')) return false;
+    if (marker.version !== TRUSTED_DEVICE_VERSION) return false;
+    if (typeof marker.vaultFingerprint !== 'string' || !FINGERPRINT_RE.test(marker.vaultFingerprint)) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Build a legacy v1 trusted-device localStorage record (migration/fixtures
+   * only). Legacy records are read once for migration and then deleted.
+   * @param {{secretKey: string, dekBytes: Uint8Array, envelope?: object, vaultFingerprint?: string, deviceKey?: string}} params
    * @returns {Promise<object>}
    */
-  function createTrustedDeviceRecord(params, dekArg, envelopeArg) {
+  function createLegacyTrustedDeviceRecord(params) {
     var api;
     try {
       api = requireCrypto();
     } catch (err) {
       return Promise.reject(err);
     }
-    var p;
-    if (typeof params === 'string') {
-      p = { secretKey: params };
-      if (dekArg && typeof dekArg === 'object' && dekArg.algorithm) {
-        p.dekKey = dekArg;
-        p.envelope = envelopeArg || null;
-      } else if (dekArg && Object.prototype.toString.call(dekArg) === '[object Uint8Array]') {
-        p.dekBytes = dekArg;
-        p.envelope = envelopeArg || null;
-      } else if (dekArg && typeof dekArg === 'object' && dekArg.salt) {
-        p.envelope = dekArg;
-      } else if (envelopeArg) {
-        p.envelope = envelopeArg;
-      }
-    } else {
-      p = params || {};
-    }
+    var p = params || {};
     var canonical;
     try {
       canonical = normalizeSecretKey(p.secretKey);
     } catch (err) {
       return Promise.reject(err);
     }
-    var rawDek = p.dekBytes
-      ? new Uint8Array(p.dekBytes)
-      : getRawDekBytes(p.dekKey);
-    if (!rawDek || rawDek.length !== DEK_BYTES) {
+    var rawDek;
+    if (p.dekBytes !== undefined && p.dekBytes !== null) {
+      var isBytes =
+        p.dekBytes instanceof Uint8Array ||
+        Object.prototype.toString.call(p.dekBytes) === '[object Uint8Array]';
+      if (!isBytes || p.dekBytes.length !== DEK_BYTES) {
+        return Promise.reject(makeError('DEK_UNAVAILABLE', 'The vault data key is not available in memory'));
+      }
+      rawDek = new Uint8Array(p.dekBytes);
+    } else {
       return Promise.reject(makeError('DEK_UNAVAILABLE', 'The vault data key is not available in memory'));
     }
     var deviceKeyBytes;
     try {
       deviceKeyBytes = p.deviceKey ? base64ToBytes(p.deviceKey) : randomBytes(KEY_BYTES);
     } catch (err) {
+      rawDek.fill(0);
       return Promise.reject(makeError('INVALID_DEVICE', 'Invalid device key'));
     }
     if (deviceKeyBytes.length !== KEY_BYTES) {
+      rawDek.fill(0);
       return Promise.reject(makeError('INVALID_DEVICE', 'Invalid device key length'));
     }
     var iv = randomIv();
@@ -636,38 +744,46 @@ define(function () {
     return Promise.all([
       fingerprintPromise,
       api.subtle.importKey('raw', deviceKeyBytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']),
-    ]).then(function (parts) {
-      var fingerprint = parts[0];
-      var deviceKey = parts[1];
-      return api.subtle
-        .encrypt(
-          { name: 'AES-GCM', iv: iv, additionalData: utf8Bytes(DEVICE_WRAP_AAD) },
-          deviceKey,
-          rawDek
-        )
-        .then(function (wrapped) {
-          rawDek.fill(0);
-          return {
-            version: TRUSTED_DEVICE_VERSION,
-            secretKey: canonical,
-            deviceKey: bytesToBase64(deviceKeyBytes),
-            iv: bytesToBase64(iv),
-            wrappedDek: bytesToBase64(new Uint8Array(wrapped)),
-            vaultFingerprint: fingerprint,
-          };
-        });
-    });
+    ]).then(
+      function (parts) {
+        var fingerprint = parts[0];
+        var deviceKey = parts[1];
+        return api.subtle
+          .encrypt(
+            { name: 'AES-GCM', iv: iv, additionalData: utf8Bytes(DEVICE_WRAP_AAD) },
+            deviceKey,
+            rawDek
+          )
+          .then(function (wrapped) {
+            rawDek.fill(0);
+            return {
+              version: LEGACY_TRUSTED_DEVICE_VERSION,
+              secretKey: canonical,
+              deviceKey: bytesToBase64(deviceKeyBytes),
+              iv: bytesToBase64(iv),
+              wrappedDek: bytesToBase64(new Uint8Array(wrapped)),
+              vaultFingerprint: fingerprint,
+            };
+          });
+      },
+      function (err) {
+        rawDek.fill(0);
+        throw err;
+      }
+    );
   }
 
   /**
    * @param {unknown} record
    * @returns {boolean}
    */
-  function isValidTrustedDeviceRecord(record) {
+  function isValidLegacyTrustedDeviceRecord(record) {
     if (!record || typeof record !== 'object' || Array.isArray(record)) return false;
-    if (record.version !== TRUSTED_DEVICE_VERSION) return false;
+    if (record.version !== LEGACY_TRUSTED_DEVICE_VERSION) return false;
     if (typeof record.secretKey !== 'string' || !SECRET_KEY_RE.test(record.secretKey)) return false;
-    if (typeof record.vaultFingerprint !== 'string' || !FINGERPRINT_RE.test(record.vaultFingerprint)) return false;
+    if (typeof record.vaultFingerprint !== 'string' || !FINGERPRINT_RE.test(record.vaultFingerprint)) {
+      return false;
+    }
     var fields = [
       ['deviceKey', 32, 44],
       ['iv', 12, 16],
@@ -688,19 +804,20 @@ define(function () {
   }
 
   /**
-   * Unwrap the DEK from a trusted-device record without a password.
+   * Unwrap the DEK from a legacy v1 trusted-device record (migration only).
+   * Returns a non-extractable AES-GCM CryptoKey.
    * @param {object} record
    * @param {object|string} [envelopeOrFingerprint]
    * @returns {Promise<CryptoKey>}
    */
-  function unwrapTrustedDek(record, envelopeOrFingerprint) {
+  function unwrapLegacyTrustedDek(record, envelopeOrFingerprint) {
     var api;
     try {
       api = requireCrypto();
     } catch (err) {
       return Promise.reject(err);
     }
-    if (!isValidTrustedDeviceRecord(record)) {
+    if (!isValidLegacyTrustedDeviceRecord(record)) {
       return Promise.reject(makeError('TRUSTED_DEVICE_INVALID', 'Trusted device record is invalid.'));
     }
     var fingerprintPromise;
@@ -737,7 +854,9 @@ define(function () {
         .then(
           function (plain) {
             var bytes = new Uint8Array(plain);
-            if (bytes.length !== DEK_BYTES) throw makeError('TRUSTED_DEVICE_INVALID', 'Trusted device record is invalid.');
+            if (bytes.length !== DEK_BYTES) {
+              throw makeError('TRUSTED_DEVICE_INVALID', 'Trusted device record is invalid.');
+            }
             return importDekKey(bytes).then(function (key) {
               bytes.fill(0);
               return key;
@@ -857,6 +976,8 @@ define(function () {
     RECORD_AAD_PREFIX: RECORD_AAD_PREFIX,
     RECORD_FORMAT_VERSION: RECORD_FORMAT_VERSION,
     TRUSTED_DEVICE_STORAGE_KEY: TRUSTED_DEVICE_STORAGE_KEY,
+    LEGACY_TRUSTED_DEVICE_STORAGE_KEY: LEGACY_TRUSTED_DEVICE_STORAGE_KEY,
+    TRUSTED_DEVICE_VERSION: TRUSTED_DEVICE_VERSION,
     LEGACY_KEY_STORAGE_KEY: LEGACY_KEY_STORAGE_KEY,
     LEGACY_PBKDF2_ITERATIONS: LEGACY_PBKDF2_ITERATIONS,
     getCrypto: getCrypto,
@@ -876,16 +997,15 @@ define(function () {
     createVaultEnvelope: createVaultEnvelope,
     rewrapVaultEnvelope: rewrapVaultEnvelope,
     unwrapDek: unwrapDek,
-    getRawDekBytes: getRawDekBytes,
+    isValidDeviceMarker: isValidDeviceMarker,
     encryptRecord: encryptRecord,
     decryptRecord: decryptRecord,
     generateRecordId: generateRecordId,
     sha256Hex: sha256Hex,
     vaultFingerprint: vaultFingerprint,
-    createTrustedDeviceRecord: createTrustedDeviceRecord,
-    isValidTrustedDeviceRecord: isValidTrustedDeviceRecord,
-    validateTrustedDeviceRecord: isValidTrustedDeviceRecord,
-    unwrapTrustedDek: unwrapTrustedDek,
+    createLegacyTrustedDeviceRecord: createLegacyTrustedDeviceRecord,
+    isValidLegacyTrustedDeviceRecord: isValidLegacyTrustedDeviceRecord,
+    unwrapLegacyTrustedDek: unwrapLegacyTrustedDek,
     legacyDeriveKey: legacyDeriveKey,
     // compatibility aliases for the legacy v2 helpers
     deriveKey: legacyDeriveKey,

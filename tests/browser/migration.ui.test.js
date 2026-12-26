@@ -253,4 +253,27 @@ describe('010 legacy migration — browser acceptance', () => {
     expect(env.db.query("SELECT value FROM app_meta WHERE key = 'data_migration'").get().value).toBe('done');
     expect(env.db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
   }, 40000);
+
+  test('migration works with the device store unsupported and remembers nothing', async () => {
+    const { db } = await legacyDb();
+    const env = await createEnv({ hash: '#/login', db, auth: false, deviceStoreSupported: false });
+    await env.waitFor(() => env.$('#login-form'), { label: 'login form' });
+    fillLogin(env, PASSWORD);
+    await env.waitFor(() => env.$('#recovery-kit-modal'), { label: 'migration recovery kit', timeout: 12000 });
+    const remember = env.$('#recovery-kit-remember');
+    expect(remember.disabled).toBe(true);
+    expect(remember.checked).toBe(false);
+    expect(env.$('#recovery-kit-remember-unavailable').textContent.trim()).toBe(
+      'Remembering this device is not available in this browser.'
+    );
+    env.click(env.$('#recovery-kit-download'));
+    await env.waitFor(() => env.$('#recovery-kit-confirm').disabled === false, { label: 'Continue enabled' });
+    env.click(env.$('#recovery-kit-confirm'));
+    await env.waitFor(() => env.$('#nav-user-email'), { label: 'migration completes', timeout: 12000 });
+    await env.waitFor(() => env.$('#report-year'), { label: 'report rendered', timeout: 8000 });
+    expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.window.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
+    expect(env.db.query("SELECT value FROM app_meta WHERE key = 'data_migration'").get().value).toBe('done');
+  }, 40000);
 });

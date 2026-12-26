@@ -1,7 +1,8 @@
 /**
- * Settings view: account sessions, device controls, recovery-kit download,
- * account settings (currency + inactivity), appearance, password change and
- * the danger zone (delete data / delete account).
+ * Settings view: account sessions, device controls, account settings
+ * (currency + inactivity), appearance, password change and the danger zone
+ * (delete data / delete account). The recovery kit is only shown/downloaded
+ * once in the setup/migration modal.
  */
 define([
   '../api',
@@ -9,9 +10,9 @@ define([
   '../util/toast',
   '../util/format',
   '../util/delete-data',
+  '../util/crypto',
   '../components/vault',
   '../components/encrypted-store',
-  '../components/recovery-kit',
   '../components/account-settings',
   '../components/modal-focus',
   '../util/theme',
@@ -28,9 +29,9 @@ define([
   toast,
   format,
   deleteDataUtil,
+  crypto,
   vault,
   store,
-  recoveryKit,
   accountSettings,
   modalFocus,
   theme,
@@ -166,6 +167,7 @@ define([
       sessions: sessions,
       forgetDisabled: !state.remembered,
       deviceStatus: state.remembered ? REMEMBERED_STATUS : NOT_REMEMBERED_STATUS,
+      needsSecretKey: !vault.getSecretKey(),
       currencyOptions: currencyOptions(settings.currency),
       idleTimeoutOptions: idleTimeoutOptions(settings.idleTimeoutMinutes),
       themeOptions: themeOptions(themePref),
@@ -348,24 +350,60 @@ define([
       var cancel = modalEl.querySelector('#forget-device-cancel');
       var confirm = modalEl.querySelector('#forget-device-confirm');
       var errorBox = modalEl.querySelector('#forget-device-error');
-      if (cancel) cancel.addEventListener('click', function () { modal.hide(); });
+      var busy = false;
+      if (cancel) {
+        cancel.addEventListener('click', function () {
+          if (!busy) modal.hide();
+        });
+      }
       var closeBtn = modalEl.querySelector('.btn-close');
-      if (closeBtn) closeBtn.addEventListener('click', function () { modal.hide(); });
+      if (closeBtn) {
+        closeBtn.addEventListener('click', function () {
+          if (!busy) modal.hide();
+        });
+      }
       if (!confirm) return;
+
+      function showError(message) {
+        if (!errorBox) return;
+        errorBox.innerHTML =
+          '<div class="alert alert-danger py-2">' + escapeHtml(message) + '</div>';
+      }
+
+      function finishFailure() {
+        busy = false;
+        setButtonBusy(confirm, 'Forget device', false);
+        showError('Could not forget this device. Check browser storage settings and try again.');
+        toast.show('Could not forget this device.');
+      }
+
       confirm.addEventListener('click', function () {
-        var removed = vault.forgetDevice();
-        if (!removed) {
-          if (errorBox) {
-            errorBox.innerHTML =
-              '<div class="alert alert-danger py-2">Could not forget this device. Check browser storage settings and try again.</div>';
-          }
-          toast.show('Could not forget this device.');
-          return;
+        if (busy) return;
+        busy = true;
+        if (errorBox) errorBox.innerHTML = '';
+        setButtonBusy(confirm, 'Forget device', true);
+        var promise;
+        try {
+          promise = Promise.resolve(vault.forgetDevice());
+        } catch (err) {
+          promise = Promise.resolve(false);
         }
-        state.remembered = false;
-        modal.hide();
-        render();
-        toast.show('This device was forgotten');
+        promise.then(
+          function (removed) {
+            if (!removed) {
+              finishFailure();
+              return;
+            }
+            busy = false;
+            state.remembered = false;
+            modal.hide();
+            render();
+            toast.show('This device was forgotten');
+          },
+          function () {
+            finishFailure();
+          }
+        );
       });
     });
   }
@@ -375,6 +413,7 @@ define([
     var currentInput = el.querySelector('#current-password');
     var newInput = el.querySelector('#new-password');
     var confirmInput = el.querySelector('#confirm-password');
+    var secretInput = el.querySelector('#change-password-secret-key');
     var errorBox = el.querySelector('#change-password-error');
     var submit = el.querySelector('#change-password-submit');
     var current = currentInput ? currentInput.value : '';
@@ -405,11 +444,21 @@ define([
       return;
     }
 
+    var secretKey = vault.getSecretKey();
+    if (!secretKey) {
+      try {
+        secretKey = crypto.normalizeSecretKey(secretInput ? secretInput.value : '');
+      } catch (err) {
+        fail('Secret Key must be 32 hexadecimal characters.');
+        return;
+      }
+    }
+
     state.passwordBusy = true;
     setButtonBusy(submit, 'Change password', true);
     var envelope = null;
     vault
-      .preparePasswordChange(next)
+      .preparePasswordChange(current, next, secretKey)
       .then(function (env) {
         envelope = env;
         return api.account.changePassword({
@@ -427,6 +476,7 @@ define([
         if (currentInput) currentInput.value = '';
         if (newInput) newInput.value = '';
         if (confirmInput) confirmInput.value = '';
+        if (secretInput) secretInput.value = '';
         if (errorBox) errorBox.innerHTML = '';
         toast.show('Password changed');
         return refreshSessions();
@@ -436,7 +486,9 @@ define([
         setButtonBusy(submit, 'Change password', false);
         var code = err && err.code;
         var message = err && err.message ? err.message : 'Could not change password';
-        if (code === 'INVALID_PASSWORD' && /current password/i.test(message)) {
+        if (code === 'UNLOCK_FAILED') {
+          message = 'Current password or Secret Key is incorrect.';
+        } else if (code === 'INVALID_PASSWORD' && /current password/i.test(message)) {
           message = 'Current password is incorrect.';
         }
         fail(message);
@@ -593,16 +645,21 @@ define([
         api.account
           .delete({ password: password })
           .then(function () {
+            var forgetPromise;
             try {
-              vault.forgetDevice();
+              forgetPromise = Promise.resolve(vault.forgetDevice());
             } catch (err) {
-              /* best effort */
+              forgetPromise = Promise.resolve(false);
             }
-            vault.lock();
-            store.clear();
-            session.clear();
-            session.clearNotice();
-            return session.refresh().catch(function () {});
+            return forgetPromise
+              .catch(function () {})
+              .then(function () {
+                vault.lock();
+                store.clear();
+                session.clear();
+                session.clearNotice();
+                return session.refresh().catch(function () {});
+              });
           })
           .then(function () {
             busy = false;
@@ -716,25 +773,6 @@ define([
     wireNewCards();
     var retry = el.querySelector('#settings-retry');
     if (retry) retry.addEventListener('click', load);
-    var download = el.querySelector('#download-recovery-kit-button');
-    if (download) {
-      download.addEventListener('click', function () {
-        var secretKey = vault.getSecretKey();
-        if (!secretKey) {
-          toast.show('Secret Key is not available.');
-          return;
-        }
-        try {
-          recoveryKit.download({
-            email: state.email || vault.getEmail(),
-            secretKey: secretKey,
-          });
-          toast.show('Recovery kit downloaded');
-        } catch (err) {
-          toast.show('Could not download recovery kit.');
-        }
-      });
-    }
     Array.prototype.forEach.call(el.querySelectorAll('tr[data-session-id]'), function (row) {
       var id = row.getAttribute('data-session-id');
       var target = findSession(id);

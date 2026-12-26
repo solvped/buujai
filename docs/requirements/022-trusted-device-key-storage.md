@@ -657,6 +657,11 @@ Test harness injects a fake via the AMD loader values (see §Testing).
   §Acceptance criteria. Update `settings.ui.test.js` card-order/settings
   assertions and remove the old Settings recovery-kit download test (the
   setup/migration modal download stays tested in `vault.ui.test.js`).
+- Per `021`, the happy-dom `createEnv` harness and e2e `startAppServer`
+  disable the general request rate limiter by default (`requestLimits: {
+  enabled: false }`; limiter-specific tests opt in with explicit limits), so
+  repeated full reloads in browser/e2e tests don't need sleeps; production
+  defaults stay on.
 - `[browser-manual]`: none.
 
 ## Task breakdown

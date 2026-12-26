@@ -39,6 +39,7 @@ const VALID_IDS = [
   'reports-live-updates',
   'security-headers',
   'theme-dark-mode',
+  'trusted-device-key-storage',
   'ux-refinements',
 ];
 

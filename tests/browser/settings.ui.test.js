@@ -40,7 +40,6 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     expect(Array.from(env.$('#settings-view').children).map((el) => el.id)).toEqual([
       'settings-alert',
       'sessions-card',
-      'recovery-kit-card',
       'account-settings-card',
       'appearance-card',
       'password-card',
@@ -74,8 +73,9 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
       expect(cells[2].textContent.trim()).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
     }
     expect(env.$('#sessions-card').textContent).toContain(
-      "Sign out ends that session. Forget device clears that browser's stored Secret Key — immediately on this browser, or the next time another browser connects."
+      "Sign out ends that session. Forget device clears that browser's stored device key — immediately on this browser, or the next time another browser connects."
     );
+    expect(env.$('#sessions-card').textContent).not.toContain('stored Secret Key');
     for (const row of rows) {
       const buttons = Array.from(row.querySelectorAll('.btn-group.btn-group-sm button'));
       expect(buttons).toHaveLength(2);
@@ -176,8 +176,9 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     expect(env.$('#forget-device-modal .modal-title').textContent.trim()).toBe('Forget device?');
     expect(env.$('#forget-device-confirm').textContent.trim()).toBe('Forget device');
     expect(env.window.localStorage.getItem(key)).toBeTruthy();
-    expect(env.$('#forget-device-modal').textContent).toContain('Secret Key and encrypted data key');
+    expect(env.$('#forget-device-modal').textContent).toContain('encrypted data key and device key');
     expect(env.$('#forget-device-modal').textContent).toContain('recovery kit');
+    expect(env.$('#forget-device-modal').textContent).not.toContain('Secret Key and encrypted data key');
     const toastCountBefore = env.$$('.toast-body').length;
     env.click(env.$('#forget-device-cancel'));
     await env.waitFor(() => env.$('#forget-device-modal') === null, { label: 'forget modal canceled' });
@@ -187,8 +188,10 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
 
     env.click(env.$('#forget-device-button'));
     await env.waitFor(() => env.$('#forget-device-modal'), { label: 'forget warning modal again' });
+    expect(env.deviceStore.getRecord()).toBeTruthy();
     env.click(env.$('#forget-device-confirm'));
-    await env.waitFor(() => env.window.localStorage.getItem(key) === null, { label: 'trusted device removed' });
+    expect(env.window.localStorage.getItem(key)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
     await env.waitFor(() => env.$('#forget-device-modal') === null, { label: 'forget modal closed' });
     await env.waitFor(() => env.$('#forget-device-button').disabled === true, { label: 'forget disabled' });
     expect(env.$('#device-status').textContent.trim()).toBe(
@@ -204,31 +207,66 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     });
   }, 20000);
 
-  test('Recovery kit card downloads locally from in-memory Secret Key with no network and toasts', async () => {
+  test('Settings has no recovery-kit card, download button or prompt modal', async () => {
     const db = await sessionDb();
     const env = await createEnv({ hash: '#/settings', db });
-    await env.waitFor(() => env.$('#recovery-kit-card'), { label: 'recovery kit card' });
-    const recoveryKit = env.loader.load('components/recovery-kit');
-    const originalDownload = recoveryKit.download;
-    const captured = [];
-    recoveryKit.download = function (opts) {
-      const result = originalDownload(opts);
-      captured.push({ opts: opts, result: result });
-      return result;
+    await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'settings loaded' });
+    expect(env.$('#recovery-kit-card')).toBeNull();
+    expect(env.$('#download-recovery-kit-button')).toBeNull();
+    expect(env.$('#recovery-kit-prompt-modal')).toBeNull();
+    expect(env.$('#recovery-kit-prompt-input')).toBeNull();
+    expect(env.$('#recovery-kit-prompt-error')).toBeNull();
+    expect(env.$('#recovery-kit-prompt-cancel')).toBeNull();
+    expect(env.$('#recovery-kit-prompt-confirm')).toBeNull();
+    expect(env.$('#settings-view').querySelector('#recovery-kit-modal')).toBeNull();
+    const order = Array.from(env.$('#settings-view').children).map((el) => el.id);
+    expect(order.indexOf('recovery-kit-card')).toBe(-1);
+    expect(order).toEqual([
+      'settings-alert',
+      'sessions-card',
+      'account-settings-card',
+      'appearance-card',
+      'password-card',
+      'danger-zone-card',
+      'settings-modals',
+    ]);
+  }, 20000);
+
+  test('Forget device modal stays busy until the async forget resolves', async () => {
+    const db = await sessionDb();
+    const env = await createEnv({ hash: '#/settings', db });
+    await env.waitFor(() => env.$('#forget-device-button') && !env.$('#forget-device-button').disabled, {
+      label: 'forget device enabled',
+    });
+    const vault = env.loader.load('components/vault');
+    const originalForget = vault.forgetDevice;
+    let resolveForget;
+    let called = 0;
+    vault.forgetDevice = function () {
+      called += 1;
+      const real = originalForget();
+      return new Promise(function (resolve) {
+        resolveForget = function () {
+          real.then(resolve, function () {
+            resolve(false);
+          });
+        };
+      });
     };
-    const callsBefore = env.fetchLog.length;
     try {
-      env.click(env.$('#download-recovery-kit-button'));
+      env.click(env.$('#forget-device-button'));
+      await env.waitFor(() => env.$('#forget-device-modal'), { label: 'forget modal' });
+      env.click(env.$('#forget-device-confirm'));
+      expect(called).toBe(1);
+      expect(env.$('#forget-device-confirm').disabled).toBe(true);
+      expect(env.$('#forget-device-confirm').querySelector('.spinner-border')).toBeTruthy();
+      expect(env.$('#forget-device-modal')).toBeTruthy();
+      resolveForget();
+      await env.waitFor(() => env.$('#forget-device-modal') === null, { label: 'forget modal closed' });
+      expect(env.$('#forget-device-button').disabled).toBe(true);
     } finally {
-      recoveryKit.download = originalDownload;
+      vault.forgetDevice = originalForget;
     }
-    await env.waitFor(() => toastTexts(env).includes('Recovery kit downloaded'), { label: 'download toast' });
-    expect(env.fetchLog.length).toBe(callsBefore);
-    expect(captured).toHaveLength(1);
-    expect(captured[0].result.filename).toBe('buujai-recovery-kit.txt');
-    expect(captured[0].result.text).toContain(EMAIL);
-    expect(captured[0].result.text).toContain(env.fixture.secretKey);
-    expect(captured[0].result.text).toContain(clientCrypto.formatSecretKey(env.fixture.secretKey));
   }, 20000);
 
   test('non-current Forget device opens warning modal, cancels cleanly, confirm tombstones session and clears target browser', async () => {
@@ -250,8 +288,9 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     expect(env.$('#session-forget-target').textContent).toBe('Mozilla/5.0 Remote Forgettable');
     const modalText = env.$('#session-forget-modal').textContent.replace(/\s+/g, ' ');
     expect(modalText).toContain('This browser will be signed out');
-    expect(modalText).toContain('stored Secret Key');
+    expect(modalText).toContain('stored device key');
     expect(modalText).toContain('next time it connects');
+    expect(modalText).not.toContain('stored Secret Key');
     expect(
       env.fetchLog.filter((f) => f.method === 'POST' && f.url === '/api/sessions/' + other.id + '/forget').length
     ).toBe(forgetCallsBefore);
