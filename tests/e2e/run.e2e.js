@@ -82,6 +82,7 @@ export async function discoverScenarios(dir = DEFAULT_SCENARIOS_DIR) {
       id: scenario.id,
       title: String(scenario.title || ''),
       run: scenario.run,
+      browsers: Array.isArray(scenario.browsers) ? scenario.browsers.map(String) : null,
       file,
     });
   }
@@ -389,6 +390,18 @@ export async function main(argv, opts = {}) {
   const results = [];
   try {
     for (const scenario of selected) {
+      if (scenario.browsers && scenario.browsers.indexOf(config.browser) === -1) {
+        const skipResult = {
+          id: scenario.id,
+          title: scenario.title,
+          status: 'skip',
+          durationMs: 0,
+          reason: 'requires ' + scenario.browsers.join(', '),
+        };
+        results.push(skipResult);
+        stdout.write(formatScenarioLine(skipResult, { secrets: Array.from(secrets) }) + '\n');
+        continue;
+      }
       const result = await runScenario(scenario, { browser, config, runDir, secrets });
       results.push(result);
       stdout.write(formatScenarioLine(result, { secrets: Array.from(secrets) }) + '\n');

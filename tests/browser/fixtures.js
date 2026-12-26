@@ -8,6 +8,11 @@
  */
 
 import { FIXTURE_PASSWORD } from './env.js';
+import { hashPassword } from '../../src/server/services/auth.js';
+import { generateRecoveryCodes } from '../../src/server/services/recovery-codes.js';
+import { encodeBase64Url } from '../../src/server/services/webauthn.js';
+import { createSoftAuthenticator } from '../helpers/webauthn.js';
+import { registerSeededCredential } from './webauthn-fixtures.js';
 import {
   clientCrypto,
   defaultEmailForDb,
@@ -487,4 +492,101 @@ export async function seedLegacyV2Vault(db, rules, password = FIXTURE_PASSWORD) 
 
 export async function seedLegacyVault(env, rules, password = FIXTURE_PASSWORD) {
   return seedLegacyV2Vault(env.db, rules, password);
+}
+
+/**
+ * Seed a passkey-mode account: user row with `password_hash=''`, a WebAuthn
+ * user handle, one real test credential (public key stored, private key
+ * registered for browser fake authenticators on this db) and 10 recovery
+ * codes. Returns the authenticator/key info + plaintext codes.
+ * @param {import('bun:sqlite').Database} db
+ * @param {{email?: string, userHandle?: string, name?: string, transports?: string[], backedUp?: boolean, alg?: string, recoveryCodes?: boolean}} [opts]
+ */
+export async function seedPasskeyUser(db, opts = {}) {
+  const email = String(opts.email || 'test@example.com').trim().toLowerCase();
+  const userHandleBytes = new Uint8Array(16);
+  crypto.getRandomValues(userHandleBytes);
+  const userHandle = opts.userHandle || encodeBase64Url(userHandleBytes);
+  const authenticator = createSoftAuthenticator({ origin: 'http://localhost', rpId: 'localhost' });
+  const challenge = encodeBase64Url(new Uint8Array(32));
+  const reg = authenticator.register({
+    challenge,
+    userHandle,
+    rpId: 'localhost',
+    origin: 'http://localhost',
+    alg: opts.alg || 'ES256',
+    backedUp: !!opts.backedUp,
+    transports: opts.transports || ['internal'],
+    name: opts.name || 'Passkey',
+    email,
+  });
+  const now = new Date().toISOString();
+  const existing = db.query('SELECT * FROM users ORDER BY id LIMIT 1').get();
+  let userId;
+  if (existing) {
+    userId = existing.id;
+    db.query("UPDATE users SET email = ?, password_hash = '', webauthn_user_handle = ? WHERE id = ?").run(
+      email,
+      userHandle,
+      userId
+    );
+  } else {
+    const inserted = db
+      .query("INSERT INTO users (email, password_hash, created_at, webauthn_user_handle) VALUES (?, '', ?, ?)")
+      .run(email, now, userHandle);
+    userId = Number(inserted.lastInsertRowid);
+  }
+  const insertedCred = db
+    .query(
+      `INSERT INTO webauthn_credentials
+         (user_id, credential_id, public_key, alg, sign_count, transports, name, aaguid, backed_up, created_at, last_used_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+    )
+    .run(
+      userId,
+      reg.credentialId,
+      encodeBase64Url(reg.publicKeyCoseBytes),
+      reg.alg,
+      reg.signCount || 0,
+      (opts.transports || ['internal']).join(','),
+      opts.name || 'Passkey',
+      reg.aaguid,
+      opts.backedUp ? 1 : 0,
+      now
+    );
+  let recoveryCodes = [];
+  if (opts.recoveryCodes !== false) {
+    recoveryCodes = db.transaction(() => generateRecoveryCodes(db, userId, now))();
+  }
+  registerSeededCredential(db, authenticator.snapshotCredential(reg.credentialId));
+  return {
+    user: db.query('SELECT * FROM users WHERE id = ?').get(userId),
+    userId,
+    userHandle,
+    credentialId: reg.credentialId,
+    credentialRowId: Number(insertedCred.lastInsertRowid),
+    recoveryCodes,
+    authenticator,
+  };
+}
+
+/**
+ * Seed a legacy password-mode account (no passkeys).
+ * @param {import('bun:sqlite').Database} db
+ * @param {{email?: string, password?: string}} [opts]
+ */
+export async function seedLegacyPasswordUser(db, opts = {}) {
+  const email = String(opts.email || 'test@example.com').trim().toLowerCase();
+  const password = opts.password || FIXTURE_PASSWORD;
+  const passwordHash = await hashPassword(password);
+  const existing = db.query('SELECT * FROM users ORDER BY id LIMIT 1').get();
+  if (existing) {
+    db.query('UPDATE users SET email = ?, password_hash = ? WHERE id = ?').run(email, passwordHash, existing.id);
+    return db.query('SELECT * FROM users WHERE id = ?').get(existing.id);
+  }
+  const now = new Date().toISOString();
+  const inserted = db
+    .query('INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)')
+    .run(email, passwordHash, now);
+  return db.query('SELECT * FROM users WHERE id = ?').get(Number(inserted.lastInsertRowid));
 }

@@ -129,10 +129,10 @@ function create009Schema(db) {
 const NOW = '2026-03-01T10:00:00.000Z';
 
 describe('010 server schema upgrade framework', () => {
-  test('fresh database applies migrations 1-7 and drops empty legacy tables', () => {
+  test('fresh database applies migrations 1-8 and drops empty legacy tables', () => {
     const db = openDatabase(':memory:');
     const migrations = db.query('SELECT * FROM schema_migrations ORDER BY version').all();
-    expect(migrations.map((m) => m.version)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(migrations.map((m) => m.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(migrations.map((m) => m.name)).toEqual([
       'baseline',
       'pii-redaction',
@@ -141,7 +141,20 @@ describe('010 server schema upgrade framework', () => {
       'session-forget',
       'session-idle-timeout',
       'auth-lockout',
+      'passkeys',
     ]);
+    const passkeyUserCols = db.query('PRAGMA table_info(users)').all().map((c) => c.name);
+    expect(passkeyUserCols).toContain('webauthn_user_handle');
+    const passkeySessionColsInfo = db.query('PRAGMA table_info(sessions)').all();
+    const passkeySessionCols = passkeySessionColsInfo.map((c) => c.name);
+    expect(passkeySessionCols).toContain('recovery_login');
+    const recoveryLoginCol = passkeySessionColsInfo.find((c) => c.name === 'recovery_login');
+    expect(recoveryLoginCol.notnull).toBe(1);
+    expect(Number(recoveryLoginCol.dflt_value)).toBe(0);
+    const tablesForPasskeys = tableNames(db);
+    expect(tablesForPasskeys).toContain('webauthn_credentials');
+    expect(tablesForPasskeys).toContain('webauthn_challenges');
+    expect(tablesForPasskeys).toContain('recovery_codes');
     const userColsInfo = db.query('PRAGMA table_info(users)').all();
     const idleCol = userColsInfo.find((c) => c.name === 'idle_timeout_minutes');
     expect(idleCol).toBeTruthy();
@@ -252,7 +265,7 @@ describe('010 server schema upgrade framework', () => {
       expect(db.query('SELECT COUNT(*) AS c FROM transactions').get().c).toBe(1);
       expect(db.query('SELECT COUNT(*) AS c FROM redaction_vault').get().c).toBe(1);
       expect(db.query("SELECT value FROM app_meta WHERE key = 'data_migration'").get().value).toBe('pending');
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(7);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
       db.close();
     } finally {
       cleanup(dir);
@@ -299,7 +312,7 @@ describe('010 server schema upgrade framework', () => {
       db = openDatabase(file);
       db.close();
       db = openDatabase(file);
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(7);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
       expect(tableNames(db)).not.toContain('transactions');
       db.close();
     } finally {
@@ -350,12 +363,12 @@ describe('010 server schema upgrade framework', () => {
       expect(row.revoked_at).toBeNull();
       expect(row.revoked_forget).toBe(0);
       expect(db.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBe(30);
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(7);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
       db.close();
 
       const reopened = openDatabase(file);
       expect(reopened.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
-      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(7);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
       reopened.close();
     } finally {
       cleanup(dir);
@@ -413,12 +426,12 @@ describe('010 server schema upgrade framework', () => {
       expect(row.revoked_at).toBeNull();
       expect(row.revoked_forget).toBe(0);
       expect(db.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBe(30);
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(7);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
       db.close();
 
       const reopened = openDatabase(file);
       expect(reopened.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
-      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(7);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
       expect(reopened.query('SELECT revoked_at, revoked_forget FROM sessions').get()).toEqual({
         revoked_at: null,
         revoked_forget: 0,
@@ -473,13 +486,13 @@ describe('010 server schema upgrade framework', () => {
       expect(cols).toContain('idle_timeout_minutes');
       expect(db.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBe(30);
       expect(db.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(7);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
       expect(db.query("SELECT name FROM schema_migrations WHERE version = 6").get().name).toBe('session-idle-timeout');
       db.close();
 
       const reopened = openDatabase(file);
       expect(reopened.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
-      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(7);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
       expect(reopened.query('SELECT idle_timeout_minutes FROM users WHERE email = ?').get('old@example.com').idle_timeout_minutes).toBe(30);
       // An intentional Never (NULL) value survives a reopen untouched.
       reopened.query("UPDATE users SET idle_timeout_minutes = NULL WHERE email = 'old@example.com'").run();
@@ -549,13 +562,98 @@ describe('010 server schema upgrade framework', () => {
       const migrations = db.query('SELECT version, name FROM schema_migrations ORDER BY version').all();
       expect(migrations.slice(0, 6)).toEqual(prior.map((m) => ({ version: m[0], name: m[1] })));
       expect(migrations[6]).toEqual({ version: 7, name: 'auth-lockout' });
-      expect(migrations.length).toBe(7);
+      expect(migrations[7]).toEqual({ version: 8, name: 'passkeys' });
+      expect(migrations.length).toBe(8);
       db.close();
 
       const reopened = openDatabase(file);
-      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(7);
+      expect(reopened.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(8);
       expect(reopened.query('SELECT * FROM users WHERE email = ?').get('old@example.com').failed_login_attempts).toBe(0);
       reopened.close();
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('migration 8 adds passkey tables/columns to a version-7 database and preserves rows', () => {
+    const { dir, file } = tempDbPath();
+    try {
+      const raw = new Database(file, { create: true });
+      raw.run('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)');
+      const prior = [
+        [1, 'baseline'],
+        [2, 'pii-redaction'],
+        [3, 'zero-knowledge-store'],
+        [4, 'account-sessions'],
+        [5, 'session-forget'],
+        [6, 'session-idle-timeout'],
+        [7, 'auth-lockout'],
+      ];
+      for (const m of prior) {
+        raw.query('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(m[0], m[1], NOW);
+      }
+      raw.run(`CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        idle_timeout_minutes INTEGER DEFAULT 30,
+        failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+        locked_until TEXT
+      )`);
+      raw.run(`CREATE TABLE sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE,
+        user_agent TEXT NOT NULL DEFAULT 'Unknown browser',
+        last_seen_at TEXT,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        revoked_forget INTEGER NOT NULL DEFAULT 0
+      )`);
+      raw.query("INSERT INTO users (email, password_hash, created_at) VALUES ('old@example.com', 'hash', ?)").run(NOW);
+      raw
+        .query(
+          "INSERT INTO sessions (user_id, token_hash, user_agent, last_seen_at, created_at, expires_at) VALUES (1, 'token-hash-marker', 'Old Browser', ?, ?, ?)"
+        )
+        .run('2026-03-02T11:00:00.000Z', '2026-03-02T11:00:00.000Z', '2027-03-02T11:00:00.000Z');
+      raw.close();
+
+      const db = openDatabase(file);
+      const userCols = db.query('PRAGMA table_info(users)').all().map((c) => c.name);
+      expect(userCols).toContain('webauthn_user_handle');
+      const user = db.query('SELECT * FROM users WHERE email = ?').get('old@example.com');
+      expect(user.webauthn_user_handle).toBeNull();
+      const session = db.query('SELECT * FROM sessions WHERE token_hash = ?').get('token-hash-marker');
+      expect(session.recovery_login).toBe(0);
+      const tables = tableNames(db);
+      expect(tables).toContain('webauthn_credentials');
+      expect(tables).toContain('webauthn_challenges');
+      expect(tables).toContain('recovery_codes');
+      const credCols = db.query('PRAGMA table_info(webauthn_credentials)').all().map((c) => c.name);
+      expect(credCols).toEqual([
+        'id',
+        'user_id',
+        'credential_id',
+        'public_key',
+        'alg',
+        'sign_count',
+        'transports',
+        'name',
+        'aaguid',
+        'backed_up',
+        'created_at',
+        'last_used_at',
+      ]);
+      const challengeCols = db.query('PRAGMA table_info(webauthn_challenges)').all().map((c) => c.name);
+      expect(challengeCols).toEqual(['id', 'challenge', 'purpose', 'user_id', 'created_at', 'expires_at']);
+      const codeCols = db.query('PRAGMA table_info(recovery_codes)').all().map((c) => c.name);
+      expect(codeCols).toEqual(['id', 'user_id', 'code_id', 'secret_hash', 'used_at', 'created_at']);
+      const migrations = db.query('SELECT version, name FROM schema_migrations ORDER BY version').all();
+      expect(migrations[7]).toEqual({ version: 8, name: 'passkeys' });
+      expect(migrations.length).toBe(8);
+      db.close();
     } finally {
       cleanup(dir);
     }

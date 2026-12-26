@@ -256,7 +256,9 @@ CLI (`tests/e2e/run.e2e.js`):
 - Per scenario (isolated, in order):
   1. `startAppServer()`: `openDatabase(':memory:')`,
      `createFetchHandler(db)`, `Bun.serve({ hostname: '127.0.0.1', port: 0,
-     fetch })`; `baseURL = 'http://127.0.0.1:' + server.port`.
+     fetch })`; `baseURL = 'http://localhost:' + server.port` (loopback stays
+     `127.0.0.1`; `localhost` is used as the URL/RP ID so Chromium WebAuthn
+     accepts passkey ceremonies, `023`).
   2. Fresh `browser.newContext({ viewport: { width: 1280, height: 800 },
      locale: 'en-US', timezoneId: 'UTC', colorScheme: 'light' })` and new page.
   3. Attach listeners:

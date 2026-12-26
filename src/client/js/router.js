@@ -24,14 +24,14 @@ define(
     './components/account-settings',
     './components/modal-focus',
     './components/idle',
+    './components/vault-reset-modal',
+    './components/step-up',
     './api',
-    'bootstrap',
     'hbs!templates/partials/source-link',
     'hbs!templates/partials/app-nav',
     'hbs!templates/partials/app-topbar',
     'hbs!templates/vault-corrupt',
     'hbs!templates/vault-unsupported',
-    'hbs!templates/vault-reset-modal',
   ],
   function (
     importView,
@@ -49,14 +49,14 @@ define(
     accountSettings,
     modalFocus,
     idle,
+    vaultResetModal,
+    stepUp,
     api,
-    bootstrap,
     sourceLinkTpl,
     appNavTpl,
     appTopbarTpl,
     corruptTpl,
-    unsupportedTpl,
-    resetModalTpl
+    unsupportedTpl
   ) {
     'use strict';
 
@@ -293,6 +293,7 @@ define(
       }
       if (!remote) writeLogoutStorage(info && info.at !== undefined ? info.at : Date.now());
       function finish() {
+        stepUp.clearRecoveryGrant();
         vault.lock();
         store.clear();
         session.clear();
@@ -327,6 +328,7 @@ define(
         .logout()
         .catch(function () {})
         .then(function () {
+          stepUp.clearRecoveryGrant();
           vault.lock();
           store.clear();
           session.clear();
@@ -359,6 +361,7 @@ define(
     function handleForgotten() {
       stopWatcher();
       stopIdle();
+      stepUp.clearRecoveryGrant();
       forgetLocalDeviceBestEffort();
       vault.lock();
       store.clear();
@@ -369,6 +372,7 @@ define(
     function handleSessionEnded() {
       stopWatcher();
       stopIdle();
+      stepUp.clearRecoveryGrant();
       vault.lock();
       store.clear();
       session.clear();
@@ -378,6 +382,7 @@ define(
     function handleSetupRequired() {
       stopWatcher();
       stopIdle();
+      stepUp.clearRecoveryGrant();
       forgetLocalDeviceBestEffort();
       vault.lock();
       store.clear();
@@ -409,6 +414,7 @@ define(
         if (!session.getState().authenticated) return;
         stopWatcher();
         stopIdle();
+        stepUp.clearRecoveryGrant();
         vault.lock();
         store.clear();
         session.clear();
@@ -528,92 +534,22 @@ define(
         var state = session.getState();
         var prefilledEmail =
           (state && state.user && state.user.email) || vault.getEmail() || '';
-        var holder = document.createElement('div');
-        holder.innerHTML = resetModalTpl({ email: prefilledEmail });
-        var modalEl = holder.firstElementChild;
-        document.body.appendChild(modalEl);
-        var modal = new bootstrap.Modal(modalEl);
-        modalEl.addEventListener('hidden.bs.modal', function () {
-          if (modalEl.parentNode) modalEl.parentNode.removeChild(modalEl);
-        });
-        var emailInput = modalEl.querySelector('#vault-reset-email');
-        var passwordInput = modalEl.querySelector('#vault-reset-password');
-        var errorBox = modalEl.querySelector('#vault-reset-error');
-        var cancel = modalEl.querySelector('#vault-reset-cancel');
-        var confirm = modalEl.querySelector('#vault-reset-confirm');
-        var resetBusy = false;
-
-        function setModalError(message) {
-          if (!errorBox) return;
-          if (message) {
-            errorBox.textContent = message;
-            errorBox.classList.remove('d-none');
-          } else {
-            errorBox.textContent = '';
-            errorBox.classList.add('d-none');
-          }
-        }
-        function updateResetConfirm() {
-          if (!confirm) return;
-          var hasEmail = !!(emailInput && emailInput.value.trim() !== '');
-          var hasPassword = !!(passwordInput && passwordInput.value !== '');
-          confirm.disabled = resetBusy || !hasEmail || !hasPassword;
-        }
-        function setResetBusy(nextBusy) {
-          resetBusy = nextBusy;
-          if (!confirm) return;
-          if (nextBusy) {
-            confirm.disabled = true;
-            confirm.innerHTML =
-              '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Delete encrypted data';
-          } else {
-            confirm.textContent = 'Delete encrypted data';
-            updateResetConfirm();
-          }
-        }
-        if (emailInput) {
-          emailInput.addEventListener('input', updateResetConfirm);
-          emailInput.addEventListener('change', updateResetConfirm);
-        }
-        if (passwordInput) {
-          passwordInput.addEventListener('input', updateResetConfirm);
-          passwordInput.addEventListener('change', updateResetConfirm);
-        }
-        updateResetConfirm();
-        if (cancel) {
-          cancel.addEventListener('click', function () {
-            if (!resetBusy) modal.hide();
-          });
-        }
-        if (confirm) {
-          confirm.addEventListener('click', function () {
-            if (resetBusy || confirm.disabled) return;
-            var email = emailInput ? emailInput.value.trim() : '';
-            var password = passwordInput ? passwordInput.value : '';
-            setModalError('');
-            setResetBusy(true);
-            vault
-              .reset(email, password)
+        vaultResetModal.open({
+          container: document.body,
+          passkey: state && state.authMode === 'passkey',
+          prefilledEmail: prefilledEmail,
+          onReset: function () {
+            stepUp.clearRecoveryGrant();
+            session.setNotice('Encrypted data was deleted. Sign in to create a new vault.');
+            return session
+              .refresh()
+              .catch(function () {})
               .then(function () {
-                modal.hide();
-                session.setNotice('Encrypted data was deleted. Sign in to create a new vault.');
-                return session.refresh().catch(function () {});
-              })
-              .then(function () {
-                resetBusy = false;
                 lastRendered = null;
                 window.location.hash = '#/login';
-              })
-              .catch(function (err) {
-                resetBusy = false;
-                setResetBusy(false);
-                setModalError(
-                  err && err.message ? err.message : 'Could not delete encrypted data'
-                );
               });
-          });
-        }
-        modalFocus.show(modal, modalEl);
+          },
+        });
       });
     }
 

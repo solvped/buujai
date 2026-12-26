@@ -3,8 +3,8 @@
  *
  * Every HTTP call the app makes goes through this module. `request()` unwraps
  * the `{ data }` envelope and rejects with a normalised `{ code, message }`.
- * Resource/action names mirror the REST API 1:1: session, vault, records,
- * migration.
+ * Resource/action names mirror the REST API 1:1: session, passkeys, vault,
+ * records, migration.
  */
 define(function () {
   'use strict';
@@ -50,7 +50,10 @@ define(function () {
       (pathname === '/api/session/activity' ||
         pathname === '/api/session/logout' ||
         pathname === '/api/session/login' ||
-        pathname === '/api/session/setup')
+        pathname === '/api/session/setup' ||
+        pathname === '/api/session/passkey/options' ||
+        pathname === '/api/session/passkey/verify' ||
+        pathname === '/api/session/recovery/login')
     ) {
       return false;
     }
@@ -165,6 +168,65 @@ define(function () {
     activity: function () {
       return request('POST', '/api/session/activity');
     },
+    passkeyOptions: function () {
+      return request('POST', '/api/session/passkey/options', {});
+    },
+    /** @param {{challengeId: string, response: object}} payload */
+    passkeyVerify: function (payload) {
+      return request('POST', '/api/session/passkey/verify', {
+        challengeId: payload.challengeId,
+        response: payload.response,
+      });
+    },
+    /** @param {{code: string}} payload */
+    recoveryLogin: function (payload) {
+      return request('POST', '/api/session/recovery/login', { code: payload.code });
+    },
+  };
+
+  var passkeys = {
+    list: function () {
+      return request('GET', '/api/passkeys');
+    },
+    /** @param {{currentPassword?: string, stepUpToken?: string}} [payload] */
+    registerOptions: function (payload) {
+      var source = payload || {};
+      var body = {};
+      if (source.currentPassword !== undefined) body.currentPassword = source.currentPassword;
+      if (source.stepUpToken !== undefined) body.stepUpToken = source.stepUpToken;
+      return request('POST', '/api/passkeys/register/options', body);
+    },
+    /** @param {{challengeId: string, response: object, name: string}} payload */
+    registerVerify: function (payload) {
+      return request('POST', '/api/passkeys/register/verify', {
+        challengeId: payload.challengeId,
+        response: payload.response,
+        name: payload.name,
+      });
+    },
+    /** @param {{id: number, stepUpToken?: string, newPassword?: string}} payload */
+    delete: function (payload) {
+      var body = {};
+      if (payload && payload.stepUpToken !== undefined) body.stepUpToken = payload.stepUpToken;
+      if (payload && payload.newPassword !== undefined) body.newPassword = payload.newPassword;
+      return request('DELETE', '/api/passkeys/' + encodeURIComponent(payload.id), body);
+    },
+    /** @param {{stepUpToken?: string}} [payload] */
+    regenerateRecoveryCodes: function (payload) {
+      var body = {};
+      if (payload && payload.stepUpToken !== undefined) body.stepUpToken = payload.stepUpToken;
+      return request('POST', '/api/passkeys/recovery-codes/regenerate', body);
+    },
+    stepUpOptions: function () {
+      return request('POST', '/api/passkeys/step-up/options', {});
+    },
+    /** @param {{challengeId: string, response: object}} payload */
+    stepUpVerify: function (payload) {
+      return request('POST', '/api/passkeys/step-up/verify', {
+        challengeId: payload.challengeId,
+        response: payload.response,
+      });
+    },
   };
 
   var account = {
@@ -172,26 +234,39 @@ define(function () {
     setIdleTimeout: function (payload) {
       return request('PUT', '/api/account/idle-timeout', { minutes: payload.minutes });
     },
-    /** @param {{currentPassword: string, newPassword: string, vault: object}} payload */
+    /** @param {{vault: object, stepUpToken?: string}|{currentPassword: string, newPassword: string, vault: object}} payload */
     changePassword: function (payload) {
       var v = payload.vault || {};
-      return request('POST', '/api/account/password', {
-        currentPassword: payload.currentPassword,
-        newPassword: payload.newPassword,
-        vault: {
-          version: v.version,
-          alg: v.alg,
-          kdf: v.kdf,
-          iterations: v.iterations,
-          salt: v.salt,
-          iv: v.iv,
-          ciphertext: v.ciphertext,
-        },
-      });
+      var vault = {
+        version: v.version,
+        alg: v.alg,
+        kdf: v.kdf,
+        iterations: v.iterations,
+        salt: v.salt,
+        iv: v.iv,
+        ciphertext: v.ciphertext,
+      };
+      var legacy =
+        payload.currentPassword !== undefined || payload.newPassword !== undefined;
+      if (legacy) {
+        return request('POST', '/api/account/password', {
+          currentPassword: payload.currentPassword,
+          newPassword: payload.newPassword,
+          vault: vault,
+        });
+      }
+      var body = { vault: vault };
+      if (payload.stepUpToken !== undefined) body.stepUpToken = payload.stepUpToken;
+      return request('POST', '/api/account/password', body);
     },
-    /** @param {{password: string}} payload */
+    /** @param {{password: string}|{stepUpToken?: string}} payload */
     delete: function (payload) {
-      return request('POST', '/api/account/delete', { password: payload.password });
+      if (payload && payload.password !== undefined) {
+        return request('POST', '/api/account/delete', { password: payload.password });
+      }
+      var body = {};
+      if (payload && payload.stepUpToken !== undefined) body.stepUpToken = payload.stepUpToken;
+      return request('POST', '/api/account/delete', body);
     },
   };
 
@@ -231,6 +306,12 @@ define(function () {
         email: payload.email,
         password: payload.password,
       });
+    },
+    /** @param {{stepUpToken?: string}} [payload] */
+    resetPasskey: function (payload) {
+      var body = {};
+      if (payload && payload.stepUpToken !== undefined) body.stepUpToken = payload.stepUpToken;
+      return request('POST', '/api/vault/reset/passkey', body);
     },
   };
 
@@ -278,6 +359,7 @@ define(function () {
     onUnauthenticated: onUnauthenticated,
     onActivity: onActivity,
     session: session,
+    passkeys: passkeys,
     account: account,
     sessions: sessions,
     vault: vault,

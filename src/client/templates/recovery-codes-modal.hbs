@@ -1,0 +1,25 @@
+<div class="modal fade" id="recovery-codes-modal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false" aria-labelledby="recovery-codes-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="recovery-codes-title">Save your recovery codes</h5>
+      </div>
+      <div class="modal-body">
+        <p>If you lose your passkeys, each recovery code can be used once to sign in. Store them somewhere safe and private.</p>
+        <ul id="recovery-codes-list" class="list-unstyled mb-3">
+          {{#each codes}}
+            <li><code>{{this}}</code></li>
+          {{/each}}
+        </ul>
+        <div class="mb-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="recovery-codes-download">Download recovery codes</button>
+        </div>
+        <p id="recovery-codes-download-status" class="form-text mb-3">Download your recovery codes to continue.</p>
+        <div id="recovery-codes-error" class="alert alert-danger py-2 d-none" role="alert"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="recovery-codes-confirm" disabled>Continue</button>
+      </div>
+    </div>
+  </div>
+</div>

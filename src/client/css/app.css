@@ -1807,10 +1807,93 @@ ul.app-stepper .nav-link.active .badge {
 }
 
 /* ------------------------------------------------------------------------- */
+/* Card-local inline notes (023)                                             */
+/* ------------------------------------------------------------------------- */
+
+.app-inline-note {
+  border-radius: var(--buu-radius-field);
+  border: 1px solid var(--buu-border);
+  border-left: 4px solid var(--buu-info);
+  background-color: var(--buu-surface-subtle);
+  color: var(--buu-ink);
+  padding: 0.7rem 0.85rem;
+  margin-bottom: 1rem;
+  font-size: 0.92rem;
+  line-height: 1.4;
+}
+
+.app-inline-note--info {
+  background-color: var(--buu-info-soft);
+  border-left-color: var(--buu-info);
+}
+
+.app-inline-note-title {
+  font-weight: 700;
+  color: var(--buu-info);
+  margin-bottom: 0.2rem;
+}
+
+.app-inline-note strong {
+  font-weight: 600;
+  color: var(--buu-ink);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Passkey waiting overlay (023)                                             */
+/* ------------------------------------------------------------------------- */
+
+.app-passkey-waiting {
+  position: fixed;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translateX(-50%);
+  z-index: 1090;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: min(92vw, 28rem);
+  padding: 0.75rem 1rem;
+  border-radius: var(--buu-radius-card);
+  border: 1px solid var(--buu-border-strong);
+  background-color: var(--buu-surface);
+  color: var(--buu-ink);
+  box-shadow: var(--buu-shadow-pop);
+  pointer-events: none;
+}
+
+.app-passkey-waiting .spinner-border {
+  flex: 0 0 auto;
+  color: var(--buu-accent);
+}
+
+#passkey-waiting-text {
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+#passkey-waiting-hint {
+  font-size: 0.85rem;
+  color: var(--buu-muted);
+  line-height: 1.25;
+}
+
+@media (max-width: 575.98px) {
+  .app-passkey-waiting {
+    bottom: 0.75rem;
+    max-width: calc(100vw - 1.5rem);
+    padding: 0.65rem 0.85rem;
+  }
+}
+
+/* ------------------------------------------------------------------------- */
 /* Reduced motion                                                            */
 /* ------------------------------------------------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
+  .app-passkey-waiting .spinner-border {
+    animation: none !important;
+  }
+
   .btn,
   .app-nav-link,
   .app-dropzone,

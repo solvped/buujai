@@ -328,6 +328,13 @@ their existing `.alert`s until migrated.
     yellow), accent `var(--buu-warning)`.
   - `.app-admonition--danger` — background `var(--buu-danger-soft)`, accent
     `var(--buu-danger)`.
+- **Card-local inline notes** (e.g. `#password-purpose-note` in both password
+  and passkey modes, `023`) use `.app-inline-note.app-inline-note--info` inside
+  a card instead of a standalone `.app-admonition`: soft info background, left
+  accent border, accent bold title where one is needed (passkey mode), compact
+  padding, bottom spacing (`margin-bottom: 1rem`) before the following form,
+  `role="note"`, with bold key phrases where used; they are not page-level
+  cards and must not wrap a white card in a coloured alert.
 - **Admonitions are for persistent, important page states/guidance only**
   (corrupt/unsupported vault, info note explaining a feature). **Transactional
   feedback is a notification, never an admonition or static alert:** operation

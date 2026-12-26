@@ -506,12 +506,13 @@ describe('017 password change — browser acceptance', () => {
     expect(env.fetchLog.filter((f) => f.url === '/api/account/password').length).toBe(callsBefore);
   });
 
-  test('blocklisted new password shows the server PASSWORD_BLOCKED message without changing the password', async () => {
+  test('blocklisted new password shows the shared PASSWORD_BLOCKED message without changing the password', async () => {
     const env = await createEnv({ hash: '#/settings' });
     await env.waitFor(() => env.$('#change-password-form'), { label: 'password card' });
     expect(env.$('#password-card').textContent).toContain('Passwords must be at least 15 characters.');
     expect(env.$('#new-password').closest('.mb-3').textContent).toContain('Use at least 15 characters.');
     const hashBefore = env.db.query('SELECT password_hash FROM users').get().password_hash;
+    const requestsBefore = env.fetchLog.filter((f) => f.url === '/api/account/password').length;
     fillPasswordForm(env, FIXTURE_PASSWORD, 'passwordpassword', 'passwordpassword', SECRET_KEY_FORMATTED);
     env.click(env.$('#change-password-submit'));
     await env.waitFor(
@@ -521,7 +522,7 @@ describe('017 password change — browser acceptance', () => {
         ),
       { label: 'blocked password message' }
     );
-    expect(env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/account/password')).toBe(true);
+    expect(env.fetchLog.filter((f) => f.url === '/api/account/password').length).toBe(requestsBefore);
     expect(env.db.query('SELECT password_hash FROM users').get().password_hash).toBe(hashBefore);
   });
 
@@ -1051,7 +1052,7 @@ describe('017 delete data & delete account — browser acceptance', () => {
     env.click(env.$('#change-password-submit'));
     await env.waitFor(() => toastTexts(env).includes('Password changed'), { label: 'password toast' });
 
-    const allowed = /^\/api\/(session|sessions|account|vault|records|migration)(\/|\?|$)/;
+    const allowed = /^\/api\/(session|sessions|passkeys|account|vault|records|migration)(\/|\?|$)/;
     const markers = [
       'Secret Title',
       'secret-tag',

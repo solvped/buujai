@@ -35,6 +35,8 @@ const VALID_IDS = [
   'csv-import',
   'layout-shell',
   'modal-autofocus',
+  'passkey-passwordless-login',
+  'passkey-recovery-step-up',
   'reports-charts',
   'reports-live-updates',
   'security-headers',
@@ -99,7 +101,7 @@ describe('e2e args parsing', () => {
 });
 
 describe('e2e in-memory server helper', () => {
-  test('listens on 127.0.0.1:ephemeral, serves GET /api/session 200 and close releases the port', async () => {
+  test('listens on loopback:ephemeral (localhost), serves GET /api/session 200 and close releases the port', async () => {
     const dbFile = path.join(ROOT, 'buujai.sqlite');
     const before = fs.existsSync(dbFile)
       ? { exists: true, mtimeMs: fs.statSync(dbFile).mtimeMs, size: fs.statSync(dbFile).size }
@@ -107,7 +109,7 @@ describe('e2e in-memory server helper', () => {
 
     const app = await startAppServer();
     try {
-      expect(new URL(app.baseURL).hostname).toBe('127.0.0.1');
+      expect(new URL(app.baseURL).hostname).toBe('localhost');
       expect(app.port).toBeGreaterThan(0);
       const res = await fetch(app.baseURL + '/api/session');
       expect(res.status).toBe(200);
@@ -213,6 +215,7 @@ describe('e2e artifacts and secret invariants', () => {
       expect(parsed.total).toBe(2);
       expect(parsed.passed).toBe(1);
       expect(parsed.failed).toBe(1);
+      expect(parsed.skipped).toBe(0);
       expect(parsed.scenarios[0].status).toBe('fail');
       expect(parsed.scenarios[0].error).toContain('[redacted]');
       expect(parsed.scenarios[0].screenshot).toBe(repoRelativePath(failureFile));
@@ -341,7 +344,7 @@ describe('e2e runner failure path (no real browser)', () => {
       expect(code).toBe(1);
       expect(errors).toEqual([]);
       expect(output.join('')).toContain('FAIL deliberate-failure: deliberate failure message');
-      expect(output.join('')).toContain('0 passed, 1 failed');
+      expect(output.join('')).toContain('0 passed, 1 failed, 0 skipped');
       expect(browser.closed).toBe(true);
       expect(browser.contexts).toHaveLength(1);
       expect(browser.contexts[0].closed).toBe(true);
@@ -397,12 +400,56 @@ describe('e2e runner failure path (no real browser)', () => {
 });
 
 describe('e2e scenario discovery', () => {
-  test('finds the five initial scenario ids in sorted order', async () => {
+  test('finds the scenario ids in sorted order and carries optional browser requirements', async () => {
     const scenarios = await discoverScenarios();
     expect(scenarios.map((scenario) => scenario.id)).toEqual(VALID_IDS);
     for (const scenario of scenarios) {
       expect(scenario.title.length).toBeGreaterThan(0);
       expect(typeof scenario.run).toBe('function');
+    }
+    const passkey = scenarios.find((scenario) => scenario.id === 'passkey-passwordless-login');
+    expect(passkey.browsers).toEqual(['chromium']);
+    const setup = scenarios.find((scenario) => scenario.id === 'auth-setup-recovery-kit');
+    expect(setup.browsers).toBeNull();
+  });
+
+  test('scenarios declaring browsers are skipped (not failed) on other browsers with skipped count', async () => {
+    fs.mkdirSync(path.join(ROOT, 'tmp'), { recursive: true });
+    const base = fs.mkdtempSync(path.join(ROOT, 'tmp', 'e2e-browser-skip-'));
+    try {
+      const scenariosDir = path.join(base, 'scenarios');
+      fs.mkdirSync(scenariosDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(scenariosDir, 'chromium-only.e2e.js'),
+        "export default { id: 'chromium-only', title: 'Chromium only', browsers: ['chromium'], async run() { throw new Error('should not run on firefox'); } };\n"
+      );
+      const outDir = path.join(base, 'results');
+      const browser = fakeBrowser();
+      const output = [];
+      const code = await main([], {
+        scenariosDir,
+        outDir,
+        launchBrowser: async () => browser,
+        stdout: { write: (text) => output.push(text) },
+        stderr: { write: () => {} },
+      });
+      expect(code).toBe(0);
+      expect(output.join('')).toContain('SKIP chromium-only');
+      expect(output.join('')).toContain('0 passed, 0 failed, 1 skipped');
+      expect(browser.contexts).toHaveLength(0);
+      const runId = fs.readFileSync(path.join(outDir, 'latest'), 'utf8').trim();
+      const summary = JSON.parse(
+        fs.readFileSync(path.join(outDir, runId, 'summary.json'), 'utf8')
+      );
+      expect(summary.skipped).toBe(1);
+      expect(summary.failed).toBe(0);
+      expect(summary.scenarios[0].status).toBe('skip');
+      expect(summary.scenarios[0].reason).toContain('chromium');
+      const md = fs.readFileSync(path.join(outDir, runId, 'summary.md'), 'utf8');
+      expect(md).toContain('SKIP');
+      expect(md).toContain('1 skipped');
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
     }
   });
 

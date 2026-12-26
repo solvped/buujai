@@ -299,7 +299,7 @@ define([
       state.status = 'ready';
       state.meta = meta;
       state.dekKey = dekKey;
-      state.secretKey = secretKey;
+      state.secretKey = secretKey || null;
       state.email = email;
       state.vaultFingerprint = fp;
       state.vaultExists = true;
@@ -342,11 +342,14 @@ define([
 
   /**
    * Verify the password and prepare (in memory only) a fresh v3 vault envelope.
+   * Pass `{ skipVerify: true }` for passkey-account vault creation (the server
+   * never sees the vault passphrase). `prepareCreateForPasskey` is an alias.
    * @param {string} password
    * @param {string} [email]
+   * @param {{skipVerify?: boolean}} [opts]
    * @returns {Promise<{secretKey: string, secretKeyFormatted: string, email: string, envelope: object}>}
    */
-  function prepareCreate(password, email) {
+  function prepareCreate(password, email, opts) {
     if (!crypto.isAvailable()) {
       return Promise.reject(
         vaultError('CRYPTO_UNAVAILABLE', 'Encryption is not available in this browser (WebCrypto missing)')
@@ -355,7 +358,8 @@ define([
     if (state.pending && state.pending.mode === 'create') {
       return Promise.resolve(createResultFromPending(state.pending));
     }
-    return api.session.verify({ password: password }).then(function () {
+    var options = opts || {};
+    var createEnvelope = function () {
       var address = accountEmail(email);
       return crypto.createVaultEnvelope(password, address).then(function (envelope) {
         var pending = {
@@ -369,7 +373,18 @@ define([
         state.email = address;
         return createResultFromPending(pending);
       });
-    });
+    };
+    if (options.skipVerify) return createEnvelope();
+    return api.session.verify({ password: password }).then(createEnvelope);
+  }
+
+  /**
+   * Passkey-account variant of `prepareCreate`: no server password verify.
+   * @param {string} password
+   * @param {string} [email]
+   */
+  function prepareCreateForPasskey(password, email) {
+    return prepareCreate(password, email, { skipVerify: true });
   }
 
   /**
@@ -768,6 +783,148 @@ define([
   }
 
   /**
+   * Post-passkey-login vault handling (023): remembered device unlocks directly
+   * with no password/Secret Key prompt; otherwise returns `{ status: 'unlock' }`
+   * or `{ status: 'create' }` for the auth view. Does not log out on failure
+   * (the passkey session is a legitimate authentication).
+   * @param {{user?: {email?: string}}|null} [loginData]
+   * @returns {Promise<{status: string, meta?: object}>}
+   */
+  function afterPasskeyLogin(loginData) {
+    var email = accountEmail(loginData && loginData.user ? loginData.user.email : null);
+    state.email = email;
+    return loadState().then(function (data) {
+      if (data.migrationRequired) return { status: 'migration' };
+      if (!data.exists) return { status: 'create' };
+      return prepareEnvelope(state.meta).then(function (prep) {
+        if (prep.status !== 'ok') {
+          state.status = prep.status;
+          state.loaded = true;
+          return { status: prep.status };
+        }
+        var envMeta = prep.meta;
+        return crypto.vaultFingerprint(envMeta).then(function (fp) {
+          state.meta = envMeta;
+          state.vaultFingerprint = fp;
+          state.loaded = true;
+          return resolveDeviceUnlock(envMeta, fp).then(function (unlocked) {
+            if (!unlocked) {
+              state.status = 'locked';
+              return { status: 'unlock', meta: envMeta };
+            }
+            return store
+              .load(unlocked.dekKey)
+              .then(function () {
+                return finishReady(
+                  envMeta,
+                  unlocked.dekKey,
+                  unlocked.secretKey || null,
+                  email,
+                  fp,
+                  false
+                ).then(function () {
+                  return { status: 'ready' };
+                });
+              })
+              .catch(function (err) {
+                store.clear();
+                clearKeyMemory();
+                state.loaded = true;
+                if (err && err.code === 'UNSUPPORTED_RECORD_VERSION') {
+                  state.status = 'unsupported';
+                  return { status: 'unsupported' };
+                }
+                state.status = 'corrupt';
+                return { status: 'corrupt' };
+              });
+          });
+        });
+      });
+    });
+  }
+
+  /**
+   * Verify the local vault password + Secret Key against the loaded envelope
+   * (`state.meta`) without changing state. Rejects `UNLOCK_FAILED` /
+   * `INVALID_SECRET_KEY` (used by last-passkey removal).
+   * @param {string} password
+   * @param {string} secretKey
+   * @returns {Promise<{dekKey: CryptoKey, secretKey: string}>}
+   */
+  function verifyVaultSecrets(password, secretKey) {
+    if (!crypto.isAvailable()) {
+      return Promise.reject(
+        vaultError('CRYPTO_UNAVAILABLE', 'Encryption is not available in this browser (WebCrypto missing)')
+      );
+    }
+    if (!state.meta) {
+      return Promise.reject(vaultError('UNLOCK_FAILED', 'Current password or Secret Key is incorrect.'));
+    }
+    return deriveAndUnwrap(state.meta, password, accountEmail(), secretKey);
+  }
+
+  /**
+   * Unlock the vault after passkey sign-in using the local vault password +
+   * Secret Key (no server call). Optionally persists the v2 device key and
+   * keeps the Secret Key in memory for this session.
+   * @param {string} password
+   * @param {string} secretKey
+   * @param {{rememberDevice?: boolean}} [opts]
+   * @returns {Promise<{status: string}>}
+   */
+  function unlockWithSecrets(password, secretKey, opts) {
+    var options = opts || {};
+    if (!crypto.isAvailable()) {
+      return Promise.reject(
+        vaultError('CRYPTO_UNAVAILABLE', 'Encryption is not available in this browser (WebCrypto missing)')
+      );
+    }
+    if (!state.meta) {
+      return Promise.reject(vaultError('UNLOCK_FAILED', 'Incorrect password or Secret Key.'));
+    }
+    var meta = state.meta;
+    var email = accountEmail();
+    return deriveAndUnwrap(meta, password, email, secretKey).then(function (manual) {
+      var fingerprintPromise = state.vaultFingerprint
+        ? Promise.resolve(state.vaultFingerprint)
+        : crypto.vaultFingerprint(meta);
+      return fingerprintPromise.then(function (fp) {
+        return store
+          .load(manual.dekKey)
+          .then(function () {
+            var persist = options.rememberDevice
+              ? saveDeviceKey(manual.dekKey, fp).then(function () {})
+              : Promise.resolve();
+            return persist.then(function () {
+              return finishReady(meta, manual.dekKey, manual.secretKey, email, fp, false).then(
+                function () {
+                  return { status: 'ready' };
+                }
+              );
+            });
+          })
+          .catch(function (err) {
+            if (err && err.code === 'UNSUPPORTED_RECORD_VERSION') {
+              store.clear();
+              clearKeyMemory();
+              state.status = 'unsupported';
+              state.loaded = true;
+              throw vaultError('UNSUPPORTED_RECORD_VERSION', 'Unsupported record version');
+            }
+            if (err && err.code === 'DATA_CORRUPT') {
+              store.clear();
+              clearKeyMemory();
+              state.status = 'corrupt';
+              state.loaded = true;
+              throw vaultError('DATA_CORRUPT', 'Encrypted data is damaged.');
+            }
+            throw err;
+          });
+      });
+    });
+  }
+
+  /**
    * Handle post-login decryption: normal unlock, first-run creation or legacy
    * migration preparation. Resolves to an action descriptor for the auth view.
    * @param {string} password
@@ -922,6 +1079,37 @@ define([
   }
 
   /**
+   * Delete vault + all records + trusted-device record and end the session
+   * using the authenticated passkey reset endpoint (step-up already verified by
+   * the caller). Clears local state even though the server already cleared the
+   * cookie.
+   * @param {{stepUpToken?: string}} [payload]
+   * @returns {Promise<void>}
+   */
+  function resetPasskey(payload) {
+    return api.vault
+      .resetPasskey(payload || {})
+      .then(function () {
+        return clearDeviceRecord();
+      })
+      .then(function () {
+        store.clear();
+        clearKeyMemory();
+        state.meta = null;
+        state.loaded = true;
+        state.status = 'empty';
+        state.vaultExists = false;
+        state.email = null;
+        var flags = session.getState();
+        session.setVaultFlags({
+          vaultExists: false,
+          migrationRequired: flags ? !!flags.migrationRequired : false,
+        });
+        session.clear();
+      });
+  }
+
+  /**
    * Clear in-memory DEK, Secret Key, decrypted store and pending data.
    * The trusted-device record in localStorage is kept.
    */
@@ -1027,14 +1215,19 @@ define([
   return {
     loadState: loadState,
     prepareCreate: prepareCreate,
+    prepareCreateForPasskey: prepareCreateForPasskey,
     commitCreate: commitCreate,
     prepareMigration: prepareMigration,
     commitMigration: commitMigration,
     preparePasswordChange: preparePasswordChange,
     applyPasswordChange: applyPasswordChange,
     afterLogin: afterLogin,
+    afterPasskeyLogin: afterPasskeyLogin,
+    unlockWithSecrets: unlockWithSecrets,
+    verifyVaultSecrets: verifyVaultSecrets,
     ensureReady: ensureReady,
     reset: reset,
+    resetPasskey: resetPasskey,
     lock: lock,
     clearMemory: lock,
     getStatus: getStatus,

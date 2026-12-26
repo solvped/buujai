@@ -1,7 +1,11 @@
 import { ApiError } from '../lib/errors.js';
 import { isHttpsRequest } from '../lib/origin.js';
 import { PASSWORD_HASH_CONCURRENCY, createHashQueue } from '../lib/hash-queue.js';
-import { isBlockedPassword } from './password-blocklist.js';
+import {
+  isBlockedPassword,
+  MIN_PASSWORD_LENGTH as POLICY_MIN_PASSWORD_LENGTH,
+  MAX_PASSWORD_LENGTH as POLICY_MAX_PASSWORD_LENGTH,
+} from './password-blocklist.js';
 
 /**
  * Authentication primitives for the single-account install (004-auth / 021).
@@ -13,8 +17,8 @@ export { isHttpsRequest };
 
 export const COOKIE_NAME = 'buujai_session';
 export const SESSION_TTL_DAYS = 30;
-export const MIN_PASSWORD_LENGTH = 15;
-export const MAX_PASSWORD_LENGTH = 200;
+export const MIN_PASSWORD_LENGTH = POLICY_MIN_PASSWORD_LENGTH;
+export const MAX_PASSWORD_LENGTH = POLICY_MAX_PASSWORD_LENGTH;
 export const ARGON2_OPTIONS = Object.freeze({ algorithm: 'argon2id', memoryCost: 19456, timeCost: 2 });
 export const MAX_FAILED_PASSWORD_ATTEMPTS = 5;
 export const PASSWORD_LOCKOUT_MS = 300000;
@@ -321,20 +325,22 @@ export function resolveUserAgent(bodyUserAgent, headerUserAgent) {
  * @param {import('bun:sqlite').Database} db
  * @param {number} userId
  * @param {string} [userAgent]
- * @returns {{id: number, token: string, tokenHash: string, userAgent: string, createdAt: string, lastSeenAt: string, expiresAt: string}}
+ * @param {{recoveryLogin?: boolean}} [opts]
+ * @returns {{id: number, token: string, tokenHash: string, userAgent: string, createdAt: string, lastSeenAt: string, expiresAt: string, recoveryLogin: boolean}}
  */
-export function createSession(db, userId, userAgent) {
+export function createSession(db, userId, userAgent, opts = {}) {
   const token = generateToken();
   const tokenHash = hashToken(token);
   const now = Date.now();
   const createdAt = new Date(now).toISOString();
   const expiresAt = new Date(now + SESSION_TTL_MS).toISOString();
   const normalizedAgent = normalizeUserAgent(userAgent);
+  const recoveryLogin = opts && opts.recoveryLogin ? 1 : 0;
   const result = db
     .query(
-      'INSERT INTO sessions (user_id, token_hash, user_agent, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
+      'INSERT INTO sessions (user_id, token_hash, user_agent, created_at, last_seen_at, expires_at, recovery_login) VALUES (?, ?, ?, ?, ?, ?, ?)'
     )
-    .run(userId, tokenHash, normalizedAgent, createdAt, createdAt, expiresAt);
+    .run(userId, tokenHash, normalizedAgent, createdAt, createdAt, expiresAt, recoveryLogin);
   return {
     id: Number(result.lastInsertRowid),
     token,
@@ -343,6 +349,7 @@ export function createSession(db, userId, userAgent) {
     createdAt,
     lastSeenAt: createdAt,
     expiresAt,
+    recoveryLogin: recoveryLogin === 1,
   };
 }
 
@@ -363,8 +370,8 @@ export function findSessionRecord(db, token, options = {}) {
   const row = db
     .query(
       `SELECT s.id, s.user_id, s.user_agent, s.created_at, s.last_seen_at, s.expires_at,
-              s.revoked_at, s.revoked_forget, u.email, u.created_at AS user_created_at,
-              u.idle_timeout_minutes
+              s.revoked_at, s.revoked_forget, s.recovery_login, u.email,
+              u.created_at AS user_created_at, u.idle_timeout_minutes
          FROM sessions s
          JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ?`
@@ -412,6 +419,7 @@ export function findSessionRecord(db, token, options = {}) {
     lastSeenAt,
     expiresAt: row.expires_at,
     idleTimeoutMinutes,
+    recoveryLogin: row.recovery_login === 1,
     user: { id: row.user_id, email: row.email, createdAt: row.user_created_at },
   };
 }
@@ -630,6 +638,13 @@ export function deleteAccountData(db, userId) {
     db.query('DELETE FROM encrypted_records').run();
     db.query('DELETE FROM data_vault').run();
     db.query('DELETE FROM sessions').run();
+    try {
+      db.query('DELETE FROM webauthn_challenges WHERE user_id = ?').run(userId);
+      db.query('DELETE FROM recovery_codes WHERE user_id = ?').run(userId);
+      db.query('DELETE FROM webauthn_credentials WHERE user_id = ?').run(userId);
+    } catch {
+      /* older schema without passkeys tables */
+    }
     db.query('DELETE FROM users WHERE id = ?').run(userId);
     db.query(
       "INSERT INTO app_meta (key, value) VALUES ('data_migration', 'done') ON CONFLICT(key) DO UPDATE SET value = excluded.value"
@@ -647,6 +662,104 @@ export function deleteAccountData(db, userId) {
  */
 export function userCount(db) {
   return db.query('SELECT COUNT(*) AS c FROM users').get().c;
+}
+
+/**
+ * The single account row (or null before setup).
+ * @param {import('bun:sqlite').Database} db
+ * @returns {object|null}
+ */
+export function getAccountRow(db) {
+  try {
+    return db.query('SELECT * FROM users ORDER BY id LIMIT 1').get() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a user has at least one registered passkey credential.
+ * @param {import('bun:sqlite').Database} db
+ * @param {number} userId
+ * @returns {boolean}
+ */
+export function hasPasskeys(db, userId) {
+  const row = db
+    .query('SELECT COUNT(*) AS c FROM webauthn_credentials WHERE user_id = ?')
+    .get(userId);
+  return !!row && row.c > 0;
+}
+
+/**
+ * Resolve the account auth mode: `'passkey'` when any passkey credential
+ * exists, else `'password'` when the account has a non-empty password hash,
+ * else `null` (no account).
+ * @param {import('bun:sqlite').Database} db
+ * @returns {'password'|'passkey'|null}
+ */
+export function resolveAuthMode(db) {
+  if (userCount(db) === 0) return null;
+  const user = getAccountRow(db);
+  if (!user) return null;
+  if (hasPasskeys(db, user.id)) return 'passkey';
+  if (user.password_hash !== '') return 'password';
+  return null;
+}
+
+/**
+ * Whether an account row/identifier is in passkey mode (credential exists or
+ * the password hash has been cleared).
+ * @param {import('bun:sqlite').Database} db
+ * @param {{id: number, password_hash?: string}|number} user
+ * @returns {boolean}
+ */
+export function isPasskeyAccount(db, user) {
+  const row =
+    typeof user === 'number'
+      ? db.query('SELECT id, password_hash FROM users WHERE id = ?').get(user)
+      : user;
+  if (!row) return false;
+  if (row.password_hash === '') return true;
+  return hasPasskeys(db, row.id);
+}
+
+/**
+ * Atomically store a new vault envelope and revoke every other session (used
+ * by passkey-account password change; the password hash stays empty).
+ * @param {import('bun:sqlite').Database} db
+ * @param {{userId: number, currentSessionId: number, vault: {version: number, alg: string, kdf: string, iterations: number, salt: string, iv: string, ciphertext: string}}} opts
+ * @returns {{changed: true}}
+ */
+export function updateVaultAndRevokeOtherSessions(db, opts) {
+  const vault = opts.vault;
+  return db.transaction(() => {
+    const now = new Date().toISOString();
+    db.query(
+      `INSERT INTO data_vault (id, version, alg, kdf, iterations, salt, iv, ciphertext, created_at, updated_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         version = excluded.version,
+         alg = excluded.alg,
+         kdf = excluded.kdf,
+         iterations = excluded.iterations,
+         salt = excluded.salt,
+         iv = excluded.iv,
+         ciphertext = excluded.ciphertext,
+         updated_at = excluded.updated_at`
+    ).run(
+      vault.version,
+      vault.alg,
+      vault.kdf,
+      vault.iterations,
+      vault.salt,
+      vault.iv,
+      vault.ciphertext,
+      now,
+      now
+    );
+    db.query('DELETE FROM sessions WHERE user_id = ? AND id <> ?').run(opts.userId, opts.currentSessionId);
+    return { changed: true };
+  })();
 }
 
 /**

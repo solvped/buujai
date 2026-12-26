@@ -120,12 +120,15 @@ export function sanitizeMessage(message, secrets = []) {
 export function sanitizeSummary(summary, secrets = []) {
   const entries = Array.isArray(summary.scenarios) ? summary.scenarios : [];
   const scenarios = entries.map((entry) => {
+    const status =
+      entry.status === 'pass' ? 'pass' : entry.status === 'skip' ? 'skip' : 'fail';
     const out = {
       id: String(entry.id),
       title: String(entry.title || ''),
-      status: entry.status === 'pass' ? 'pass' : 'fail',
+      status,
       durationMs: Number.isFinite(Number(entry.durationMs)) ? Math.round(Number(entry.durationMs)) : 0,
     };
+    if (status === 'skip' && entry.reason) out.reason = sanitizeMessage(entry.reason, secrets);
     if (entry.error) out.error = sanitizeMessage(entry.error, secrets);
     const screenshot = repoRelativePath(entry.screenshot);
     if (screenshot) out.screenshot = screenshot;
@@ -135,7 +138,8 @@ export function sanitizeSummary(summary, secrets = []) {
     return out;
   });
   const passed = scenarios.filter((entry) => entry.status === 'pass').length;
-  const failed = scenarios.length - passed;
+  const skipped = scenarios.filter((entry) => entry.status === 'skip').length;
+  const failed = scenarios.length - passed - skipped;
   return {
     runId: String(summary.runId || ''),
     browser: String(summary.browser || 'firefox'),
@@ -144,6 +148,7 @@ export function sanitizeSummary(summary, secrets = []) {
     total: scenarios.length,
     passed,
     failed,
+    skipped,
     scenarios,
   };
 }
@@ -185,20 +190,30 @@ export function renderSummaryMarkdown(summary) {
   lines.push('- Browser: ' + summary.browser);
   lines.push('- Started: ' + summary.startedAt);
   lines.push('- Finished: ' + summary.finishedAt);
-  lines.push('- Result: ' + summary.passed + ' passed, ' + summary.failed + ' failed');
+  lines.push(
+    '- Result: ' +
+      summary.passed +
+      ' passed, ' +
+      summary.failed +
+      ' failed, ' +
+      (summary.skipped || 0) +
+      ' skipped'
+  );
   lines.push('');
   lines.push('| Scenario | Status | Duration | Error |');
   lines.push('| --- | --- | ---: | --- |');
   for (const entry of summary.scenarios || []) {
+    const statusLabel =
+      entry.status === 'pass' ? 'PASS' : entry.status === 'skip' ? 'SKIP' : 'FAIL';
     lines.push(
       '| `' +
         escapeMarkdownCell(entry.id) +
         '` | ' +
-        (entry.status === 'pass' ? 'PASS' : 'FAIL') +
+        statusLabel +
         ' | ' +
         entry.durationMs +
         ' ms | ' +
-        escapeMarkdownCell(entry.error || '') +
+        escapeMarkdownCell(entry.error || entry.reason || '') +
         ' |'
     );
   }
@@ -237,6 +252,12 @@ export function formatScenarioLine(entry, opts = {}) {
   if (entry.status === 'pass') {
     return 'PASS ' + entry.id + ' (' + duration + ' ms)';
   }
+  if (entry.status === 'skip') {
+    const reason = sanitizeMessage(entry.reason || '', opts.secrets || [])
+      .replace(/\s+/g, ' ')
+      .trim();
+    return 'SKIP ' + entry.id + (reason ? ' (' + reason + ')' : '');
+  }
   const message = sanitizeMessage(entry.error || 'failed', opts.secrets || [])
     .replace(/\s+/g, ' ')
     .trim();
@@ -252,5 +273,13 @@ export function formatScenarioLine(entry, opts = {}) {
 export function formatFinalLine(summary, summaryPath) {
   const rel = repoRelativePath(summaryPath);
   const shown = rel || String(summaryPath || '');
-  return summary.passed + ' passed, ' + summary.failed + ' failed. Summary: ' + shown;
+  return (
+    summary.passed +
+    ' passed, ' +
+    summary.failed +
+    ' failed, ' +
+    (summary.skipped || 0) +
+    ' skipped. Summary: ' +
+    shown
+  );
 }

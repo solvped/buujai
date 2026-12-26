@@ -28,10 +28,14 @@
           <label class="form-check-label" for="delete-data-import-batches">Import history <span class="text-body-secondary" data-count="{{categories.importBatches.count}}">({{categories.importBatches.count}})</span></label>
         </div>
         <p class="form-text">Deleting Tags also removes tag rules and clears all transaction tag assignments. Deleting Tag rules removes rule-applied tag assignments (manual tags remain). Deleting Import history clears import batch links on remaining transactions.</p>
-        <div class="mb-2">
-          <label class="form-label" for="delete-data-password">Confirm your password</label>
-          <input type="password" class="form-control" id="delete-data-password" autocomplete="current-password" />
-        </div>
+        {{#if passkey}}
+          <p id="delete-data-passkey-note" class="text-body-secondary">Confirm with your passkey to delete selected data.</p>
+        {{else}}
+          <div class="mb-2">
+            <label class="form-label" for="delete-data-password">Confirm your password</label>
+            <input type="password" class="form-control" id="delete-data-password" autocomplete="current-password" />
+          </div>
+        {{/if}}
         <div id="delete-data-error" class="alert alert-danger py-2 d-none" role="alert"></div>
       </div>
       <div class="modal-footer">

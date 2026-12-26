@@ -1,0 +1,36 @@
+<div class="modal fade" id="passkey-remove-modal" tabindex="-1" role="dialog" aria-labelledby="passkey-remove-title">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="passkey-remove-title">Remove passkey</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>Remove the passkey <strong id="passkey-remove-target">{{name}}</strong>? You will no longer be able to sign in with it.</p>
+        {{#if lastPasskey}}
+          <div id="passkey-remove-last-warning" class="alert alert-warning">This is your only passkey. Removing it switches your account back to email and password sign-in and deletes your recovery codes. Your vault password becomes your account password again.</div>
+          <div class="mb-3">
+            <label class="form-label" for="passkey-remove-password">Vault password</label>
+            <input type="password" class="form-control" id="passkey-remove-password" autocomplete="current-password" />
+          </div>
+          {{#if secretKeyInMemory}}
+            <p id="passkey-remove-secret-in-memory" class="form-text mb-3">Using the Secret Key from this session.</p>
+          {{else}}
+            <div class="mb-3" id="passkey-remove-secret-key-group">
+              <label class="form-label" for="passkey-remove-secret-key">Secret Key</label>
+              <input type="text" class="form-control" id="passkey-remove-secret-key" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" />
+              <div class="form-text">Found in your recovery kit.</div>
+            </div>
+          {{/if}}
+        {{else}}
+          <p class="text-body-secondary">Make sure you still have another passkey or recovery code. This cannot be undone.</p>
+        {{/if}}
+        <div id="passkey-remove-error" class="alert alert-danger py-2 d-none" role="alert"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="passkey-remove-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="passkey-remove-confirm">{{#if lastPasskey}}Remove last passkey{{else}}Remove passkey{{/if}}</button>
+      </div>
+    </div>
+  </div>
+</div>

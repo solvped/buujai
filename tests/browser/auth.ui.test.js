@@ -97,7 +97,7 @@ describe('004/010 auth — UI acceptance', () => {
     fillSetup(env, EMAIL, 'x'.repeat(14), 'x'.repeat(14));
     env.click(env.$('#setup-submit'));
     const error = await env.waitFor(() => env.$('#auth-error'), { label: 'min length error' });
-    expect(error.textContent.trim()).toBe('Password must be at least 15 characters');
+    expect(error.textContent.trim()).toBe('Password must be between 15 and 200 characters');
     expect(env.fetchLog.filter((f) => f.url === '/api/session/setup')).toHaveLength(0);
   });
 

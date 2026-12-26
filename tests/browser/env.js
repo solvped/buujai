@@ -17,6 +17,7 @@ import { createFetchHandler } from '../../src/server/index.js';
 import { COOKIE_NAME, hashPassword } from '../../src/server/services/auth.js';
 import { seedAuth } from '../helpers/auth.js';
 import { createAmdLoader } from './amd.js';
+import { createFakeAuthenticator, getSeededCredentials } from './webauthn-fixtures.js';
 import {
   defaultEmailForDb,
   ensureFixtureVault,
@@ -399,6 +400,12 @@ export async function createEnv(opts) {
   });
 
   const db = opts && opts.db ? opts.db : openDatabase(':memory:');
+  const authenticator = createFakeAuthenticator(win, {
+    unsupported: !!(opts && opts.webauthn === false),
+    credentials: getSeededCredentials(db),
+    install: false,
+  });
+  authenticator.install();
   const seedAuthenticated = !(opts && opts.auth === false);
   let auth = null;
   if (seedAuthenticated) {
@@ -649,6 +656,7 @@ export async function createEnv(opts) {
     password: FIXTURE_PASSWORD,
     fixture: fixture,
     email: auth ? auth.email : defaultEmailForDb(db),
+    authenticator: authenticator,
     fetchLog: fetchLog,
     Chart: Chart,
     bootstrap: bootstrap,

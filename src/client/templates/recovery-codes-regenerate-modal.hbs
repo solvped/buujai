@@ -1,0 +1,18 @@
+<div class="modal fade" id="recovery-codes-regenerate-modal" tabindex="-1" role="dialog" aria-labelledby="recovery-codes-regenerate-title">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="recovery-codes-regenerate-title">Regenerate recovery codes</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>All existing unused recovery codes will stop working. You will be asked to confirm with your passkey (or your recent recovery-code session). 10 new codes will be shown once and must be downloaded before continuing.</p>
+        <div id="recovery-codes-regenerate-error" class="alert alert-danger py-2 d-none mb-0" role="alert"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="recovery-codes-regenerate-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="recovery-codes-regenerate-confirm">Regenerate recovery codes</button>
+      </div>
+    </div>
+  </div>
+</div>

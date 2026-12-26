@@ -11,9 +11,14 @@ define([
   '../util/format',
   '../util/delete-data',
   '../util/crypto',
+  '../util/password-policy',
+  '../util/webauthn',
   '../components/vault',
   '../components/encrypted-store',
   '../components/account-settings',
+  '../components/step-up',
+  '../components/passkey-waiting',
+  '../components/recovery-codes-modal',
   '../components/modal-focus',
   '../util/theme',
   'bootstrap',
@@ -23,6 +28,9 @@ define([
   'hbs!templates/session-forget-modal',
   'hbs!templates/delete-data-modal',
   'hbs!templates/delete-account-modal',
+  'hbs!templates/passkey-add-modal',
+  'hbs!templates/passkey-remove-modal',
+  'hbs!templates/recovery-codes-regenerate-modal',
 ], function (
   api,
   session,
@@ -30,9 +38,14 @@ define([
   format,
   deleteDataUtil,
   crypto,
+  passwordPolicy,
+  webauthn,
   vault,
   store,
   accountSettings,
+  stepUp,
+  passkeyWaiting,
+  recoveryCodesModal,
   modalFocus,
   theme,
   bootstrap,
@@ -41,7 +54,10 @@ define([
   sessionRevokeTpl,
   sessionForgetTpl,
   deleteDataTpl,
-  deleteAccountTpl
+  deleteAccountTpl,
+  passkeyAddTpl,
+  passkeyRemovetpl,
+  recoveryCodesRegenerateTpl
 ) {
   'use strict';
 
@@ -64,6 +80,9 @@ define([
     loading: true,
     error: null,
     sessions: [],
+    passkeys: [],
+    authMode: null,
+    recoveryCodesRemaining: 0,
     remembered: false,
     email: '',
     passwordBusy: false,
@@ -161,10 +180,25 @@ define([
         lastSeenAtDisplay: format.formatDateTime(item.lastSeenAt),
       };
     });
+    var passkeys = state.passkeys.map(function (item) {
+      return {
+        id: item.id,
+        name: item.name,
+        createdAtDisplay: format.formatDateTime(item.createdAt),
+        lastUsedAtDisplay: item.lastUsedAt ? format.formatDateTime(item.lastUsedAt) : 'Never',
+      };
+    });
+    var passkeyMode = state.authMode === 'passkey';
     el.innerHTML = settingsTpl({
       loading: state.loading,
       error: state.error,
       sessions: sessions,
+      passkeys: passkeys,
+      passkeyMode: passkeyMode,
+      recoveryCodesRemaining: state.recoveryCodesRemaining,
+      passkeysModeStatus: passkeyMode
+        ? 'Passkeys are enabled. Sign in with a passkey or a recovery code.'
+        : 'Passkeys are not enabled. You sign in with your password.',
       forgetDisabled: !state.remembered,
       deviceStatus: state.remembered ? REMEMBERED_STATUS : NOT_REMEMBERED_STATUS,
       needsSecretKey: !vault.getSecretKey(),
@@ -180,13 +214,20 @@ define([
     state.loading = true;
     state.error = null;
     render();
-    return Promise.all([api.sessions.list(), session.refresh()])
+    return Promise.all([api.sessions.list(), api.passkeys.list(), session.refresh()])
       .then(function (results) {
         if (!el) return;
         state.loading = false;
         var data = results[0] || {};
         state.sessions = Array.isArray(data.items) ? data.items : [];
+        var passkeyData = results[1] || {};
+        state.passkeys = Array.isArray(passkeyData.items) ? passkeyData.items : [];
+        state.recoveryCodesRemaining =
+          typeof passkeyData.recoveryCodesRemaining === 'number'
+            ? passkeyData.recoveryCodesRemaining
+            : 0;
         var current = session.getState();
+        state.authMode = current && current.authMode ? current.authMode : passkeyData.authMode || null;
         state.email = current && current.user && current.user.email ? current.user.email : '';
         state.remembered = vault.hasTrustedDevice();
         render();
@@ -247,6 +288,7 @@ define([
       .logout()
       .catch(function () {})
       .then(function () {
+        stepUp.clearRecoveryGrant();
         vault.lock();
         store.clear();
         session.clear();
@@ -408,6 +450,347 @@ define([
     });
   }
 
+  function hideModalThen(modal, modalEl, fn) {
+    var ran = false;
+    function run() {
+      if (ran) return;
+      ran = true;
+      fn();
+    }
+    if (modalEl && typeof modalEl.addEventListener === 'function') {
+      modalEl.addEventListener('hidden.bs.modal', run);
+    }
+    if (modal && typeof modal.hide === 'function') modal.hide();
+    else run();
+  }
+
+  function refreshAfterPasskeyChange() {
+    if (!el) return;
+    load();
+  }
+
+  function openAddPasskeyModal() {
+    var passkeyMode = state.authMode === 'passkey';
+    showModal(passkeyAddTpl, { passwordMode: !passkeyMode }, function (modalEl, modal) {
+      var errorBox = modalEl.querySelector('#passkey-add-error');
+      var confirm = modalEl.querySelector('#passkey-add-confirm');
+      var cancel = modalEl.querySelector('#passkey-add-cancel');
+      var closeBtn = modalEl.querySelector('.btn-close');
+      var nameInput = modalEl.querySelector('#passkey-name-input');
+      var passwordInput = modalEl.querySelector('#passkey-current-password');
+      var busy = false;
+
+      function setError(message) {
+        if (!errorBox) return;
+        if (message) {
+          errorBox.textContent = message;
+          errorBox.classList.remove('d-none');
+        } else {
+          errorBox.textContent = '';
+          errorBox.classList.add('d-none');
+        }
+      }
+      function setBusy(nextBusy) {
+        busy = nextBusy;
+        if (!confirm) return;
+        confirm.disabled = busy;
+        if (busy) {
+          confirm.innerHTML =
+            '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Add passkey';
+        } else {
+          confirm.textContent = 'Add passkey';
+        }
+      }
+      function close() {
+        if (!busy) modal.hide();
+      }
+      if (cancel) cancel.addEventListener('click', close);
+      if (closeBtn) closeBtn.addEventListener('click', close);
+      if (!confirm) return;
+      confirm.addEventListener('click', function () {
+        if (busy) return;
+        setError('');
+        var name = nameInput ? nameInput.value.trim() : '';
+        if (name.length < 1 || name.length > 80) {
+          setError('Passkey name must be 1 to 80 characters');
+          return;
+        }
+        if (!webauthn.isSupported()) {
+          setError('Passkeys are not supported in this browser.');
+          return;
+        }
+        var currentPassword = passwordInput ? passwordInput.value : '';
+        if (!passkeyMode && currentPassword === '') {
+          setError('Password is required');
+          return;
+        }
+        setBusy(true);
+        passkeyWaiting
+          .withWaiting(function () {
+            var challengeId = null;
+            var optionsPayload = null;
+            var stepPromise = passkeyMode
+              ? stepUp.confirm({ purpose: 'add-passkey' }).then(function (grant) {
+                  optionsPayload = stepUp.tokenPayload(grant);
+                })
+              : Promise.resolve(null);
+            return stepPromise
+              .then(function () {
+                if (!passkeyMode) optionsPayload = { currentPassword: currentPassword };
+                return api.passkeys.registerOptions(optionsPayload);
+              })
+              .then(function (data) {
+                challengeId = data && data.challengeId;
+                return webauthn.createCredential(data && data.publicKey);
+              })
+              .then(function (response) {
+                return api.passkeys.registerVerify({
+                  challengeId: challengeId,
+                  response: response,
+                  name: name,
+                });
+              });
+          })
+          .then(function (result) {
+            busy = false;
+            var codes = result && Array.isArray(result.recoveryCodes) ? result.recoveryCodes : null;
+            if (codes && codes.length > 0) {
+              hideModalThen(modal, modalEl, function () {
+                recoveryCodesModal.open(codes, {
+                  container: el.querySelector('#settings-modals') || document.body,
+                  onContinue: function () {
+                    session.setAuthMode('passkey');
+                    state.authMode = 'passkey';
+                    toast.show('Passkey added');
+                    refreshAfterPasskeyChange();
+                  },
+                });
+              });
+              return;
+            }
+            hideModalThen(modal, modalEl, function () {
+              session.setAuthMode('passkey');
+              state.authMode = 'passkey';
+              toast.show('Passkey added');
+              refreshAfterPasskeyChange();
+            });
+          })
+          .catch(function (err) {
+            setBusy(false);
+            var code = err && err.code;
+            var message = err && err.message ? err.message : 'Could not add passkey';
+            if (code === 'CREDENTIAL_EXISTS') message = 'This passkey is already registered.';
+            setError(message);
+          });
+      });
+    });
+  }
+
+  function openRemovePasskeyModal(target) {
+    var lastPasskey = state.authMode === 'passkey' && state.passkeys.length === 1;
+    showModal(
+      passkeyRemovetpl,
+      {
+        name: target.name,
+        lastPasskey: lastPasskey,
+        secretKeyInMemory: !!vault.getSecretKey(),
+      },
+      function (modalEl, modal) {
+        var errorBox = modalEl.querySelector('#passkey-remove-error');
+        var confirm = modalEl.querySelector('#passkey-remove-confirm');
+        var cancel = modalEl.querySelector('#passkey-remove-cancel');
+        var closeBtn = modalEl.querySelector('.btn-close');
+        var passwordInput = modalEl.querySelector('#passkey-remove-password');
+        var secretInput = modalEl.querySelector('#passkey-remove-secret-key');
+        var busy = false;
+        var confirmLabel = lastPasskey ? 'Remove last passkey' : 'Remove passkey';
+
+        function setError(message) {
+          if (!errorBox) return;
+          if (message) {
+            errorBox.textContent = message;
+            errorBox.classList.remove('d-none');
+          } else {
+            errorBox.textContent = '';
+            errorBox.classList.add('d-none');
+          }
+        }
+        function setBusy(nextBusy) {
+          busy = nextBusy;
+          if (confirm) {
+            confirm.disabled = busy;
+            if (busy) {
+              confirm.innerHTML =
+                '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>' +
+                escapeHtml(confirmLabel);
+            } else {
+              confirm.textContent = confirmLabel;
+            }
+          }
+          if (cancel) cancel.disabled = busy;
+          if (closeBtn) closeBtn.disabled = busy;
+        }
+        function close() {
+          if (!busy) modal.hide();
+        }
+        if (cancel) cancel.addEventListener('click', close);
+        if (closeBtn) closeBtn.addEventListener('click', close);
+        if (!confirm) return;
+        confirm.addEventListener('click', function () {
+          if (busy) return;
+          setError('');
+          if (!lastPasskey) {
+            setBusy(true);
+            stepUp
+              .confirm({ purpose: 'remove-passkey' })
+              .then(function (grant) {
+                var payload = stepUp.tokenPayload(grant);
+                payload.id = target.id;
+                return api.passkeys.delete(payload);
+              })
+              .then(function () {
+                busy = false;
+                hideModalThen(modal, modalEl, function () {
+                  toast.show('Passkey removed');
+                  refreshAfterPasskeyChange();
+                });
+              })
+              .catch(function (err) {
+                setBusy(false);
+                setError(err && err.message ? err.message : 'Could not remove passkey');
+              });
+            return;
+          }
+
+          var password = passwordInput ? passwordInput.value : '';
+          if (password === '') {
+            setError('Vault password is required');
+            return;
+          }
+          var policyResult = passwordPolicy.validateNewPassword(password, { email: state.email });
+          if (!policyResult.ok) {
+            setError(policyResult.message);
+            return;
+          }
+          var secretKey = vault.getSecretKey();
+          if (!secretKey) {
+            try {
+              secretKey = crypto.normalizeSecretKey(secretInput ? secretInput.value : '');
+            } catch (err) {
+              setError('Secret Key must be 32 hexadecimal characters.');
+              return;
+            }
+          }
+          setBusy(true);
+          vault
+            .verifyVaultSecrets(password, secretKey)
+            .catch(function (err) {
+              var code = err && err.code;
+              if (code === 'UNLOCK_FAILED' || code === 'INVALID_SECRET_KEY') {
+                throw { code: code, message: 'Current password or Secret Key is incorrect.' };
+              }
+              throw err;
+            })
+            .then(function () {
+              return stepUp.confirm({ purpose: 'remove-passkey' });
+            })
+            .then(function (grant) {
+              var payload = stepUp.tokenPayload(grant);
+              payload.id = target.id;
+              payload.newPassword = password;
+              return api.passkeys.delete(payload);
+            })
+            .then(function () {
+              busy = false;
+              hideModalThen(modal, modalEl, function () {
+                session.setAuthMode('password');
+                state.authMode = 'password';
+                state.passkeys = [];
+                state.recoveryCodesRemaining = 0;
+                toast.show('Passkey removed. Password sign-in is enabled again.');
+                refreshAfterPasskeyChange();
+              });
+            })
+            .catch(function (err) {
+              setBusy(false);
+              setError(err && err.message ? err.message : 'Could not remove passkey');
+            });
+        });
+      }
+    );
+  }
+
+  function openRegenerateRecoveryCodesModal() {
+    showModal(recoveryCodesRegenerateTpl, {}, function (modalEl, modal) {
+      var errorBox = modalEl.querySelector('#recovery-codes-regenerate-error');
+      var confirm = modalEl.querySelector('#recovery-codes-regenerate-confirm');
+      var cancel = modalEl.querySelector('#recovery-codes-regenerate-cancel');
+      var closeBtn = modalEl.querySelector('.btn-close');
+      var busy = false;
+
+      function setError(message) {
+        if (!errorBox) return;
+        if (message) {
+          errorBox.textContent = message;
+          errorBox.classList.remove('d-none');
+        } else {
+          errorBox.textContent = '';
+          errorBox.classList.add('d-none');
+        }
+      }
+      function setBusy(nextBusy) {
+        busy = nextBusy;
+        if (confirm) {
+          confirm.disabled = busy;
+          if (busy) {
+            confirm.innerHTML =
+              '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>' +
+              'Regenerate recovery codes';
+          } else {
+            confirm.textContent = 'Regenerate recovery codes';
+          }
+        }
+        if (cancel) cancel.disabled = busy;
+        if (closeBtn) closeBtn.disabled = busy;
+      }
+      function close() {
+        if (!busy) modal.hide();
+      }
+      if (cancel) cancel.addEventListener('click', close);
+      if (closeBtn) closeBtn.addEventListener('click', close);
+      if (!confirm) return;
+      confirm.addEventListener('click', function () {
+        if (busy) return;
+        setError('');
+        setBusy(true);
+        stepUp
+          .confirm({ purpose: 'regenerate-recovery-codes' })
+          .then(function (grant) {
+            return api.passkeys.regenerateRecoveryCodes(stepUp.tokenPayload(grant));
+          })
+          .then(function (result) {
+            busy = false;
+            setBusy(false);
+            var codes = result && Array.isArray(result.recoveryCodes) ? result.recoveryCodes : [];
+            hideModalThen(modal, modalEl, function () {
+              recoveryCodesModal.open(codes, {
+                container: el.querySelector('#settings-modals') || document.body,
+                onContinue: function () {
+                  state.recoveryCodesRemaining = codes.length;
+                  toast.show('Recovery codes regenerated');
+                  render();
+                },
+              });
+            });
+          })
+          .catch(function (err) {
+            setBusy(false);
+            setError(err && err.message ? err.message : 'Could not regenerate recovery codes');
+          });
+      });
+    });
+  }
+
   function submitPasswordChange() {
     if (!el || state.passwordBusy) return;
     var currentInput = el.querySelector('#current-password');
@@ -430,9 +813,9 @@ define([
       fail('Current password is required');
       return;
     }
-    var nextLength = Array.from(String(next)).length;
-    if (nextLength < 15 || nextLength > 200) {
-      fail('Password must be between 15 and 200 characters');
+    var policyResult = passwordPolicy.validateNewPassword(next, { email: state.email });
+    if (!policyResult.ok) {
+      fail(policyResult.message);
       return;
     }
     if (next !== confirm) {
@@ -454,6 +837,7 @@ define([
       }
     }
 
+    var passkeyMode = state.authMode === 'passkey';
     state.passwordBusy = true;
     setButtonBusy(submit, 'Change password', true);
     var envelope = null;
@@ -461,10 +845,17 @@ define([
       .preparePasswordChange(current, next, secretKey)
       .then(function (env) {
         envelope = env;
-        return api.account.changePassword({
-          currentPassword: current,
-          newPassword: next,
-          vault: env,
+        if (!passkeyMode) {
+          return api.account.changePassword({
+            currentPassword: current,
+            newPassword: next,
+            vault: env,
+          });
+        }
+        return stepUp.confirm({ purpose: 'change-password' }).then(function (grant) {
+          var payload = stepUp.tokenPayload(grant);
+          payload.vault = env;
+          return api.account.changePassword(payload);
         });
       })
       .then(function () {
@@ -486,7 +877,7 @@ define([
         setButtonBusy(submit, 'Change password', false);
         var code = err && err.code;
         var message = err && err.message ? err.message : 'Could not change password';
-        if (code === 'UNLOCK_FAILED') {
+        if (code === 'UNLOCK_FAILED' || code === 'INVALID_SECRET_KEY') {
           message = 'Current password or Secret Key is incorrect.';
         } else if (code === 'INVALID_PASSWORD' && /current password/i.test(message)) {
           message = 'Current password is incorrect.';
@@ -513,7 +904,8 @@ define([
       redactionRules: cat(records.redactionRules),
       importBatches: cat(records.importBatches),
     };
-    showModal(deleteDataTpl, { categories: categories }, function (modalEl, modal) {
+    var passkeyMode = state.authMode === 'passkey';
+    showModal(deleteDataTpl, { categories: categories, passkey: passkeyMode }, function (modalEl, modal) {
       var busy = false;
       var errorBox = modalEl.querySelector('#delete-data-error');
       var confirm = modalEl.querySelector('#delete-data-confirm');
@@ -542,6 +934,10 @@ define([
         var anyChecked = checkboxes.some(function (box) {
           return box && !box.disabled && box.checked;
         });
+        if (passkeyMode) {
+          if (confirm) confirm.disabled = busy || !anyChecked;
+          return;
+        }
         var hasPassword = passwordInput && passwordInput.value !== '';
         if (confirm) confirm.disabled = busy || !anyChecked || !hasPassword;
       }
@@ -572,8 +968,13 @@ define([
         busy = true;
         setError('');
         setButtonBusy(confirm, 'Delete selected data', true);
-        api.session
-          .verify({ password: password })
+        var verifyPromise;
+        if (passkeyMode) {
+          verifyPromise = stepUp.confirm({ purpose: 'delete-data' });
+        } else {
+          verifyPromise = api.session.verify({ password: password });
+        }
+        verifyPromise
           .then(function () {
             var batch = deleteDataUtil.buildBatch(records, selected);
             return store.applyBatch(batch);
@@ -602,7 +1003,8 @@ define([
   }
 
   function openDeleteAccountModal() {
-    showModal(deleteAccountTpl, {}, function (modalEl, modal) {
+    var passkeyMode = state.authMode === 'passkey';
+    showModal(deleteAccountTpl, { passkey: passkeyMode }, function (modalEl, modal) {
       var busy = false;
       var errorBox = modalEl.querySelector('#delete-account-error');
       var confirm = modalEl.querySelector('#delete-account-confirm');
@@ -622,7 +1024,8 @@ define([
       }
       function updateConfirm() {
         if (confirm) {
-          confirm.disabled = busy || !passwordInput || passwordInput.value === '';
+          if (passkeyMode) confirm.disabled = busy;
+          else confirm.disabled = busy || !passwordInput || passwordInput.value === '';
         }
       }
       if (passwordInput) {
@@ -642,8 +1045,17 @@ define([
         busy = true;
         setError('');
         setButtonBusy(confirm, 'Delete account', true);
-        api.account
-          .delete({ password: password })
+        var deletePromise;
+        if (passkeyMode) {
+          deletePromise = stepUp
+            .confirm({ purpose: 'delete-account' })
+            .then(function (grant) {
+              return api.account.delete(stepUp.tokenPayload(grant));
+            });
+        } else {
+          deletePromise = api.account.delete({ password: password });
+        }
+        deletePromise
           .then(function () {
             var forgetPromise;
             try {
@@ -654,6 +1066,7 @@ define([
             return forgetPromise
               .catch(function () {})
               .then(function () {
+                stepUp.clearRecoveryGrant();
                 vault.lock();
                 store.clear();
                 session.clear();
@@ -767,6 +1180,14 @@ define([
     if (deleteAccountButton) {
       deleteAccountButton.addEventListener('click', openDeleteAccountModal);
     }
+    var addPasskeyButton = el.querySelector('#add-passkey-button');
+    if (addPasskeyButton) {
+      addPasskeyButton.addEventListener('click', openAddPasskeyModal);
+    }
+    var regenerateButton = el.querySelector('#regenerate-recovery-codes-button');
+    if (regenerateButton) {
+      regenerateButton.addEventListener('click', openRegenerateRecoveryCodesModal);
+    }
   }
 
   function wire() {
@@ -801,6 +1222,24 @@ define([
         }
       }
     });
+    Array.prototype.forEach.call(el.querySelectorAll('#passkeys-table tr[data-passkey-id]'), function (row) {
+      var id = row.getAttribute('data-passkey-id');
+      var target = null;
+      for (var i = 0; i < state.passkeys.length; i++) {
+        if (String(state.passkeys[i].id) === String(id)) {
+          target = state.passkeys[i];
+          break;
+        }
+      }
+      if (!target) return;
+      var removeButton = row.querySelector('[data-action="remove-passkey"]');
+      if (removeButton) {
+        removeButton.addEventListener('click', function () {
+          if (removeButton.disabled) return;
+          openRemovePasskeyModal(target);
+        });
+      }
+    });
   }
 
   function mount(container) {
@@ -809,6 +1248,9 @@ define([
       loading: true,
       error: null,
       sessions: [],
+      passkeys: [],
+      authMode: null,
+      recoveryCodesRemaining: 0,
       remembered: false,
       email: '',
       passwordBusy: false,

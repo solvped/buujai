@@ -71,8 +71,12 @@ built-in crypto.
   - authentication (`navigator.credentials.get`) with `userVerification:
     'required'`, credential allowlist, challenge single-use/expiry, RP ID/origin
     checks, signature verification, counter handling;
-  - multiple named passkeys per account; add/remove in Settings (last passkey
-    cannot be removed); recovery-code login; regeneration via passkey step-up.
+  - multiple named passkeys per account; add/remove in Settings; removing a
+    non-last passkey is a simple confirmation, while removing the **last**
+    passkey is allowed with a warning and switches the account back to
+    email/password sign-in (requires the vault password + Secret Key, sets
+    `password_hash` to that password, deletes recovery codes); recovery-code
+    login; regeneration via passkey step-up with a confirmation/status popup.
 - Never send the vault password to the server for passkey accounts: vault
   create/unlock, password change, login/recovery. Password accounts (fresh
   setups and pre-opt-in accounts) keep the existing password API (`004`/`021`)
@@ -88,6 +92,14 @@ built-in crypto.
   (`step_up` challenge → short-lived one-time `stepUpToken`) or a recovery-code
   session within 10 minutes. Legacy password accounts keep password-confirmed
   flows.
+- **Consistent passkey waiting state:** whenever a WebAuthn ceremony is needed
+  (login, add/remove passkey, recovery-code regeneration, vault password
+  change, delete data, delete account, vault reset), show one shared,
+  unmistakable indicator — `#passkey-waiting` with spinner and exact copy
+  `Waiting for your passkey…` / `Complete the passkey prompt in your browser or
+  device.` — until the ceremony succeeds, is cancelled, or fails. The same
+  element/copy is used everywhere; it is not shown when a recovery-code session
+  satisfies step-up without a passkey prompt.
 - Post-passkey vault flows: remembered device unlocks directly; otherwise the
   login view shows a local vault-unlock form (password + Secret Key + Remember
   this device) or vault-create form (password + confirm, priority policy local;
@@ -109,9 +121,13 @@ built-in crypto.
 - Changing the vault key hierarchy, vault envelope (`v3`), record payload (`v1`),
   Secret Key values, recovery-kit content, or `022` device-key storage. The
   trusted device never stores the password.
-- **Password fallback for passkey accounts** (explicitly disabled; recovery
-  codes are the fallback). Legacy password accounts retain password login until
-  they add a passkey.
+- **Password fallback while any passkey remains registered** (explicitly
+  disabled; recovery codes are the login fallback). Returning to email/password
+  sign-in is possible only by explicitly removing the **last** passkey with a
+  warning, vault password + Secret Key confirmation, passkey step-up, and a new
+  account password hash (the vault password), which deletes recovery codes and
+  switches `authMode` back to `'password'`. Password accounts retain password
+  login until they add a passkey.
 - Passkey PRF extension, using passkeys to derive the vault KEK, or replacing
   the Secret Key.
 - Attestation trust/verification beyond parsing `attestationObject` and
@@ -143,6 +159,11 @@ built-in crypto.
   to the server.
 - As a user who lost my passkey, I want to sign in with a recovery code and add
   a new passkey.
+- As a user who wants to return to email/password sign-in, I want to remove my
+  last passkey with a clear warning and confirmation using my vault password and
+  Secret Key.
+- As a user with a passkey, I want the Password settings card to explain that
+  my password now only unlocks the vault (not sign-in) and can still be changed.
 - As a user, I want sensitive actions (change vault password, delete data,
   delete account, manage passkeys/recovery codes, reset vault) to require a
   fresh passkey confirmation.
@@ -171,11 +192,21 @@ built-in crypto.
 ### Flow — passkey sign-in (remembered and new browser)
 
 1. `GET /api/session` → `setupRequired: false`, `authenticated: false`,
-   `authMode: 'passkey'`. `#/login` renders:
+   `authMode: 'passkey'`. `#/login` renders a passkey login **panel**
+   (`#login-passkey-panel`) containing:
    - `#login-passkey-button` (`Sign in with passkey`);
-   - `#login-recovery-link` (`Use a recovery code`) toggling
-     `#login-recovery-form` (`#login-recovery-code`, `#login-recovery-submit`);
+   - `#login-recovery-link` (`Use a recovery code`);
    - no email/password/secret-key fields.
+   Clicking `#login-recovery-link` switches the panel to the **recovery state**:
+   `#login-passkey-panel` is hidden (`d-none`), `#login-recovery-form` is shown
+   with hint `Enter one of your one-time recovery codes.`
+   (`#login-recovery-hint`), input `#login-recovery-code` (placeholder
+   `XXXXXXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`, matching the 40-hex
+   format), submit `#login-recovery-submit`, and a back control
+   `#login-recovery-back` (`Back to passkey sign in`). Both the passkey button
+   and the recovery form are never expanded simultaneously. `#login-recovery-back`
+   clears `#auth-error` and the recovery input, hides the form and restores
+   `#login-passkey-panel`. Errors in recovery state stay in recovery state.
 2. Passkey button: `POST /api/session/passkey/options` → `{ challengeId,
    publicKey }` → `navigator.credentials.get(publicKey)` →
    `POST /api/session/passkey/verify` `{ challengeId, response }` → `200`
@@ -313,19 +344,112 @@ built-in crypto.
 
 1. Settings Passkeys card shows `#recovery-codes-status` (`N unused recovery
    codes`) and `#regenerate-recovery-codes-button` (passkey accounts only).
-2. Click → passkey step-up → `POST /api/passkeys/recovery-codes/regenerate`
-   `{ stepUpToken }` → 10 new codes; old unused codes are invalidated.
-3. Client shows the mandatory `#recovery-codes-modal` (download required);
-   updates remaining count; toast `Recovery codes regenerated`.
+2. Click opens a temporary confirmation/status modal
+   `#recovery-codes-regenerate-modal`:
+   - title `Regenerate recovery codes`;
+   - body explains: all existing unused recovery codes will stop working; you
+     will be asked to confirm with your passkey (or your recent recovery-code
+     session); 10 new codes will be shown once and must be downloaded before
+     continuing;
+   - error box `#recovery-codes-regenerate-error` (hidden until error);
+   - footer Cancel `#recovery-codes-regenerate-cancel` and confirm
+     `#recovery-codes-regenerate-confirm` (`btn-primary`).
+3. Cancel/close before confirming makes no step-up/API call. Confirm disables
+   both buttons/cancel/close and shows a spinner on the confirm button (same
+   button-busy pattern as other modals; **no separate status text**), then runs
+   step-up → `POST /api/passkeys/recovery-codes/regenerate` `{ stepUpToken }` →
+   10 new codes. When a passkey assertion is required, the shared
+   `#passkey-waiting` indicator (see §Passkey waiting state) appears until the
+   ceremony resolves; there is no `#recovery-codes-regenerate-status` element.
+4. On success the confirmation modal **closes automatically**, then the
+   mandatory `#recovery-codes-modal` opens with the new codes (download required
+   before Continue); `#recovery-codes-status` updates and a
+   `Recovery codes regenerated` toast shows after Continue.
+5. On step-up cancellation/failure or API error the confirmation modal stays
+   open, re-enables Cancel/Confirm and shows the error in
+   `#recovery-codes-regenerate-error` (retry allowed); `#passkey-waiting` hides.
 
-### Flow — remove passkey
+### Flow — passkey waiting state (every passkey ceremony)
 
-1. Passkeys table row `[data-action="remove-passkey"]` (disabled when only one
-   passkey remains, with server `409 LAST_PASSKEY` backstop) opens
-   `#passkey-remove-modal` (`#passkey-remove-target`, warning, error box
-   `#passkey-remove-error`, confirm `#passkey-remove-confirm`).
-2. Confirm → step-up → `DELETE /api/passkeys/:id` body `{ stepUpToken }` →
-   removed, table refreshed, toast `Passkey removed`.
+1. A single global status overlay `#passkey-waiting` is appended to
+   `document.body` (hidden by default) with:
+   - `role="status"` and `aria-live="polite"` on the container;
+   - spinner `#passkey-waiting-spinner` (`spinner-border spinner-border-sm`);
+   - `#passkey-waiting-text`: `Waiting for your passkey…`;
+   - `#passkey-waiting-hint`: `Complete the passkey prompt in your browser or
+     device.`
+   It is visually prominent (fixed, centered/bottom, token-based surface/shadow,
+   above Bootstrap modals, `pointer-events: none`; no backdrop/focus steal).
+2. While a ceremony is active it is visible; it hides as soon as the ceremony
+   resolves or rejects (success, `NotAllowedError`/cancel, unsupported, server
+   verify failure). Calling controls remain disabled/busy with their existing
+   spinners; the waiting indicator supplements them consistently.
+3. It wraps **all** passkey usages:
+   - passkey sign-in button (`passkeyOptions` → `getCredential` → `passkeyVerify`);
+   - add passkey (both password-mode registration and passkey-mode step-up +
+     registration);
+   - remove non-last passkey and remove last passkey (step-up; local validation
+     happens before the indicator);
+   - regenerate recovery codes (step-up);
+   - change vault password (step-up);
+   - delete data and delete account (step-up);
+   - vault reset for passkey accounts (step-up).
+   The primary implementation wraps `webauthn.createCredential` /
+   `getCredential` (each shows/hides in `finally`) and callers wrap the whole
+   multi-request flow (options/step-up/verify/register) in a ref-counted
+   `show()`/`hide()`/`withWaiting(fn)` from `components/passkey-waiting.js` so
+   the indicator stays visible across sequential requests/prompts with no gap
+   and never leaks visible after completion.
+4. A recovery-code session that satisfies step-up without a passkey prompt
+   shows no `#passkey-waiting` (the action's own busy state/status handles
+   processing). Multiple nested wraps keep it visible until the outermost
+   `hide()`.
+
+### Flow — remove passkey (non-last and last → password sign-in)
+
+1. Passkeys table row `[data-action="remove-passkey"]` is **always enabled**
+   (no disabled state when one passkey remains) and opens
+   `#passkey-remove-modal`.
+2. **More than one passkey:** modal shows `#passkey-remove-target` and the
+   existing warning that the passkey can no longer be used; `#passkey-remove-error`,
+   `#passkey-remove-cancel`, `#passkey-remove-confirm` (`btn-danger`). Confirm →
+   step-up → `DELETE /api/passkeys/:id` body `{ stepUpToken }` → removed, table
+   refreshed, toast `Passkey removed`, `authMode` stays `'passkey'`.
+3. **Last passkey** (`passkeys.length === 1` and `authMode === 'passkey'`): the
+   modal becomes a warning/revert flow (`lastPasskey` view flag):
+   - copy/ids: `#passkey-remove-last-warning` explains `This is your only
+     passkey. Removing it switches your account back to email and password
+     sign-in and deletes your recovery codes. Your vault password becomes your
+     account password again.`
+   - `#passkey-remove-password` (`type="password"`, label `Vault password`,
+     autocomplete `current-password`);
+   - Secret Key: when `vault.getSecretKey()` is null render
+     `#passkey-remove-secret-key` (`type="text"`, placeholder
+     `XXXX-XXXX-XXXX-XXXX`, autocomplete off, spellcheck false, label
+     `Secret Key`) with hint `Found in your recovery kit.`; when a Secret Key is
+     in memory render note `#passkey-remove-secret-in-memory`
+     (`Using the Secret Key from this session.`) instead of the field (same
+     conditional pattern as `022`'s password change);
+   - `#passkey-remove-error` and footer Cancel/`#passkey-remove-confirm`
+     (`Remove last passkey`, `btn-danger`).
+   - Confirm validates `#passkey-remove-password` non-empty, Secret Key format,
+     and the password policy locally (`util/password-policy.js`, 15–200 code
+     points + blocklist for the account email), then verifies the vault password
+     + Secret Key against `vault.getMeta()` locally (`vault.verifyVaultSecrets(
+     password, secretKey)`: derive KEK, `crypto.unwrapDek`, no state change);
+     wrong vault password/Secret Key → `#passkey-remove-error` shows
+     `Current password or Secret Key is incorrect.` and no step-up/API call.
+     (If the current vault password is shorter than the policy, the user must
+     change it on the Password card first.)
+   - Confirm then runs step-up and `DELETE /api/passkeys/:id` body
+     `{ stepUpToken, newPassword: password }` (server hashes that vault password
+     as the account password; also `{}`/no token allowed only for a fresh
+     recovery-code session as usual).
+   - Success: modal closes, toast `Passkey removed. Password sign-in is enabled
+     again.`, `session.setAuthMode('password')`, Settings refresh shows no
+     passkeys, no recovery-code row, Add passkey for opt-in again, password card
+     switches to account-password copy, sessions refreshed (other sessions
+     revoked by the server). The login page now renders the password form again.
 
 ## Domain model
 
@@ -372,8 +496,10 @@ built-in crypto.
    | `created_at` | TEXT | yes | ISO-8601 UTC |
    Index `(user_id)`, unique `(code_id)`.
    Code format: 10 codes per generation, each 40 uppercase hex characters from
-   20 random bytes (`160` bits), displayed grouped as `XXXXXXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`
-   (first 8 = `code_id`, remaining 32 = secret); user input normalized by
+   20 random bytes (`160` bits), displayed as an 8-char `code_id` followed by
+   eight 4-char groups separated by hyphens:
+   `XXXXXXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX` (8 + 8×4 = 40 hex
+   chars; first 8 = `code_id`, remaining 32 = secret); user input normalized by
    removing whitespace/hyphens and uppercasing; secret compared with a
    constant-time equality on hashes.
 5. `sessions`: add `recovery_login INTEGER NOT NULL DEFAULT 0` (set 1 for
@@ -622,15 +748,34 @@ All other new endpoints require a valid session.
 ### `DELETE /api/passkeys/:id` (authenticated)
 
 - Parse positive integer id else `422 INVALID_PASSKEY_ID`.
-- Request `{}` or `{ stepUpToken }` (no other keys; token optional only when a
-  fresh recovery-login session satisfies `requireStepUp`).
-- Behaviour: account must be passkey mode (`409 PASSKEY_REQUIRED`); `requireStepUp`;
-  credential not found for this user → `404 PASSKEY_NOT_FOUND`; if it is the
-  account's only credential → `409 LAST_PASSKEY` (`At least one passkey is
-  required.`); delete row.
-- Response `200` `{ id, deleted: true }`.
+- Account must be passkey mode (`409 PASSKEY_REQUIRED`); credential not found
+  for this user → `404 PASSKEY_NOT_FOUND`.
+- Request shape depends on whether this is the account's **last** credential:
+  - **Not last:** `{}` or `{ stepUpToken }` (no other keys; token optional only
+    when a fresh recovery-login session satisfies `requireStepUp`); any
+    `newPassword` key → `422 INVALID_REQUEST`.
+  - **Last:** `{ newPassword }` or `{ newPassword, stepUpToken }` (no other
+    keys; token optional for a fresh recovery-login session); missing/non-string
+    `newPassword` → `422 INVALID_REQUEST` (`newPassword is required to remove
+    the last passkey.`); invalid policy/blocklist → `422 INVALID_PASSWORD` /
+    `PASSWORD_BLOCKED` (same `021` `validateNewPassword` rules using the
+    account email).
+- Behaviour (transactional; re-check the credential count inside the
+  transaction; if the set changed since the request was validated →
+  `409 PASSKEY_CONFLICT` `Passkeys changed. Refresh and try again.`):
+  - **Not last:** delete the credential row; `password_hash` stays `''`;
+    recovery codes unchanged; response `200 { id, deleted: true, authMode:
+    'passkey' }`.
+  - **Last:** `requireStepUp`; hash `newPassword` with Argon2id (`hashPassword`,
+    through the hash queue); delete all `recovery_codes` rows for the user;
+    delete the credential; update `users` (`password_hash = hash`,
+    `failed_login_attempts = 0`, `locked_until = NULL`); delete other sessions
+    (`DELETE FROM sessions WHERE user_id=? AND id<>?`, current session stays);
+    response `200 { id, deleted: true, authMode: 'password' }`.
 - Errors: `403 STEP_UP_REQUIRED`, `404 PASSKEY_NOT_FOUND`, `409
-  PASSKEY_REQUIRED`/`LAST_PASSKEY`, `422 INVALID_PASSKEY_ID`, `429`.
+  PASSKEY_REQUIRED`/`PASSKEY_CONFLICT`, `422 INVALID_PASSKEY_ID`/
+  `INVALID_REQUEST`/`INVALID_PASSWORD`/`PASSWORD_BLOCKED`, `429`.
+- `409 LAST_PASSKEY` no longer exists.
 
 ### `POST /api/passkeys/recovery-codes/regenerate` (authenticated)
 
@@ -715,27 +860,57 @@ All other new endpoints require a valid session.
 
 | Template | Contents / ids |
 | -------- | -------------- |
-| `templates/login.hbs` | Conditional by `authMode`: `'password'` keeps current `#login-form` (existing ids/behaviour); `'passkey'` renders passkey login panel: `#login-passkey-button` (`Sign in with passkey`), `#login-recovery-link`, `#login-recovery-form` (hidden until toggled: `#login-recovery-code`, `#login-recovery-submit`), `#auth-error`, `#auth-notice`. |
+| `templates/login.hbs` | Conditional by `authMode`: `'password'` keeps current `#login-form` (existing ids/behaviour); `'passkey'` renders `#login-passkey-panel` with `#login-passkey-button` (`Sign in with passkey`) and `#login-recovery-link` (`Use a recovery code`). Recovery state hides `#login-passkey-panel` and shows `#login-recovery-form` with `#login-recovery-hint` (`Enter one of your one-time recovery codes.`), `#login-recovery-code` (placeholder `XXXXXXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`), `#login-recovery-submit`, and `#login-recovery-back` (`Back to passkey sign in`); `#auth-error`, `#auth-notice`. |
 | `templates/login.hbs` / new `templates/vault-unlock.hbs` or login view states | `#vault-unlock-form` (`#vault-unlock-password`, `#vault-unlock-secret-key`; `#vault-unlock-secret-key-group` hidden when a trusted device exists, `#vault-unlock-remember-device`, `#vault-unlock-submit`), `#vault-create-form` (`#vault-create-password`, `#vault-create-password-confirm`, `#vault-create-submit`), shared `#auth-error`, `#login-reset-data`, hint text; same split auth layout/hero; submit buttons show spinner while busy. |
 | `templates/setup.hbs` | Unchanged password setup (`004`/`021`/`022`): `#setup-email`, `#setup-currency`, `#setup-password`, `#setup-password-confirm`, `#setup-submit` + hint `Use at least 15 characters. A passphrase or password-manager phrase works well.`; no passkey/WebAuthn step and no recovery-codes modal; password is sent to `POST /api/session/setup` (password account). |
 | new `templates/recovery-codes-modal.hbs` | `#recovery-codes-modal` (static backdrop, no close button), title `Save your recovery codes`, list `#recovery-codes-list`, `#recovery-codes-download` (`Download recovery codes`), `#recovery-codes-download-status`, `#recovery-codes-confirm` (disabled until download clicked), `#recovery-codes-error`. Used by first passkey registration (Settings) and recovery-code regeneration (not setup); local download `buujai-recovery-codes.txt` (header + one code per line + "Each code can be used once."), no network; codes cleared after modal closes. |
-| `templates/settings.hbs` | Add `#passkeys-card` after `#sessions-card` before `#account-settings-card`: `#passkeys-mode-status`, table `#passkeys-table` (rows `tr[data-passkey-id]`, name, created, last used, remove button `[data-action="remove-passkey"]` disabled when one), `#add-passkey-button`; `#recovery-codes-status`, `#regenerate-recovery-codes-button` (passkey mode only). Settings card order becomes `settings-alert`, `sessions-card`, `passkeys-card`, `account-settings-card`, `appearance-card`, `password-card`, `danger-zone-card`, `settings-modals`. Password card hint/paragraph keeps `021` minimum wording; same ids. |
+| `templates/settings.hbs` | Move `#passkeys-card` to immediately before `#password-card` (adjacent auth cards): `#passkeys-mode-status`; `.app-card-head` must contain `<h2 class="app-card-title">Passkeys</h2>` as a direct left child and a right `.app-toolbar` holding `#add-passkey-button` (`btn btn-sm btn-primary`, same size as other card-header actions); table `#passkeys-table` (rows `tr[data-passkey-id]`, name, added, last used, remove button `[data-action="remove-passkey"]` — **always enabled**, `btn btn-sm btn-outline-danger`); `#recovery-codes-status`, `#regenerate-recovery-codes-button` (passkey mode only). Settings card order becomes `settings-alert`, `sessions-card`, `account-settings-card`, `appearance-card`, `passkeys-card`, `password-card`, `danger-zone-card`, `settings-modals`. Password card paragraph gets `id="password-purpose-note"` and is conditional (see below). |
 | new `templates/passkey-add-modal.hbs` | `#passkey-add-modal`, `#passkey-name-input` (default `Passkey`, maxlength 80), `#passkey-current-password` (legacy password accounts only; label `Confirm your password`), `#passkey-add-error`, `#passkey-add-cancel`, `#passkey-add-confirm`; modal focus via `modal-focus.js`. |
-| new `templates/passkey-remove-modal.hbs` | `#passkey-remove-modal`, `#passkey-remove-target`, warning text, `#passkey-remove-error`, `#passkey-remove-cancel`, `#passkey-remove-confirm` (btn-danger). |
+| new `templates/passkey-remove-modal.hbs` | `#passkey-remove-modal`, `#passkey-remove-target`, conditional for the last passkey: `#passkey-remove-last-warning`, `#passkey-remove-password` (`Vault password`), `#passkey-remove-secret-key-group`/`#passkey-remove-secret-key` (when Secret Key not in memory) or `#passkey-remove-secret-in-memory` note; `#passkey-remove-error`, `#passkey-remove-cancel`, `#passkey-remove-confirm` (`btn-danger`; text `Remove last passkey` in last-passkey mode, `Remove passkey` otherwise). |
+| new `templates/recovery-codes-regenerate-modal.hbs` | `#recovery-codes-regenerate-modal`, title `Regenerate recovery codes`, explanation text, `#recovery-codes-regenerate-error`, `#recovery-codes-regenerate-cancel`, `#recovery-codes-regenerate-confirm`. No `#recovery-codes-regenerate-status` element/message; while pending the confirm button shows the standard button spinner and controls are disabled (like other modals), with `#passkey-waiting` when a passkey assertion is needed; auto-closes on success before `#recovery-codes-modal` opens. |
+| `templates/settings.hbs` password card | **Both modes use the same card-local info callout**: `<div id="password-purpose-note" class="app-inline-note app-inline-note--info" role="note">` with `.app-inline-note-body`. Passkey mode keeps the accent title `<div id="password-purpose-note-title" class="app-inline-note-title">Passkey sign-in is enabled</div>` and its current body copy (`Your password is <strong>only used to unlock your vault</strong> on a new browser or after forgetting this device. It is <strong>never sent to the server</strong>. Changing it re-encrypts your vault with the new password and your Secret Key; <strong>your passkey stays the same</strong>. Other browsers will be signed out and need the new password to unlock the vault.`). Password mode wraps its existing sentence **unchanged** in the same `.app-inline-note.app-inline-note--info` body (`Passwords must be at least 15 characters. Changing your password re-encrypts your vault with the new password and your Secret Key. Other browsers will be signed out and need the new password.`) with **no title** (title only when passkeys are enabled — it explains the difference). Style `.app-inline-note`/`.app-inline-note--info` in `app.css` with `--buu-*` tokens (soft info background, left accent border/title color, rounded, compact padding, readable in light/dark) and **bottom spacing before the form** (`margin-bottom: 1rem`, aligned with the card's field rhythm) so it is not tight against Current password; card-local callout, not a standalone `.app-admonition` card. Keep the 15-character hint under `#new-password`; field ids and Change password button unchanged. |
 | `templates/delete-data-modal.hbs` | For passkey mode hide `#delete-data-password` (+ its field) and show `#delete-data-passkey-note` `Confirm with your passkey to delete selected data.`; `#delete-data-confirm` unchanged (enabled when a category is checked; not password-gated); legacy unchanged. |
 | `templates/delete-account-modal.hbs` | For passkey mode hide `#delete-account-password` and show `#delete-account-passkey-note`; `#delete-account-confirm` enabled; triggers step-up; legacy unchanged. |
 | `templates/vault-reset-modal.hbs` | For passkey mode hide `#vault-reset-email`/`#vault-reset-password` and show `#vault-reset-passkey-note` `Confirm with your passkey to delete encrypted data.`; `#vault-reset-confirm` triggers step-up then resetPasskey; legacy `021` fields/flow unchanged. |
 
+### UI — Passkey waiting state
+
+- New `js/components/passkey-waiting.js` (AMD): `show()`, `hide()`,
+  `withWaiting(fn)`, `isVisible()`, `reset()` (tests) with a module-level
+  reference count; lazily appends/reuses one `#passkey-waiting` element on
+  `document.body` (exact ids/copy in §Flow — passkey waiting state); `show()`
+  removes `d-none`/increments, `hide()` decrements and adds `d-none` at 0;
+  `withWaiting(fn)` always hides in `finally` (sync throw/rejection safe).
+- CSS `.app-passkey-waiting` in `src/client/css/app.css` using `--buu-*`
+  tokens (surface/border/shadow/accent spinner), fixed, `z-index` above
+  Bootstrap modals (`> 1055`), `pointer-events: none`, `max-width` readable on
+  compact widths; respects reduced-motion via existing conventions.
+- `js/util/webauthn.js`: `createCredential` / `getCredential` each call
+  `passkeyWaiting.show()` before `navigator.credentials.*` and `hide()` in
+  `finally`, so every ceremony shows it even if a caller forgets.
+- `js/components/step-up.js#confirm`: when a passkey is actually needed (not a
+  recovery grant), wrap the whole options → assertion → verify flow in
+  `passkeyWaiting.withWaiting(...)`; recovery-grant path never shows it.
+- `js/views/auth.js` passkey sign-in wraps `passkeyOptions` → assertion →
+  `passkeyVerify`; `js/views/settings.js` add-passkey wraps options/step-up +
+  `createCredential` + register verify; password-change, delete-data,
+  delete-account, remove-passkey, regenerate-recovery-codes and vault-reset
+  flows rely on `step-up`/`webauthn` wrapping (their own busy states stop double
+  submits; the regenerate modal shows no status text, using the standard
+  confirm-button spinner and `#passkey-waiting` when a ceremony is pending).
+
 ### Views & components
 
-- `js/util/webauthn.js` (new) — see Domain model.
+- `js/util/webauthn.js` (new) — see Domain model / waiting state.
 - `js/util/password-policy.js` (new, AMD + JSON) — local policy validation.
+- `js/components/passkey-waiting.js` (new) — shared waiting overlay (above).
 - `js/components/step-up.js` (new): `availability()`/`confirm({ purpose })` —
   for passkey accounts calls `api.passkeys.stepUpOptions` →
   `webauthn.getCredential` → `api.passkeys.stepUpVerify`; returns
   `{ stepUpToken }`; recovery-login sessions within 10 min resolve
   `{ recovery: true }` without a passkey prompt (callers omit `stepUpToken`
-  from the request body; servers allow `{}` for those requests).
+  from the request body; servers allow `{}` for those requests). When a passkey
+  is needed it shows/hides `#passkey-waiting` around the whole flow.
 - `js/util/session.js`: state gains `authMode` (`null|'password'|'passkey'`);
   `refresh()` copies `data.authMode`; `setUser(user, expiresAt,
   idleTimeoutMinutes, authMode)` stores it; `setAuthMode(mode)` updates after
@@ -770,6 +945,10 @@ All other new endpoints require a valid session.
     false)` return `{ status: 'ready' }`; else return `{ status: 'unlock', meta
     }`. Does not logout on unlock failure (session is passkey-authenticated).
   - `finishReady` sets `state.secretKey = secretKey || null`.
+  - `verifyVaultSecrets(password, secretKey)`: validates Secret Key format,
+    derives the KEK from `state.meta` + email + password + Secret Key and
+    `crypto.unwrapDek`s the envelope (no state change; rejects
+    `UNLOCK_FAILED`/`INVALID_SECRET_KEY`); used by last-passkey removal.
   - `preparePasswordChange` unchanged local rewrap; `applyPasswordChange`
     unchanged (`022`).
 - `js/views/auth.js`:
@@ -781,25 +960,37 @@ All other new endpoints require a valid session.
   - `login`: branch on `session.state.authMode`:
     - password mode: existing flow untouched (including `021` failed-unlock
       logout, `022` device logic).
-    - passkey mode: render passkey panel; `#login-passkey-button` runs options
-      → `webauthn.getCredential` → verify → loginData → `afterPasskeyLogin`;
-      `#login-recovery-link` toggles recovery form; `#login-recovery-submit`
-      calls `recoveryLogin`; then render vault `unlock` / `create` / navigate
-      for ready/corrupt/unsupported; unlock form submit → `unlockWithSecrets` →
-      setUser/navigate; create form submit → policy → `prepareCreateForPasskey`
-      → recovery kit modal → `commitCreate` → setUser/navigate; errors in
-      `#auth-error`; `#login-reset-data` opens reset modal in passkey mode
-      (step-up + resetPasskey) when unlock fails; recovery-login notice via
-      `session.setNotice('Recovery code used. Add a new passkey in Settings.')`.
+    - passkey mode: render `#login-passkey-panel`; `#login-passkey-button` runs
+      options → `webauthn.getCredential` → verify → loginData →
+      `afterPasskeyLogin`; `#login-recovery-link` switches to the recovery state
+      (hide passkey panel, show recovery form + `#login-recovery-back`, clear
+      `#auth-error`); `#login-recovery-back` returns to the passkey panel and
+      clears the input/error; `#login-recovery-submit` calls `recoveryLogin`
+      (errors stay in recovery state); then render vault `unlock` / `create` /
+      navigate for ready/corrupt/unsupported; unlock form submit →
+      `unlockWithSecrets` → setUser/navigate; create form submit → policy →
+      `prepareCreateForPasskey` → recovery kit modal → `commitCreate` →
+      setUser/navigate; errors in `#auth-error`; `#login-reset-data` opens reset
+      modal in passkey mode (step-up + resetPasskey) when unlock fails;
+      recovery-login notice via `session.setNotice('Recovery code used. Add a
+      new passkey in Settings.')`.
   - Recovery codes modal helper (download required before Continue); auth view
     and settings view share `components/recovery-codes-modal.js` (or equivalent
     helper module) with local `download(codes)` producing
     `buujai-recovery-codes.txt` (no network).
 - `js/views/settings.js`: load `api.passkeys.list()` alongside sessions/session;
-  render Passkeys card; passkey add/remove flows (step-up/legacy password);
-  regenerate recovery codes + codes modal; show `recoveryCodesRemaining`;
-  password change mode-aware payload; delete-data/account modals mode-aware;
-  no recovery-kit card (`022`); authMode updates via `session.setAuthMode`.
+  render Passkeys card (correct `.app-card-head` title left / toolbar right,
+  `btn-sm` actions); passkey add/remove flows (step-up/legacy password);
+  remove modal detects `lastPasskey` (`passkeys.length === 1`): non-last =
+  simple confirm, last = warning + vault password + conditional Secret Key +
+  local `vault.verifyVaultSecrets` + password policy check + `newPassword` in
+  delete body, then `session.setAuthMode('password')` and refresh; regenerate
+  recovery codes opens `#recovery-codes-regenerate-modal`, shows busy status,
+  auto-closes on success then opens the codes modal, keeps the modal open with
+  error on failure/cancel; show `recoveryCodesRemaining`; password card
+  `#password-purpose-note` uses passkey-aware copy; password change mode-aware
+  payload; delete-data/account modals mode-aware; no recovery-kit card (`022`);
+  authMode updates via `session.setAuthMode`.
 - `js/router.js`: vault reset modal in corrupt card mode-aware (legacy
   email/password vs passkey step-up reset); passkey session state after login
   handled in auth view before navigation; no other route changes.
@@ -807,9 +998,12 @@ All other new endpoints require a valid session.
 ### Accessibility/UX
 
 - Passkey buttons use `btn-primary`/`btn-outline-secondary` per style guide;
-  recovery-code form uses the standard auth inputs; modals use
-  `modal-focus.js`; error boxes have `role="alert"`; all actions show
-  spinner/disabled while busy; destructive confirms are `btn-danger`.
+  card-header actions use `btn btn-sm btn-primary` (Add passkey) and card titles
+  are direct `.app-card-head` left children; recovery-code form uses the
+  standard auth inputs; modals use `modal-focus.js`; error boxes have
+  `role="alert"`; all actions show spinner/disabled while busy; destructive
+  confirms are `btn-danger`; recovery-code login uses its own state with a back
+  control rather than showing both login methods at once.
 - `#login-passkey-button` disabled while busy; unsupported browsers show inline
   `#auth-error` `Passkeys are not supported in this browser.` for passkey
   login/add (password accounts still use the password form; passkey accounts
@@ -837,8 +1031,34 @@ All other new endpoints require a valid session.
   credentials (single account).
 - **Duplicate credential registration** (same authenticator twice): `409
   CREDENTIAL_EXISTS`; existing registration remains.
-- **Last passkey removal**: disabled in UI when one credential remains; server
-  `409 LAST_PASSKEY`; recovery codes alone are not a login credential.
+- **Last passkey removal / return to password sign-in**: Remove is always
+  enabled; with one credential the modal warns, requires the current vault
+  password (meeting the current password policy) + Secret Key (or in-memory
+  Secret Key), verifies them locally via `verifyVaultSecrets`, then step-up +
+  `DELETE { newPassword }`; server hashes that password, deletes unused recovery
+  codes, deletes the credential and other sessions, resets lockout counters, and
+  returns `authMode: 'password'`; the current session switches to password mode
+  and the login page shows the password form again. A concurrent passkey change
+  yields `409 PASSKEY_CONFLICT`. If the vault password is shorter than the
+  policy, the user must first change it on the Password card. Recovery codes
+  alone remain not a login credential.
+- **Recovery-code login view**: only one method is expanded at a time (passkey
+  panel or recovery form with back control); switching back clears recovery
+  input/errors; placeholder matches the 40-hex code format.
+- **Recovery-code regeneration popup**: Cancel makes no request; confirm shows
+  the standard button spinner/disabled controls (no status text);
+  `#passkey-waiting` shows during the passkey assertion; success auto-closes the
+  popup before the mandatory codes modal; step-up cancellation/failure keeps
+  the popup open with inline error and retry.
+- **Passkey waiting state**: `#passkey-waiting` appears with exact copy for
+  every WebAuthn ceremony (login, add/remove passkey, regenerate codes, change
+  password, delete data/account, vault reset) and always hides on success,
+  cancel, unsupported, or error; recovery-code-session step-ups show no waiting;
+  nested `show`/`hide` never leaves it stuck visible; only one element exists in
+  the DOM.
+- **Password card copy**: passkey accounts explain the password only unlocks
+  the vault locally and is never sent to the server; password change still
+  works (rewrap + step-up); password accounts keep account-password copy.
 - **Recovery codes**: single use (race-safe transaction); wrong/used/unknown
   code → same `401 INVALID_RECOVERY_CODE`; normalization of case/spaces/hyphens;
   regeneration invalidates unused old codes; remaining count updates; codes
@@ -879,7 +1099,9 @@ All other new endpoints require a valid session.
   per `021`); `BUUJAI_RP_ID` optional override; changing domain/RP ID later
   invalidates existing passkeys (documented); `localhost` dev and Fly HTTPS
   supported; e2e Chromium uses a virtual authenticator matched to the test
-  server origin/RP ID.
+  server origin/RP ID (`tests/e2e/lib/server.js` still binds loopback
+  `127.0.0.1` but exposes `baseURL = http://localhost:<port>` because Chromium
+  WebAuthn rejects IP-address RP IDs).
 - **WebAuthn payload limits**: response JSON small; body cap 16 KiB applies;
   Base64url strict decode; malformed CBOR/COSE returns generic failure without
   crashing.
@@ -979,10 +1201,23 @@ All other new endpoints require a valid session.
       session created within 10 minutes satisfies `requireStepUp` without a
       token, and after 10 minutes (updated `created_at`) requires one.
 - [ ] `[api]` Given a passkey account, `GET /api/passkeys` lists credentials
-      without public keys/credential ids and reports remaining codes; `DELETE
-      /api/passkeys/:id` with step-up removes a credential (`200`), rejects
-      removing the only credential `409 LAST_PASSKEY`, unknown id `404
-      PASSKEY_NOT_FOUND`, invalid id `422 INVALID_PASSKEY_ID`.
+      without public keys/credential ids and reports remaining codes; with two
+      credentials, `DELETE /api/passkeys/:id` with step-up removes one (`200
+      { id, deleted: true, authMode: 'passkey' }`), rejecting a `newPassword`
+      key `422 INVALID_REQUEST`; unknown id `404 PASSKEY_NOT_FOUND`, invalid id
+      `422 INVALID_PASSKEY_ID`.
+- [ ] `[api]` Given a passkey account with one credential, `DELETE
+      /api/passkeys/:id`: without `newPassword` → `422 INVALID_REQUEST`; with a
+      14-char/blocklisted `newPassword` → `422 INVALID_PASSWORD`/`PASSWORD_BLOCKED`;
+      missing/invalid step-up → `403 STEP_UP_REQUIRED`; with valid step-up +
+      15+ code-point `newPassword` → `200 { id, deleted: true, authMode:
+      'password' }`, credential removed, all recovery codes deleted,
+      `users.password_hash` set (and `failed_login_attempts=0`/`locked_until
+      NULL`), other sessions deleted (current retained), `GET
+      /api/session.authMode` becomes `'password'`, `POST /api/session/login`
+      with `newPassword` succeeds, and `POST /api/passkeys/register/options`
+      `{ currentPassword: newPassword }` can opt in again. A concurrent set
+      change → `409 PASSKEY_CONFLICT`.
 - [ ] `[api]` Given a passkey account, `POST
       /api/passkeys/recovery-codes/regenerate` with step-up returns 10 new codes
       and old unused codes stop working; legacy account → `409
@@ -1034,10 +1269,15 @@ All other new endpoints require a valid session.
       passkey sign-in renders `#vault-create-form`; local policy errors show;
       valid create shows the recovery-kit modal, commits vault/device key and
       enters the app.
-- [ ] `[browser]` Given a passkey account login, `#login-recovery-link` toggles
-      `#login-recovery-form`; a valid recovery code signs in (notice “Recovery
-      code used…”), runs the vault flow, and a wrong/used code shows
-      `Invalid or already used recovery code.` in `#auth-error`.
+- [ ] `[browser]` Given a passkey account login, `#login-recovery-link` hides
+      `#login-passkey-panel` and shows `#login-recovery-form` with
+      `#login-recovery-hint`, the 40-hex placeholder on `#login-recovery-code`,
+      and `#login-recovery-back`; passkey button/recovery form are never both
+      visible; `#login-recovery-back` clears `#auth-error` and the input and
+      restores `#login-passkey-panel`; a valid recovery code signs in (notice
+      “Recovery code used…”), runs the vault flow, and a wrong/used code shows
+      `Invalid or already used recovery code.` in `#auth-error` while staying in
+      recovery state.
 - [ ] `[browser]` Given a password account (fresh or pre-opt-in), `#/login`
       still renders the existing password form and all `004`/`021`/`022` flows
       pass; Settings shows `#passkeys-card` with `Add passkey`; passkey login
@@ -1049,12 +1289,66 @@ All other new endpoints require a valid session.
       then uses the passkey payload and other sessions are refreshed/removed.
       Cancelled/unsupported WebAuthn shows an inline error and leaves the
       account in password mode.
+- [ ] `[browser]` Given Settings, `#passkeys-card` is immediately before
+      `#password-card` (order `sessions-card`, `account-settings-card`,
+      `appearance-card`, `passkeys-card`, `password-card`, `danger-zone-card`,
+      `settings-modals`); `#passkeys-card .app-card-head` has
+      `h2.app-card-title` as a direct left child and `.app-toolbar` right;
+      `#add-passkey-button` has classes `btn btn-sm btn-primary`;
+      `[data-action="remove-passkey"]` is enabled even with one passkey.
+- [ ] `[browser]` Given any passkey ceremony pending, the disabled/busy calling
+      controls remain disabled and `#passkey-waiting` is above Bootstrap modals
+      in DOM order/z-index with `pointer-events: none`; existing cancel/error
+      messages still show in the calling context after it hides.
 - [ ] `[browser]` Given Settings for a passkey account, `#add-passkey-button`
       triggers step-up then registration; adding a second passkey succeeds
-      without a recovery-codes modal; `[data-action="remove-passkey"]` is
-      disabled for the only passkey and enabled when two exist; remove modal
-      step-up confirm deletes and refreshes; `#regenerate-recovery-codes-button`
-      step-up returns new codes in the modal and updates the remaining count.
+      without a recovery-codes modal; removing one of two passkeys shows the
+      simple remove prompt, step-up confirm deletes and refreshes
+      (`authMode` stays passkey).
+- [ ] `[browser]` Given removing the only passkey, the modal shows
+      `#passkey-remove-last-warning`, `#passkey-remove-password`, and either
+      `#passkey-remove-secret-key` (when not in memory) or
+      `#passkey-remove-secret-in-memory`; wrong vault password/Secret Key or
+      policy violation shows `#passkey-remove-error` with no step-up/API call;
+      valid input runs step-up then `DELETE /api/passkeys/:id` with
+      `{ newPassword, stepUpToken }`, updates `authMode` to `password`, shows
+      the password-mode card copy/Add passkey/recovery-row removal and toast,
+      and a subsequent logout/login page shows the email/password form.
+- [ ] `[browser]` Given Settings for a passkey account,
+      `#regenerate-recovery-codes-button` opens
+      `#recovery-codes-regenerate-modal` with explanation and no immediate
+      request; Cancel makes no step-up/API call; there is no
+      `#recovery-codes-regenerate-status` element; Confirm disables
+      controls/cancel/close, shows the standard spinner on
+      `#recovery-codes-regenerate-confirm` and shows `#passkey-waiting` while
+      the passkey assertion is pending, auto-closes the popup on success and
+      then opens `#recovery-codes-modal` with new codes and updates the
+      remaining count; cancelled/failed step-up keeps the popup open with
+      `#recovery-codes-regenerate-error`, re-enabled controls (spinner
+      removed), and hides `#passkey-waiting`.
+- [ ] `[browser]` Given a controllable deferred fake authenticator, `#passkey-waiting`
+      is initially hidden; while any passkey ceremony is pending it is visible
+      with `#passkey-waiting-spinner`, `#passkey-waiting-text` exactly
+      `Waiting for your passkey…`, `#passkey-waiting-hint` `Complete the
+      passkey prompt in your browser or device.`, and `role="status"`/
+      `aria-live="polite"`, and it hides after success, cancel, unsupported or
+      error. Verify this consistently for: passkey login; add passkey (password
+      account registration and passkey account step-up + registration); remove
+      a non-last passkey; remove the last passkey (after local validation);
+      regenerate recovery codes; change vault password; delete data; delete
+      account; and vault reset for passkey accounts. A recovery-code session
+      performs these step-ups without showing `#passkey-waiting`; exactly one
+      `#passkey-waiting` element exists in the DOM; nested wraps don't leave it
+      visible.
+- [ ] `[browser]` Given passkey vs password accounts, **both** render
+      `#password-purpose-note` as an `.app-inline-note.app-inline-note--info`
+      callout with `role="note"` and `.app-inline-note-body`: passkey mode has
+      `#password-purpose-note-title` exactly `Passkey sign-in is enabled`, bold
+      key phrases (`only used to unlock your vault`, `never sent to the server`,
+      `your passkey stays the same`) and vault-only wording; password mode has
+      **no title** and the existing account-password wording unchanged; both
+      have bottom spacing before `#change-password-form`; password change still
+      works in both modes.
 - [ ] `[browser]` Given a passkey account password change (after reload/device
       unlock), wrong secret key or wrong current password shows
       `Current password or Secret Key is incorrect.` with no request; valid
@@ -1096,12 +1390,21 @@ All other new endpoints require a valid session.
       reloading, passkey sign-in shows `#vault-unlock-form` and unlocks with
       password + Secret Key, with no password/Secret Key in any passkey-account
       `/api/*` request body (scenario `passkey-passwordless-login`).
+- [ ] `[e2e]` Given a Chromium account, Settings `#password-purpose-note` is an
+      `.app-inline-note--info` callout in both password and passkey modes with
+      no title in password mode and `Passkey sign-in is enabled` in passkey mode,
+      and its bottom edge is separated from `#change-password-form` by at least
+      12px (computed margin-bottom/spacing).
 - [ ] `[e2e]` Given a Chromium passkey account, then signing in with a recovery
       code, adding a new passkey from the recovery session (and/or Settings),
       changing the vault password via passkey step-up, deleting data via passkey
-      step-up, and forgetting a passkey (including disabled last passkey) all
-      work with no console/page errors, no external requests and no password in
-      passkey-account request bodies (scenario `passkey-recovery-step-up`).
+      step-up, regenerating recovery codes through the confirmation popup, and
+      removing the last passkey through the warning/vault-password/Secret-Key
+      revert flow — after which the login page shows the email/password form and
+      signing in with that password + Secret Key works — all work with no
+      console/page errors, no external requests, and no password in
+      passkey-account request bodies except the explicit last-passkey revert
+      `newPassword` (scenario `passkey-recovery-step-up`).
 - [ ] `[e2e]` Given the existing password-account scenarios on Firefox
       (`auth-setup-recovery-kit`, `auth-login`, seeded-session scenarios), then
       password setup/login, vault flows and seeded-trust-device flows still
@@ -1109,10 +1412,11 @@ All other new endpoints require a valid session.
       on Firefox.
 - [ ] `[browser-manual]` On a real device/browser with platform credentials
       (e.g., Touch ID/Windows Hello/security key): sign in to a password account,
-      opt in to a passkey in Settings, sign out, sign in with the platform
-      passkey (remembered and forgotten-device flows), confirm a step-up for
-      delete data, and add a second platform passkey. (Virtual-authenticator
-      tests cannot cover the platform UI or real sync.)
+      opt in to a passkey in Settings (confirm “Waiting for your passkey…” is
+      visible and readable alongside the platform prompt), sign out, sign in
+      with the platform passkey (remembered and forgotten-device flows), confirm
+      a step-up for delete data, and add a second platform passkey.
+      (Virtual-authenticator tests cannot cover the platform UI or real sync.)
 
 ### Performance ([bench])
 
@@ -1133,6 +1437,9 @@ All other new endpoints require a valid session.
   regression, and unsupported (`navigator.credentials` undefined) — env exposes
   helpers to inspect registered credentials and force errors. The fake handles
   both registration and assertion and mirrors the server's expected RP ID.
+  Add a deferral/barrier hook (e.g. `holdNext('get'|'create')` returning
+  `resolve()`/`reject(err)`) so browser tests can assert `#passkey-waiting`
+  while a ceremony is pending and its cleanup on every resolution path.
 - Fake environment helpers: `seedPasskeyUser(db, opts)` (inserts user with
   `password_hash=''`, `webauthn_user_handle`, credential row with real test
   public key, recovery codes), `seedLegacyPasswordUser` (existing behaviour),
@@ -1142,7 +1449,10 @@ All other new endpoints require a valid session.
   `settings.ui.test.js`, `modal-focus.ui.test.js`, `ui-refresh.ui.test.js`,
   `network.ui.test.js`, `idle.ui.test.js`, `privacy.ui.test.js`,
   `migration.ui.test.js` for: unchanged password setup, passkey opt-in from
-  Settings (Passkeys card/card order/modals), passkey vs password modal
+  Settings (Passkeys card header/card order/actions/modals), login recovery
+  panel/back state, regenerate confirmation/status modal, last-passkey revert
+  warning/password/Secret Key flow and password-purpose note, consistent
+  `#passkey-waiting` across all passkey ceremonies, passkey vs password modal
   fields/payloads, `authMode` in `GET /api/session`, and the local policy
   messages.
 - Existing route tests `tests/session.route.test.js`, `tests/account.route.test.js`,
@@ -1198,21 +1508,31 @@ All other new endpoints require a valid session.
    for first passkey registration/regeneration; reset link/modal mode-aware;
    local policy validation; templates (`login`, setup unchanged, new
    `vault-unlock`/`vault-create`/`recovery-codes-modal`); error messages.
-9. **Settings UI:** Passkeys card, add/remove modals, recovery-codes status/
-   regenerate, password-change/delete-data/delete-account mode-aware modals,
-   passkey step-up wiring, card order; update `settings.hbs`/`views/settings.js`.
-10. **Test harness & unit/browser/route tests:** fake WebCrypto authenticator
-    (`tests/browser/webauthn-fixtures.js`), env injection, passkey fixture
-    helpers, route test helper, new `passkeys.ui.test.js` and
+9. **Passkey waiting state:** add `components/passkey-waiting.js` +
+   `.app-passkey-waiting` styles; wrap `util/webauthn.js`
+   create/get, `step-up.confirm`, passkey login flow, and add-passkey flow
+   (with ref counting/`finally`); update regenerate modal status copy; tests
+   with deferred fake authenticator across all usages/cancel/error/recovery
+   sessions.
+10. **Settings UI:** Passkeys card next to Password card (header title left /
+   toolbar right, `btn-sm` Add passkey), add/remove modals (last-passkey
+   warning + vault password/Secret Key verification + `newPassword` revert),
+   regenerate confirmation/status modal, password-purpose note, recovery-codes
+   status/regenerate, password-change/delete-data/delete-account mode-aware
+   modals, passkey step-up wiring; update `settings.hbs`/`views/settings.js` and
+   login recovery panel/back state in `views/auth.js`/`login.hbs`.
+11. **Test harness & unit/browser/route tests:** fake WebCrypto authenticator
+    (`tests/browser/webauthn-fixtures.js`, + deferred/hold hook), env injection,
+    passkey fixture helpers, route test helper, new `passkeys.ui.test.js` and
     `passkeyAuth.route.test.js`; update existing suites listed in §Browser
     acceptance tests.
-11. **E2E:** runner `browsers` requirement + skip status + `e2e:install`
+12. **E2E:** runner `browsers` requirement + skip status + `e2e:install`
     chromium; new Chromium CDP virtual-authenticator scenarios (password setup
     then passkey opt-in from Settings); keep `auth-setup-recovery-kit` on
     password setup/Firefox; `tests/e2eHarness.test.js`; run
     `bun run e2e -- --only=...` (Chromium scenarios) and Firefox password
     scenarios.
-12. **Docs:** update `AGENTS.md` (opt-in passkey auth conventions, setup stays
+13. **Docs:** update `AGENTS.md` (opt-in passkey auth conventions, setup stays
     password-based, password never sent for passkey accounts, vault unlock/
     create after passkey login, recovery codes, step-up, new endpoints, e2e
     browser requirement/skip, shared policy JSON, migration 8); add supersession
@@ -1222,6 +1542,9 @@ All other new endpoints require a valid session.
 ## Open questions
 
 - None for the confirmed scope. Deferred/decided defaults recorded in
-  §Non-goals: no password fallback for passkey accounts; no passkey rename;
-  attestation not validated (`attestation: 'none'`); ES256/RS256 only; recovery
-  codes mandatory-download once; user verification required.
+  §Non-goals: password fallback disabled while any passkey remains (returning
+  to password sign-in requires removing the last passkey with vault password +
+  Secret Key + warning, which sets a new password hash and deletes recovery
+  codes); no passkey rename; attestation not validated (`attestation: 'none'`);
+  ES256/RS256 only; recovery codes mandatory-download once; user verification
+  required.

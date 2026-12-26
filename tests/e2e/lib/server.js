@@ -23,7 +23,9 @@ export async function startAppServer(opts = {}) {
     fetch: handler,
   });
   const port = server.port;
-  const baseURL = 'http://127.0.0.1:' + port;
+  // Loopback via the `localhost` hostname: Chromium WebAuthn rejects IP-address
+  // RP IDs ("invalid domain"), and `localhost` is a secure context too.
+  const baseURL = 'http://localhost:' + port;
   let closed = false;
 
   async function close() {

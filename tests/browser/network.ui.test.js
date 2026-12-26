@@ -15,7 +15,7 @@ function toastTexts(env) {
   return env.$$('.toast-body').map((el) => el.textContent.trim());
 }
 
-const ALLOWED = /^\/api\/(session|sessions|account|vault|records|migration)(\/|\?|$)/;
+const ALLOWED = /^\/api\/(session|sessions|passkeys|account|vault|records|migration)(\/|\?|$)/;
 
 describe('010 frontend zero-knowledge network surface — UI acceptance', () => {
   test('all CRUD/import/scrub/edit requests stay on allowed endpoints and leak no plaintext', async () => {

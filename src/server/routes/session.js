@@ -1,5 +1,5 @@
 import { ApiError } from '../lib/errors.js';
-import { ok, readJson } from '../lib/http.js';
+import { ok, readJson, tooManyAttempts } from '../lib/http.js';
 import {
   normalizeEmail,
   validateEmail,
@@ -20,6 +20,9 @@ import {
   MAX_USER_AGENT_LENGTH,
   DEFAULT_IDLE_TIMEOUT_MINUTES,
   resolveUserAgent,
+  resolveAuthMode,
+  getAccountRow,
+  isPasskeyAccount,
 } from '../services/auth.js';
 import {
   checkPasswordAccountLock,
@@ -27,6 +30,20 @@ import {
   recordFailedPasswordAttempt,
   recordSuccessfulPasswordAttempt,
 } from '../lib/password-attempts.js';
+import {
+  createChallengeRow,
+  consumeChallengeRow,
+  deleteExpiredChallenges,
+  findCredentialById,
+  listCredentials,
+  recordCredentialUse,
+} from '../services/passkeys.js';
+import { consumeRecoveryCode } from '../services/recovery-codes.js';
+import {
+  createAuthenticationOptions,
+  resolveRpConfig,
+  verifyAssertion,
+} from '../services/webauthn.js';
 
 /**
  * Validate the optional body `userAgent` and resolve the effective agent.
@@ -101,6 +118,7 @@ export async function getSession(req, { db }) {
   // an idle session alive.
   const session = findSession(db, token, { touch: false });
   const setupRequired = userCount(db) === 0;
+  const authMode = setupRequired ? null : resolveAuthMode(db);
   const flags = setupRequired
     ? { vaultExists: false, migrationRequired: false }
     : { vaultExists: vaultExists(db), migrationRequired: migrationRequired(db) };
@@ -116,6 +134,7 @@ export async function getSession(req, { db }) {
       user: session.user,
       expiresAt: session.expiresAt,
       idleTimeoutMinutes,
+      authMode,
       ...flags,
     });
   }
@@ -126,6 +145,7 @@ export async function getSession(req, { db }) {
     user: null,
     expiresAt: null,
     idleTimeoutMinutes,
+    authMode,
     ...flags,
   });
 }
@@ -172,7 +192,12 @@ export async function setup(req, { db, trustProxy }) {
 
   const user = { id: result.userId, email, createdAt: result.createdAt };
   return jsonWithCookie(
-    { user, expiresAt: result.session.expiresAt, idleTimeoutMinutes: DEFAULT_IDLE_TIMEOUT_MINUTES },
+    {
+      user,
+      expiresAt: result.session.expiresAt,
+      idleTimeoutMinutes: DEFAULT_IDLE_TIMEOUT_MINUTES,
+      authMode: 'password',
+    },
     cookieHeader(result.session.token, { secure }),
     201
   );
@@ -202,11 +227,19 @@ export async function login(req, ctx) {
     throw new ApiError('SETUP_REQUIRED', 'Setup is required before logging in', 409);
   }
 
-  const clientLimited = checkPasswordClientLimit(ctx);
-  if (clientLimited) return clientLimited;
-
   const email = normalizeEmail(emailRaw);
   const user = db.query('SELECT * FROM users WHERE email = ?').get(email);
+
+  if (user && isPasskeyAccount(db, user)) {
+    throw new ApiError(
+      'PASSKEY_REQUIRED',
+      'Sign in with your passkey or a recovery code.',
+      409
+    );
+  }
+
+  const clientLimited = checkPasswordClientLimit(ctx);
+  if (clientLimited) return clientLimited;
 
   const invalid = () => new ApiError('INVALID_CREDENTIALS', 'Invalid email or password', 401);
 
@@ -241,6 +274,7 @@ export async function login(req, ctx) {
       user: { id: user.id, email: user.email, createdAt: user.created_at },
       expiresAt: session.expiresAt,
       idleTimeoutMinutes,
+      authMode: 'password',
     },
     cookieHeader(session.token, { secure }),
     200
@@ -257,6 +291,14 @@ export async function login(req, ctx) {
  */
 export async function verify(req, ctx) {
   const { db, user } = ctx;
+  const account = db.query('SELECT id, password_hash FROM users WHERE id = ?').get(user.id);
+  if (account && isPasskeyAccount(db, account)) {
+    throw new ApiError(
+      'PASSKEY_REQUIRED',
+      'Sign in with your passkey or a recovery code.',
+      409
+    );
+  }
   const body = await readJson(req);
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
     throw new ApiError('INVALID_PASSWORD', 'Password is required', 422);
@@ -272,7 +314,6 @@ export async function verify(req, ctx) {
   const clientLimited = checkPasswordClientLimit(ctx);
   if (clientLimited) return clientLimited;
 
-  const account = db.query('SELECT id, password_hash FROM users WHERE id = ?').get(user.id);
   const locked = checkPasswordAccountLock(ctx, user.id);
   if (locked) return locked;
 
@@ -290,6 +331,225 @@ export async function verify(req, ctx) {
   }
   recordSuccessfulPasswordAttempt(ctx, user.id);
   return ok({ valid: true });
+}
+
+/**
+ * @param {object} ctx
+ * @returns {number}
+ */
+function nowOf(ctx) {
+  return ctx && typeof ctx.now === 'function' ? ctx.now() : Date.now();
+}
+
+/**
+ * @param {{limited: boolean, retryAfterSec: number}} result
+ * @returns {Response}
+ */
+function scopedLimitResponse(result) {
+  return tooManyAttempts(
+    `Too many attempts. Try again in ${result.retryAfterSec} seconds.`,
+    result.retryAfterSec
+  );
+}
+
+/**
+ * @param {string} message
+ * @returns {ApiError}
+ */
+function passkeyVerificationError(message) {
+  return new ApiError('PASSKEY_VERIFICATION_FAILED', message || 'Could not verify that passkey.', 401);
+}
+
+/**
+ * `POST /api/session/passkey/options` (public) — create a login challenge and
+ * WebAuthn authentication options for the account's passkeys.
+ * @param {Request} req
+ * @param {object} ctx
+ * @returns {Promise<Response>}
+ */
+export async function passkeyOptions(req, ctx) {
+  const { db } = ctx;
+  const body = await readJson(req);
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ApiError('INVALID_REQUEST', 'Request body must be a JSON object', 422);
+  }
+  if (Object.keys(body).length > 0) {
+    throw new ApiError('INVALID_REQUEST', 'Request must be empty', 422);
+  }
+  const account = getAccountRow(db);
+  if (!account) {
+    throw new ApiError('SETUP_REQUIRED', 'Setup is required before logging in', 409);
+  }
+  const credentials = listCredentials(db, account.id);
+  if (credentials.length === 0) {
+    throw new ApiError('PASSKEY_NOT_CONFIGURED', 'No passkey is configured for this account.', 409);
+  }
+  if (ctx.scopedLimits) {
+    const subject = { clientKey: ctx.clientKey };
+    const limited = ctx.scopedLimits.check('challenge-issue', subject);
+    if (limited.limited) return scopedLimitResponse(limited);
+    ctx.scopedLimits.recordFailure('challenge-issue', subject);
+  }
+  const rp = resolveRpConfig(req, ctx.url, { trustProxy: ctx.trustProxy });
+  const challenge = createChallengeRow(db, {
+    purpose: 'login',
+    userId: account.id,
+    nowMs: nowOf(ctx),
+  });
+  const publicKey = createAuthenticationOptions({
+    rpId: rp.rpId,
+    challenge: challenge.challenge,
+    allowCredentials: credentials,
+  });
+  return ok({ challengeId: challenge.id, publicKey });
+}
+
+/**
+ * `POST /api/session/passkey/verify` (public) — verify a passkey assertion and
+ * create a session (`recovery_login = 0`).
+ * @param {Request} req
+ * @param {object} ctx
+ * @returns {Promise<Response>}
+ */
+export async function passkeyVerify(req, ctx) {
+  const { db, trustProxy } = ctx;
+  const body = await readJson(req);
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ApiError('INVALID_REQUEST', 'Request body must be a JSON object', 422);
+  }
+  const keys = Object.keys(body);
+  if (keys.length !== 2 || !keys.includes('challengeId') || !keys.includes('response')) {
+    throw new ApiError('INVALID_REQUEST', 'Request must contain challengeId and response', 422);
+  }
+  if (typeof body.challengeId !== 'string' || !body.response || typeof body.response !== 'object' || Array.isArray(body.response)) {
+    throw new ApiError('INVALID_REQUEST', 'Request must contain challengeId and response', 422);
+  }
+  const account = getAccountRow(db);
+  if (!account) {
+    throw new ApiError('SETUP_REQUIRED', 'Setup is required before logging in', 409);
+  }
+  if (listCredentials(db, account.id).length === 0) {
+    throw new ApiError('PASSKEY_NOT_CONFIGURED', 'No passkey is configured for this account.', 409);
+  }
+  const subject = { userId: account.id, clientKey: ctx.clientKey };
+  if (ctx.scopedLimits) {
+    const limited = ctx.scopedLimits.check('passkey-login', subject);
+    if (limited.limited) return scopedLimitResponse(limited);
+  }
+  const nowMs = nowOf(ctx);
+  const challenge = consumeChallengeRow(db, {
+    challengeId: body.challengeId,
+    purpose: 'login',
+    userId: account.id,
+    nowMs,
+  });
+  const rp = resolveRpConfig(req, ctx.url, { trustProxy });
+  const credentialId = body.response && typeof body.response.id === 'string' ? body.response.id : '';
+  const credential = credentialId ? findCredentialById(db, account.id, credentialId) : null;
+  let verified;
+  try {
+    if (!credential) throw new Error('Unknown credential');
+    verified = verifyAssertion({
+      response: body.response,
+      expectedChallenge: challenge.challenge,
+      expectedOrigin: rp.origin,
+      rpId: rp.rpId,
+      credential,
+      expectedUserHandle: account.webauthn_user_handle || null,
+    });
+  } catch {
+    if (ctx.scopedLimits) ctx.scopedLimits.recordFailure('passkey-login', subject);
+    throw passkeyVerificationError();
+  }
+  recordCredentialUse(db, credential.id, {
+    signCount: verified.signCount,
+    backedUp: verified.backedUp,
+    nowIso: new Date(nowMs).toISOString(),
+  });
+  if (ctx.scopedLimits) ctx.scopedLimits.reset('passkey-login', { userId: account.id, client: false });
+  const secure = isHttpsRequest(req, { trustProxy });
+  const session = createSession(
+    db,
+    account.id,
+    resolveUserAgent('', req.headers.get('user-agent')),
+    { recoveryLogin: false }
+  );
+  const idleTimeoutMinutes =
+    account.idle_timeout_minutes === undefined
+      ? DEFAULT_IDLE_TIMEOUT_MINUTES
+      : account.idle_timeout_minutes;
+  return jsonWithCookie(
+    {
+      user: { id: account.id, email: account.email, createdAt: account.created_at },
+      expiresAt: session.expiresAt,
+      idleTimeoutMinutes,
+      authMode: 'passkey',
+    },
+    cookieHeader(session.token, { secure }),
+    200
+  );
+}
+
+/**
+ * `POST /api/session/recovery/login` (public) — consume one recovery code and
+ * create a recovery-login session.
+ * @param {Request} req
+ * @param {object} ctx
+ * @returns {Promise<Response>}
+ */
+export async function recoveryLogin(req, ctx) {
+  const { db, trustProxy } = ctx;
+  const body = await readJson(req);
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ApiError('INVALID_RECOVERY_CODE', 'Recovery code is required', 422);
+  }
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== 'code' || typeof body.code !== 'string') {
+    throw new ApiError('INVALID_RECOVERY_CODE', 'Recovery code is required', 422);
+  }
+  const account = getAccountRow(db);
+  if (!account) {
+    throw new ApiError('SETUP_REQUIRED', 'Setup is required before logging in', 409);
+  }
+  if (listCredentials(db, account.id).length === 0) {
+    throw new ApiError('PASSKEY_NOT_CONFIGURED', 'No passkey is configured for this account.', 409);
+  }
+  const subject = { userId: account.id, clientKey: ctx.clientKey };
+  if (ctx.scopedLimits) {
+    const limited = ctx.scopedLimits.check('recovery-login', subject);
+    if (limited.limited) return scopedLimitResponse(limited);
+  }
+  const nowMs = nowOf(ctx);
+  const nowIso = new Date(nowMs).toISOString();
+  const consumed = consumeRecoveryCode(db, account.id, body.code, nowIso);
+  if (!consumed.ok) {
+    if (ctx.scopedLimits) ctx.scopedLimits.recordFailure('recovery-login', subject);
+    throw new ApiError('INVALID_RECOVERY_CODE', 'Invalid or already used recovery code.', 401);
+  }
+  if (ctx.scopedLimits) ctx.scopedLimits.reset('recovery-login', { userId: account.id, client: false });
+  const secure = isHttpsRequest(req, { trustProxy });
+  const session = createSession(
+    db,
+    account.id,
+    resolveUserAgent('', req.headers.get('user-agent')),
+    { recoveryLogin: true }
+  );
+  const idleTimeoutMinutes =
+    account.idle_timeout_minutes === undefined
+      ? DEFAULT_IDLE_TIMEOUT_MINUTES
+      : account.idle_timeout_minutes;
+  return jsonWithCookie(
+    {
+      user: { id: account.id, email: account.email, createdAt: account.created_at },
+      expiresAt: session.expiresAt,
+      idleTimeoutMinutes,
+      authMode: 'passkey',
+      recoveryCodeUsed: true,
+      recoveryCodesRemaining: consumed.remaining,
+    },
+    cookieHeader(session.token, { secure }),
+    200
+  );
 }
 
 /**

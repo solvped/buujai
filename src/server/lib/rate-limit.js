@@ -250,6 +250,126 @@ export function createTokenBucketLimiter(options = {}) {
 }
 
 /**
+ * Scoped failed-attempt limits for passkey/recovery/step-up/register/challenge
+ * issuance (023). Each scope has an optional per-account and per-client cap in
+ * a shared 15-minute window. `check` returns whether either bucket is limited;
+ * `recordFailure` increments both configured buckets; `reset` clears the
+ * account bucket (and optionally the client bucket) after success.
+ */
+export const SCOPED_LIMIT_WINDOW_MS = 900000;
+export const SCOPED_LIMITS = Object.freeze({
+  'passkey-login': Object.freeze({ accountMax: 10, clientMax: 30, windowMs: SCOPED_LIMIT_WINDOW_MS }),
+  'recovery-login': Object.freeze({ accountMax: 5, clientMax: 20, windowMs: SCOPED_LIMIT_WINDOW_MS }),
+  'step-up': Object.freeze({ accountMax: 5, clientMax: 0, windowMs: SCOPED_LIMIT_WINDOW_MS }),
+  'passkey-register': Object.freeze({ accountMax: 5, clientMax: 0, windowMs: SCOPED_LIMIT_WINDOW_MS }),
+  'challenge-issue': Object.freeze({ accountMax: 0, clientMax: 30, windowMs: SCOPED_LIMIT_WINDOW_MS }),
+});
+
+/**
+ * Create the passkey/recovery scoped limiters for one fetch handler.
+ * @param {{now?: () => number, windowMs?: number}} [options]
+ */
+export function createScopedLimits(options = {}) {
+  const now = typeof options.now === 'function' ? options.now : () => Date.now();
+  /** @type {Map<string, {account: any, client: any, config: object}>} */
+  const scopes = new Map();
+  for (const [name, config] of Object.entries(SCOPED_LIMITS)) {
+    const windowMs = config.windowMs;
+    scopes.set(name, {
+      config,
+      account:
+        config.accountMax > 0
+          ? createRateLimiter({ windowMs, loginClientMax: config.accountMax, now })
+          : null,
+      client:
+        config.clientMax > 0
+          ? createRateLimiter({ windowMs, loginClientMax: config.clientMax, now })
+          : null,
+    });
+  }
+
+  function accountKey(userId) {
+    return 'acct:' + String(userId);
+  }
+  function clientOnlyKey(clientKey) {
+    return 'client:' + String(clientKey || 'direct');
+  }
+
+  /**
+   * Check whether the scope is limited for this account/client.
+   * @param {string} scope
+   * @param {{userId?: number|null, clientKey?: string}} subject
+   * @returns {{limited: boolean, retryAfterSec: number, clientLimitedOnly?: boolean}}
+   */
+  function check(scope, subject = {}) {
+    const entry = scopes.get(scope);
+    if (!entry) return { limited: false, retryAfterSec: 0 };
+    const results = [];
+    if (entry.account && subject.userId !== undefined && subject.userId !== null) {
+      const result = entry.account.check(accountKey(subject.userId));
+      if (result.limited) results.push({ ...result, kind: 'account' });
+    }
+    if (entry.client) {
+      const result = entry.client.check(clientOnlyKey(subject.clientKey));
+      if (result.limited) results.push({ ...result, kind: 'client' });
+    }
+    if (results.length === 0) return { limited: false, retryAfterSec: 0 };
+    results.sort((a, b) => b.retryAfterSec - a.retryAfterSec);
+    return {
+      limited: true,
+      retryAfterSec: results[0].retryAfterSec,
+      clientLimitedOnly: results.every((r) => r.kind === 'client'),
+    };
+  }
+
+  /**
+   * Record one failure (or one issuance count) for the scope.
+   * @param {string} scope
+   * @param {{userId?: number|null, clientKey?: string}} subject
+   * @returns {{limited: boolean, retryAfterSec: number}}
+   */
+  function recordFailure(scope, subject = {}) {
+    const entry = scopes.get(scope);
+    if (!entry) return { limited: false, retryAfterSec: 0 };
+    let limited = false;
+    let retryAfterSec = 0;
+    if (entry.account && subject.userId !== undefined && subject.userId !== null) {
+      const result = entry.account.recordFailure(accountKey(subject.userId));
+      if (result.limited) {
+        limited = true;
+        retryAfterSec = Math.max(retryAfterSec, result.retryAfterSec);
+      }
+    }
+    if (entry.client) {
+      const result = entry.client.recordFailure(clientOnlyKey(subject.clientKey));
+      if (result.limited) {
+        limited = true;
+        retryAfterSec = Math.max(retryAfterSec, result.retryAfterSec);
+      }
+    }
+    return { limited, retryAfterSec };
+  }
+
+  /**
+   * Clear the matching account bucket (default) and/or client bucket.
+   * @param {string} scope
+   * @param {{userId?: number|null, clientKey?: string, client?: boolean}} subject
+   */
+  function reset(scope, subject = {}) {
+    const entry = scopes.get(scope);
+    if (!entry) return;
+    if (entry.account && subject.userId !== undefined && subject.userId !== null) {
+      entry.account.resetKey(accountKey(subject.userId));
+    }
+    if (entry.client && subject.client !== false && subject.clientKey !== undefined) {
+      entry.client.resetKey(clientOnlyKey(subject.clientKey));
+    }
+  }
+
+  return { check, recordFailure, reset };
+}
+
+/**
  * Combined general request limiter: global bucket + per-client bucket.
  * A request is allowed only when both have at least one token; rejected
  * requests consume no tokens from either bucket.

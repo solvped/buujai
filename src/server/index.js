@@ -19,12 +19,16 @@ import {
 } from './lib/rate-limit.js';
 import { assertDataVolumeMounted } from './lib/volume.js';
 import { parseSessionCookie, findSession, deleteExpiredSessions } from './services/auth.js';
+import { deleteExpiredChallenges } from './services/passkeys.js';
+import { createStepUpStore } from './lib/step-up.js';
+import { createScopedLimits } from './lib/rate-limit.js';
 import * as session from './routes/session.js';
 import * as vault from './routes/vault.js';
 import * as records from './routes/records.js';
 import * as migration from './routes/migration.js';
 import * as sessions from './routes/sessions.js';
 import * as account from './routes/account.js';
+import * as passkeys from './routes/passkeys.js';
 
 /** Root of the statically served frontend. */
 const CLIENT_DIR = new URL('../client/', import.meta.url);
@@ -37,6 +41,17 @@ const ROUTES = [
   { method: 'POST', path: '/api/session/logout', handler: session.logout },
   { method: 'POST', path: '/api/session/verify', handler: session.verify },
   { method: 'POST', path: '/api/session/activity', handler: session.activity },
+  { method: 'POST', path: '/api/session/passkey/options', handler: session.passkeyOptions },
+  { method: 'POST', path: '/api/session/passkey/verify', handler: session.passkeyVerify },
+  { method: 'POST', path: '/api/session/recovery/login', handler: session.recoveryLogin },
+
+  { method: 'GET', path: '/api/passkeys', handler: passkeys.list },
+  { method: 'POST', path: '/api/passkeys/register/options', handler: passkeys.registerOptions },
+  { method: 'POST', path: '/api/passkeys/register/verify', handler: passkeys.registerVerify },
+  { method: 'POST', path: '/api/passkeys/recovery-codes/regenerate', handler: passkeys.regenerateRecoveryCodes },
+  { method: 'POST', path: '/api/passkeys/step-up/options', handler: passkeys.stepUpOptions },
+  { method: 'POST', path: '/api/passkeys/step-up/verify', handler: passkeys.stepUpVerify },
+  { method: 'DELETE', path: '/api/passkeys/:id', handler: passkeys.remove },
 
   { method: 'PUT', path: '/api/account/idle-timeout', handler: account.setIdleTimeoutRoute },
   { method: 'POST', path: '/api/account/password', handler: account.changePassword },
@@ -49,6 +64,7 @@ const ROUTES = [
   { method: 'GET', path: '/api/vault', handler: vault.get },
   { method: 'PUT', path: '/api/vault', handler: vault.save },
   { method: 'POST', path: '/api/vault/reset', handler: vault.reset },
+  { method: 'POST', path: '/api/vault/reset/passkey', handler: vault.resetPasskey },
 
   { method: 'GET', path: '/api/records', handler: records.list },
   { method: 'POST', path: '/api/records/batch', handler: records.batch },
@@ -116,6 +132,9 @@ function isPublicApiRoute(method, pathname) {
   if (pathname === '/api/session/setup' && method === 'POST') return true;
   if (pathname === '/api/session/login' && method === 'POST') return true;
   if (pathname === '/api/session/logout' && method === 'POST') return true;
+  if (pathname === '/api/session/passkey/options' && method === 'POST') return true;
+  if (pathname === '/api/session/passkey/verify' && method === 'POST') return true;
+  if (pathname === '/api/session/recovery/login' && method === 'POST') return true;
   if (pathname === '/api/vault/reset' && method === 'POST') return true;
   return false;
 }
@@ -245,6 +264,8 @@ export function createFetchHandler(db, options = {}) {
     maxKeys: FAILED_AUTH_MAX_KEYS,
     now: authNow,
   });
+  const scopedLimits = createScopedLimits({ now: authNow });
+  const stepUpStore = createStepUpStore({ now: authNow });
 
   async function dispatch(request, url) {
     const pathname = url.pathname;
@@ -264,6 +285,7 @@ export function createFetchHandler(db, options = {}) {
 
       let user = null;
       let authSession = null;
+      deleteExpiredChallenges(db, authNow());
       if (!isPublicApiRoute(request.method, pathname)) {
         deleteExpiredSessions(db);
         const token = parseSessionCookie(request.headers.get('cookie'));
@@ -290,6 +312,9 @@ export function createFetchHandler(db, options = {}) {
         trustProxy,
         recordQuota,
         authLimiter,
+        scopedLimits,
+        stepUpStore,
+        url,
         now: authNow,
         clientKey,
       });
@@ -327,6 +352,7 @@ if (import.meta.main) {
   }
   const db = getDb();
   deleteExpiredSessions(db);
+  deleteExpiredChallenges(db);
 
   const port = Number(process.env.PORT || 3000);
   const server = Bun.serve({ port, fetch: createFetchHandler(db) });

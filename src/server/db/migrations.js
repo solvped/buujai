@@ -332,6 +332,67 @@ function authLockoutUp(db) {
   db.query('UPDATE users SET failed_login_attempts = 0 WHERE failed_login_attempts IS NULL').run();
 }
 
+/**
+ * 023 passkeys: WebAuthn credentials/challenges, recovery codes and session
+ * recovery-login marker.
+ * @param {import('bun:sqlite').Database} db
+ */
+function passkeysUp(db) {
+  const userColumns = columnsOf(db, 'users');
+  if (!userColumns.includes('webauthn_user_handle')) {
+    db.run('ALTER TABLE users ADD COLUMN webauthn_user_handle TEXT');
+  }
+  const sessionColumns = columnsOf(db, 'sessions');
+  if (!sessionColumns.includes('recovery_login')) {
+    db.run('ALTER TABLE sessions ADD COLUMN recovery_login INTEGER NOT NULL DEFAULT 0');
+  }
+  db.query('UPDATE sessions SET recovery_login = 0 WHERE recovery_login IS NULL').run();
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS webauthn_credentials (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      credential_id TEXT    NOT NULL UNIQUE,
+      public_key    TEXT    NOT NULL,
+      alg           INTEGER NOT NULL,
+      sign_count    INTEGER NOT NULL DEFAULT 0,
+      transports    TEXT    NOT NULL DEFAULT '',
+      name          TEXT    NOT NULL,
+      aaguid        TEXT,
+      backed_up     INTEGER NOT NULL DEFAULT 0,
+      created_at    TEXT    NOT NULL,
+      last_used_at  TEXT
+    );
+  `);
+  db.run('CREATE INDEX IF NOT EXISTS idx_webauthn_credentials_user ON webauthn_credentials(user_id);');
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS webauthn_challenges (
+      id         TEXT PRIMARY KEY,
+      challenge  TEXT    NOT NULL,
+      purpose    TEXT    NOT NULL,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT    NOT NULL,
+      expires_at TEXT    NOT NULL
+    );
+  `);
+  db.run('CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expires ON webauthn_challenges(expires_at);');
+  db.run('CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_user ON webauthn_challenges(user_id);');
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS recovery_codes (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code_id     TEXT    NOT NULL UNIQUE,
+      secret_hash TEXT    NOT NULL,
+      used_at     TEXT,
+      created_at  TEXT    NOT NULL
+    );
+  `);
+  db.run('CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON recovery_codes(user_id);');
+  db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_recovery_codes_code_id ON recovery_codes(code_id);');
+}
+
 /** @type {Array<{version: number, name: string, up: (db: import('bun:sqlite').Database) => ({vacuum?: boolean}|void)}>} */
 export const MIGRATIONS = [
   { version: 1, name: 'baseline', up: baselineUp },
@@ -341,6 +402,7 @@ export const MIGRATIONS = [
   { version: 5, name: 'session-forget', up: sessionForgetUp },
   { version: 6, name: 'session-idle-timeout', up: sessionIdleTimeoutUp },
   { version: 7, name: 'auth-lockout', up: authLockoutUp },
+  { version: 8, name: 'passkeys', up: passkeysUp },
 ];
 
 /** Latest migration version known to this app. */

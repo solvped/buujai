@@ -20,7 +20,7 @@ function fillLogin(env, email, password) {
 }
 
 describe('021 security hardening — browser acceptance', () => {
-  test('setup shows the blocklisted-password server message and creates no account', async () => {
+  test('setup shows the shared blocklisted-password policy message and creates no account', async () => {
     const env = await createEnv({ hash: '#/setup', auth: false });
     await env.waitFor(() => env.$('#setup-form'), { label: 'setup form' });
     env.type(env.$('#setup-email'), EMAIL);
@@ -31,7 +31,7 @@ describe('021 security hardening — browser acceptance', () => {
     expect(error.textContent.trim()).toBe(
       'This password is too common or easy to guess. Choose a different password.'
     );
-    expect(env.fetchLog.some((f) => f.url === '/api/session/setup')).toBe(true);
+    expect(env.fetchLog.some((f) => f.url === '/api/session/setup')).toBe(false);
     expect(env.db.query('SELECT COUNT(*) AS c FROM users').get().c).toBe(0);
   });
 

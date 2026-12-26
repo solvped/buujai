@@ -7,15 +7,19 @@
       </div>
       <div class="modal-body">
         <p><strong>This permanently deletes your account, vault, all data and all sessions.</strong> Your recovery kit will no longer work. This cannot be undone.</p>
-        <div class="mb-2">
-          <label class="form-label" for="delete-account-password">Confirm your password</label>
-          <input type="password" class="form-control" id="delete-account-password" autocomplete="current-password" />
-        </div>
+        {{#if passkey}}
+          <p id="delete-account-passkey-note" class="text-body-secondary">Confirm with your passkey to delete your account.</p>
+        {{else}}
+          <div class="mb-2">
+            <label class="form-label" for="delete-account-password">Confirm your password</label>
+            <input type="password" class="form-control" id="delete-account-password" autocomplete="current-password" />
+          </div>
+        {{/if}}
         <div id="delete-account-error" class="alert alert-danger py-2 d-none" role="alert"></div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" id="delete-account-cancel">Cancel</button>
-        <button type="button" class="btn btn-danger" id="delete-account-confirm" disabled>Delete account</button>
+        <button type="button" class="btn btn-danger" id="delete-account-confirm"{{#unless passkey}} disabled{{/unless}}>Delete account</button>
       </div>
     </div>
   </div>

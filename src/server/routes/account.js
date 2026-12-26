@@ -7,9 +7,11 @@ import {
   validateIdleTimeout,
   setIdleTimeout,
   updatePasswordAndVault,
+  updateVaultAndRevokeOtherSessions,
   deleteAccountData,
   clearCookieHeader,
   isHttpsRequest,
+  isPasskeyAccount,
 } from '../services/auth.js';
 import {
   checkPasswordAccountLock,
@@ -17,6 +19,7 @@ import {
   recordFailedPasswordAttempt,
   recordSuccessfulPasswordAttempt,
 } from '../lib/password-attempts.js';
+import { requireStepUp } from '../lib/step-up.js';
 import { validateVaultPayload } from './vault.js';
 
 /**
@@ -60,6 +63,36 @@ export async function changePassword(req, ctx) {
   if (!isPlainObject(body)) {
     throw new ApiError('INVALID_REQUEST', 'Request body must be a JSON object', 422);
   }
+  const account = db.query('SELECT id, email, password_hash FROM users WHERE id = ?').get(user.id);
+
+  if (account && isPasskeyAccount(db, account)) {
+    const allowedPasskeyKeys = ['vault', 'stepUpToken'];
+    const unknownPasskey = Object.keys(body).filter(
+      (key) => allowedPasskeyKeys.indexOf(key) === -1
+    );
+    if (unknownPasskey.length > 0) {
+      throw new ApiError(
+        'INVALID_REQUEST',
+        'Unknown field(s): ' + unknownPasskey.join(', '),
+        422
+      );
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(body, 'stepUpToken') &&
+      typeof body.stepUpToken !== 'string'
+    ) {
+      throw new ApiError('INVALID_REQUEST', 'stepUpToken must be a string', 422);
+    }
+    const vault = validateVaultPayload(body.vault);
+    requireStepUp(ctx, session, body.stepUpToken);
+    updateVaultAndRevokeOtherSessions(db, {
+      userId: user.id,
+      currentSessionId: session.id,
+      vault,
+    });
+    return ok({ changed: true });
+  }
+
   const allowed = ['currentPassword', 'newPassword', 'vault'];
   const unknown = Object.keys(body).filter((key) => allowed.indexOf(key) === -1);
   if (unknown.length > 0) {
@@ -68,7 +101,6 @@ export async function changePassword(req, ctx) {
   if (typeof body.currentPassword !== 'string' || body.currentPassword === '') {
     throw new ApiError('INVALID_PASSWORD', 'Current password is required', 422);
   }
-  const account = db.query('SELECT id, email, password_hash FROM users WHERE id = ?').get(user.id);
   const newPassword = validateNewPassword(body.newPassword, {
     email: account ? account.email : '',
   });
@@ -118,11 +150,40 @@ export async function changePassword(req, ctx) {
  * @returns {Promise<Response>}
  */
 export async function deleteAccount(req, ctx) {
-  const { db, user, trustProxy } = ctx;
+  const { db, user, session, trustProxy } = ctx;
   const body = await readJson(req);
   if (!isPlainObject(body)) {
     throw new ApiError('INVALID_REQUEST', 'Request body must be a JSON object', 422);
   }
+  const account = db.query('SELECT id, password_hash FROM users WHERE id = ?').get(user.id);
+
+  if (account && isPasskeyAccount(db, account)) {
+    const unknownPasskey = Object.keys(body).filter((key) => key !== 'stepUpToken');
+    if (unknownPasskey.length > 0) {
+      throw new ApiError(
+        'INVALID_REQUEST',
+        'Unknown field(s): ' + unknownPasskey.join(', '),
+        422
+      );
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(body, 'stepUpToken') &&
+      typeof body.stepUpToken !== 'string'
+    ) {
+      throw new ApiError('INVALID_REQUEST', 'stepUpToken must be a string', 422);
+    }
+    requireStepUp(ctx, session, body.stepUpToken);
+    deleteAccountData(db, user.id);
+    if (ctx.stepUpStore) ctx.stepUpStore.clearUser(user.id);
+    return new Response(null, {
+      status: 204,
+      headers: {
+        'cache-control': 'no-store',
+        'set-cookie': clearCookieHeader(isHttpsRequest(req, { trustProxy })),
+      },
+    });
+  }
+
   const unknown = Object.keys(body).filter((key) => key !== 'password');
   if (unknown.length > 0) {
     throw new ApiError('INVALID_REQUEST', 'Unknown field(s): ' + unknown.join(', '), 422);
@@ -134,7 +195,6 @@ export async function deleteAccount(req, ctx) {
   const clientLimited = checkPasswordClientLimit(ctx);
   if (clientLimited) return clientLimited;
 
-  const account = db.query('SELECT id, password_hash FROM users WHERE id = ?').get(user.id);
   const locked = checkPasswordAccountLock(ctx, user.id);
   if (locked) return locked;
 

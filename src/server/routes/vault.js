@@ -7,6 +7,7 @@ import {
   validateEmail,
   verifyPassword,
   verifyUnknownPassword,
+  isPasskeyAccount,
 } from '../services/auth.js';
 import {
   checkPasswordAccountLock,
@@ -14,6 +15,7 @@ import {
   recordFailedPasswordAttempt,
   recordSuccessfulPasswordAttempt,
 } from '../lib/password-attempts.js';
+import { requireStepUp } from '../lib/step-up.js';
 
 const ALLOWED_KEYS = ['version', 'alg', 'kdf', 'iterations', 'salt', 'iv', 'ciphertext'];
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -231,6 +233,9 @@ export async function reset(req, ctx) {
     recordFailedPasswordAttempt(ctx, null);
     throw invalid();
   }
+  if (isPasskeyAccount(db, account)) {
+    throw new ApiError('PASSKEY_REQUIRED', 'Sign in with your passkey or a recovery code.', 409);
+  }
 
   const locked = checkPasswordAccountLock(ctx, account.id);
   if (locked) return locked;
@@ -253,6 +258,50 @@ export async function reset(req, ctx) {
     db.query('DELETE FROM sessions').run();
   })();
 
+  return new Response(null, {
+    status: 204,
+    headers: {
+      'cache-control': 'no-store',
+      'set-cookie': clearCookieHeader(isHttpsRequest(req, { trustProxy })),
+    },
+  });
+}
+
+/**
+ * `POST /api/vault/reset/passkey` (authenticated, passkey account, step-up) —
+ * delete the vault row, every encrypted record and all sessions while keeping
+ * the account, credentials, recovery codes and app_meta.
+ * @param {Request} req
+ * @param {object} ctx
+ * @returns {Promise<Response>}
+ */
+export async function resetPasskey(req, ctx) {
+  const { db, user, session, trustProxy } = ctx;
+  const body = await readJson(req);
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ApiError('INVALID_REQUEST', 'Request body must be a JSON object', 422);
+  }
+  const keys = Object.keys(body).filter((key) => key !== 'stepUpToken');
+  if (keys.length > 0) {
+    throw new ApiError('INVALID_REQUEST', 'Unknown field(s): ' + keys.join(', '), 422);
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(body, 'stepUpToken') &&
+    typeof body.stepUpToken !== 'string'
+  ) {
+    throw new ApiError('INVALID_REQUEST', 'stepUpToken must be a string', 422);
+  }
+  const account = db.query('SELECT id, password_hash FROM users WHERE id = ?').get(user.id);
+  if (!account || !isPasskeyAccount(db, account)) {
+    throw new ApiError('PASSKEY_REQUIRED', 'Sign in with your passkey or a recovery code.', 409);
+  }
+  requireStepUp(ctx, session, body.stepUpToken);
+  db.transaction(() => {
+    db.query('DELETE FROM data_vault WHERE id = 1').run();
+    db.query('DELETE FROM encrypted_records').run();
+    db.query('DELETE FROM sessions').run();
+  })();
+  if (ctx.stepUpStore) ctx.stepUpStore.clearUser(user.id);
   return new Response(null, {
     status: 204,
     headers: {

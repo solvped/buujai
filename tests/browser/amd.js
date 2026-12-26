@@ -69,13 +69,17 @@ export function createAmdLoader(opts) {
 
   function loadText(resource, fromId) {
     const rel = resolveTemplateResource(resource, fromId);
-    const file = path.isAbsolute(rel) ? rel : path.join(templatesDir, rel);
-    return fs.readFileSync(file, 'utf8');
+    if (path.isAbsolute(rel)) return fs.readFileSync(rel, 'utf8');
+    const fromJs = path.resolve(jsDir, rel);
+    if (fs.existsSync(fromJs)) return fs.readFileSync(fromJs, 'utf8');
+    const fromTemplates = path.resolve(templatesDir, rel);
+    if (fs.existsSync(fromTemplates)) return fs.readFileSync(fromTemplates, 'utf8');
+    return fs.readFileSync(path.join(templatesDir, rel), 'utf8');
   }
 
   function resolveDep(dep, fromId) {
     if (dep.startsWith('hbs!')) return loadHbs(dep.slice(4), fromId);
-    if (dep.startsWith('text!')) return loadText(dep.slice(4), fromId);
+    if (dep.startsWith('text!')) return loadText(dep.slice(5), fromId);
     return loadModule(resolveModuleId(dep, fromId));
   }
 

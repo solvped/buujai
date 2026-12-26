@@ -101,11 +101,67 @@
     </div>
   </section>
 
+  <section class="app-card" id="passkeys-card">
+    <div class="app-card-head">
+      <h2 class="app-card-title">Passkeys</h2>
+      <div class="app-toolbar">
+        <button type="button" class="btn btn-sm btn-primary" id="add-passkey-button">Add passkey</button>
+      </div>
+    </div>
+    <p id="passkeys-mode-status" class="text-body-secondary">{{passkeysModeStatus}}</p>
+    {{#if loading}}
+      <div class="text-center py-4"><span class="spinner-border" role="status" aria-label="Loading passkeys"></span></div>
+    {{else}}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle" id="passkeys-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Added</th>
+              <th>Last used</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{#each passkeys}}
+              <tr data-passkey-id="{{this.id}}">
+                <td>{{this.name}}</td>
+                <td class="text-nowrap">{{this.createdAtDisplay}}</td>
+                <td class="text-nowrap">{{this.lastUsedAtDisplay}}</td>
+                <td class="text-end">
+                  <button type="button" class="btn btn-sm btn-outline-danger" data-action="remove-passkey">Remove</button>
+                </td>
+              </tr>
+            {{/each}}
+            {{#unless passkeys.length}}
+              <tr><td colspan="4" class="text-muted text-center py-4">No passkeys yet.</td></tr>
+            {{/unless}}
+          </tbody>
+        </table>
+      </div>
+    {{/if}}
+    {{#if passkeyMode}}
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+        <span id="recovery-codes-status" class="text-muted small">{{recoveryCodesRemaining}} unused recovery codes</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="regenerate-recovery-codes-button">Regenerate recovery codes</button>
+      </div>
+    {{/if}}
+  </section>
+
   <section class="app-card" id="password-card">
     <div class="app-card-head">
       <h2 class="app-card-title">Password</h2>
     </div>
-    <p class="text-body-secondary">Passwords must be at least 15 characters. Changing your password re-encrypts your vault with the new password and your Secret Key. Other browsers will be signed out and need the new password.</p>
+    {{#if passkeyMode}}
+      <div id="password-purpose-note" class="app-inline-note app-inline-note--info" role="note">
+        <div id="password-purpose-note-title" class="app-inline-note-title">Passkey sign-in is enabled</div>
+        <div class="app-inline-note-body">Your password is <strong>only used to unlock your vault</strong> on a new browser or after forgetting this device. It is <strong>never sent to the server</strong>. Changing it re-encrypts your vault with the new password and your Secret Key; <strong>your passkey stays the same</strong>. Other browsers will be signed out and need the new password to unlock the vault.</div>
+      </div>
+    {{else}}
+      <div id="password-purpose-note" class="app-inline-note app-inline-note--info" role="note">
+        <div class="app-inline-note-body">Passwords must be at least 15 characters. Changing your password re-encrypts your vault with the new password and your Secret Key. Other browsers will be signed out and need the new password.</div>
+      </div>
+    {{/if}}
     <form id="change-password-form" novalidate>
       <div class="mb-3">
         <label class="form-label" for="current-password">Current password</label>

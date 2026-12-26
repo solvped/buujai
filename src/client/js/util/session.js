@@ -18,6 +18,7 @@ define(['../api'], function (api) {
     migrationRequired: false,
     forgotten: false,
     idleTimeoutMinutes: 30,
+    authMode: null,
   };
 
   var SESSION_CHECK_INTERVAL_MS = 60000;
@@ -57,6 +58,7 @@ define(['../api'], function (api) {
       state.forgotten = !!(data && data.forgotten);
       state.idleTimeoutMinutes =
         data && data.idleTimeoutMinutes !== undefined ? data.idleTimeoutMinutes : 30;
+      state.authMode = data && data.authMode ? data.authMode : null;
       state.loaded = true;
       emit();
       return state;
@@ -68,8 +70,9 @@ define(['../api'], function (api) {
    * @param {{id: number, email: string, createdAt?: string}} user
    * @param {string|null} expiresAt
    * @param {number|null} [idleTimeoutMinutes]
+   * @param {'password'|'passkey'|null} [authMode]
    */
-  function setUser(user, expiresAt, idleTimeoutMinutes) {
+  function setUser(user, expiresAt, idleTimeoutMinutes, authMode) {
     state.user = user || null;
     state.authenticated = !!user;
     state.setupRequired = false;
@@ -77,7 +80,17 @@ define(['../api'], function (api) {
     state.forgotten = false;
     state.idleTimeoutMinutes =
       idleTimeoutMinutes === undefined ? 30 : idleTimeoutMinutes;
+    if (authMode !== undefined) state.authMode = authMode;
     state.loaded = true;
+    emit();
+  }
+
+  /**
+   * Update the account auth mode (after the first passkey registration).
+   * @param {'password'|'passkey'|null} mode
+   */
+  function setAuthMode(mode) {
+    state.authMode = mode || null;
     emit();
   }
 
@@ -138,6 +151,7 @@ define(['../api'], function (api) {
     getState: getState,
     refresh: refresh,
     setUser: setUser,
+    setAuthMode: setAuthMode,
     setIdleTimeout: setIdleTimeout,
     setVaultFlags: setVaultFlags,
     clear: clear,

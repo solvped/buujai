@@ -1,0 +1,27 @@
+<div class="modal fade" id="passkey-add-modal" tabindex="-1" role="dialog" aria-labelledby="passkey-add-title">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="passkey-add-title">Add passkey</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="passkey-name-input">Passkey name</label>
+          <input type="text" class="form-control" id="passkey-name-input" value="Passkey" maxlength="80" autocomplete="off" />
+        </div>
+        {{#if passwordMode}}
+          <div class="mb-3" id="passkey-current-password-group">
+            <label class="form-label" for="passkey-current-password">Confirm your password</label>
+            <input type="password" class="form-control" id="passkey-current-password" autocomplete="current-password" />
+          </div>
+        {{/if}}
+        <div id="passkey-add-error" class="alert alert-danger py-2 d-none" role="alert"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="passkey-add-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="passkey-add-confirm">Add passkey</button>
+      </div>
+    </div>
+  </div>
+</div>
