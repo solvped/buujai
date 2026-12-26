@@ -26,6 +26,93 @@ permissions:
   - action: shell
     resource: "*"
     effect: deny
+  # Git safety policy: read-only git is allowed; any other git command requires
+  # user approval (`git * -> ask` overrides the blanket shell deny, then the
+  # read-only allows override that); destructive git commands are blocked.
+  - action: shell
+    resource: "git *"
+    effect: ask
+  - action: shell
+    resource: "git status*"
+    effect: allow
+  - action: shell
+    resource: "git diff*"
+    effect: allow
+  - action: shell
+    resource: "git log*"
+    effect: allow
+  - action: shell
+    resource: "git show*"
+    effect: allow
+  - action: shell
+    resource: "git blame*"
+    effect: allow
+  - action: shell
+    resource: "git rev-parse*"
+    effect: allow
+  - action: shell
+    resource: "git ls-files*"
+    effect: allow
+  - action: shell
+    resource: "git branch"
+    effect: allow
+  - action: shell
+    resource: "git branch --list*"
+    effect: allow
+  - action: shell
+    resource: "git branch -a"
+    effect: allow
+  - action: shell
+    resource: "git branch -vv"
+    effect: allow
+  - action: shell
+    resource: "git remote -v"
+    effect: allow
+  - action: shell
+    resource: "git stash list*"
+    effect: allow
+  - action: shell
+    resource: "git reset --hard*"
+    effect: deny
+  - action: shell
+    resource: "git clean*"
+    effect: deny
+  - action: shell
+    resource: "git branch -D*"
+    effect: deny
+  - action: shell
+    resource: "git branch --delete --force*"
+    effect: deny
+  - action: shell
+    resource: "git push --force*"
+    effect: deny
+  - action: shell
+    resource: "git push -f*"
+    effect: deny
+  - action: shell
+    resource: "git push * --force*"
+    effect: deny
+  - action: shell
+    resource: "git push * -f*"
+    effect: deny
+  - action: shell
+    resource: "git filter-branch*"
+    effect: deny
+  - action: shell
+    resource: "git filter-repo*"
+    effect: deny
+  - action: shell
+    resource: "git reflog delete*"
+    effect: deny
+  - action: shell
+    resource: "git reflog expire*"
+    effect: deny
+  - action: shell
+    resource: "git gc --prune*"
+    effect: deny
+  - action: shell
+    resource: "git update-ref -d*"
+    effect: deny
   - action: subagent
     resource: "javascript-developer"
     effect: allow

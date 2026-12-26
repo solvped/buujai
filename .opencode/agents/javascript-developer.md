@@ -31,12 +31,6 @@ permissions:
   - action: shell
     resource: "rm -rf *"
     effect: ask
-  - action: shell
-    resource: "git push*"
-    effect: ask
-  - action: shell
-    resource: "git reset*"
-    effect: ask
   # Dependency changes alter the project's footprint; require a decision.
   - action: shell
     resource: "bun add *"
@@ -56,6 +50,101 @@ permissions:
     effect: deny
   - action: shell
     resource: "*.opencode*"
+    effect: deny
+  # Git safety policy (last-match-wins: keep these after `shell * -> allow`).
+  # Everything git defaults to ask; routine local work is allowed; destructive
+  # / hard-to-recover operations are denied.
+  - action: shell
+    resource: "git *"
+    effect: ask
+  - action: shell
+    resource: "git status*"
+    effect: allow
+  - action: shell
+    resource: "git diff*"
+    effect: allow
+  - action: shell
+    resource: "git log*"
+    effect: allow
+  - action: shell
+    resource: "git show*"
+    effect: allow
+  - action: shell
+    resource: "git blame*"
+    effect: allow
+  - action: shell
+    resource: "git rev-parse*"
+    effect: allow
+  - action: shell
+    resource: "git ls-files*"
+    effect: allow
+  - action: shell
+    resource: "git add*"
+    effect: allow
+  - action: shell
+    resource: "git commit*"
+    effect: allow
+  - action: shell
+    resource: "git switch*"
+    effect: allow
+  # Overrides on otherwise-allowed safe commands.
+  - action: shell
+    resource: "git commit --amend*"
+    effect: ask
+  - action: shell
+    resource: "git switch -f*"
+    effect: ask
+  - action: shell
+    resource: "git switch --force*"
+    effect: ask
+  - action: shell
+    resource: "git switch --discard-changes*"
+    effect: ask
+  - action: shell
+    resource: "git switch -C*"
+    effect: ask
+  # Destructive / hard-to-recover git commands are blocked.
+  - action: shell
+    resource: "git reset --hard*"
+    effect: deny
+  - action: shell
+    resource: "git clean*"
+    effect: deny
+  - action: shell
+    resource: "git branch -D*"
+    effect: deny
+  - action: shell
+    resource: "git branch --delete --force*"
+    effect: deny
+  - action: shell
+    resource: "git push --force*"
+    effect: deny
+  - action: shell
+    resource: "git push -f*"
+    effect: deny
+  - action: shell
+    resource: "git push * --force*"
+    effect: deny
+  - action: shell
+    resource: "git push * -f*"
+    effect: deny
+  - action: shell
+    resource: "git filter-branch*"
+    effect: deny
+  - action: shell
+    resource: "git filter-repo*"
+    effect: deny
+  - action: shell
+    resource: "git reflog delete*"
+    effect: deny
+  - action: shell
+    resource: "git reflog expire*"
+    effect: deny
+  - action: shell
+    resource: "git gc --prune*"
+    effect: deny
+  - action: shell
+    resource: "git update-ref -d*"
     effect: deny
   # Stay inside the project. Shell checks its external working directory and
   # scanner-inferred directories here, so this blocks commands that reach

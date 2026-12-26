@@ -308,8 +308,35 @@ Rules:
   `webauthn_challenges`, `recovery_codes`, `users.webauthn_user_handle`,
   `sessions.recovery_login`; after migration 7 `auth-lockout`). Password policy
   data moves to `src/client/js/util/password-policy.json` shared by
-  `util/password-policy.js` and the server blocklist. See
-  `023-passkeys.md`.
+  `util/password-policy.js` and the server blocklist. **Passkey UI (`023`):**
+  login recovery is its own state (`#login-recovery-form` hides
+  `#login-passkey-panel`, with `#login-recovery-back`; 40-hex placeholder);
+  `#passkeys-card .app-card-head` has the title as a direct left child and
+  `#add-passkey-button` as `btn btn-sm btn-primary` in `.app-toolbar`;
+  `#password-purpose-note` uses the same compact
+  `.app-inline-note.app-inline-note--info` callout (role="note") in **both**
+  modes, with bottom spacing before the form; password mode keeps the existing
+  wording with no title, passkey mode adds accent title `Passkey sign-in is
+  enabled` and bold key phrases explaining the vault-only password; `Remove`
+  passkeys are always enabled — removing the **last**
+  passkey warns and reverts to email/password sign-in after local vault
+  password + Secret Key verification (`#passkey-remove-password`,
+  `#passkey-remove-secret-key`/`#passkey-remove-secret-in-memory`), step-up,
+  and `DELETE /api/passkeys/:id { newPassword }` (hashes it, deletes recovery
+  codes/other sessions, `authMode` → `'password'`); regenerating recovery codes
+  uses `#recovery-codes-regenerate-modal` (explanation, no status text — confirm
+  button shows the standard spinner/disabled controls, auto-close on success
+  before `#recovery-codes-modal`, inline error/retry on failure). **Passkey
+  waiting:**
+  every WebAuthn ceremony (login, add/remove passkey, regenerate codes, password
+  change, delete data/account, vault reset) shows the single shared
+  `#passkey-waiting` overlay (`components/passkey-waiting.js`,
+  `role="status"`/`aria-live="polite"`, spinner, `#passkey-waiting-text`
+  `Waiting for your passkey…`, `#passkey-waiting-hint` `Complete the passkey
+  prompt in your browser or device.`) and hides it on success/cancel/error;
+  ref-counted `show`/`hide`/`withWaiting`, wrapped around `util/webauthn.js`
+  create/get and whole step-up/login/registration flows; recovery-code-session
+  step-ups show no waiting overlay. See `023-passkeys.md`.
 - No new runtime dependency may be added without a one-line justification in the
   relevant requirements spec or PR/commit message.
 - Prefer Bun built-ins and the standard library over dependencies.
@@ -454,9 +481,10 @@ Rules:
   `Forget device` keeps `#forget-device-button`/`data-action="forget-device"`
   (local-only warning `#forget-device-modal`, disabled without a trusted-device
   record). Settings card order is `#sessions-card`, `#account-settings-card`,
-  `#appearance-card`, `#password-card`, `#danger-zone-card` (no
-  `#recovery-kit-card` since `022`); `#device-status` for
-  remembered/not-remembered browser). While authenticated
+  `#appearance-card`, `#passkeys-card` (`023`, immediately before the Password
+  card), `#password-card`, `#danger-zone-card` (no `#recovery-kit-card` since
+  `022`); `#device-status` for remembered/not-remembered browser). While
+  authenticated
   the client refreshes `GET /api/session` on focus/visibility and every 60 s to
   react to remote revocation/forget; a forgotten session clears the local
   trusted-device record. Auth hero `.auth-hero-zk` is the zero-knowledge
@@ -620,10 +648,12 @@ config file or HTML reporter — same pattern as the `013` bench runner.
   A scenario may export `browsers: ['chromium']` (`023`); when the active
   `--browser` is not listed it is reported `SKIP` (not failed) and counted as
   skipped in summaries (default scenarios run on all browsers).
-- **Self-contained:** the runner starts its own `Bun.serve` on `127.0.0.1`
-  with port `0` and a fresh **in-memory** SQLite DB per scenario, opens a fresh
-  browser context per scenario (headless Firefox by default; `--browser=chromium`
-  optional), and never needs `bun run dev` or the user's database.
+- **Self-contained:** the runner starts its own `Bun.serve` bound to
+  `127.0.0.1` with port `0` and a fresh **in-memory** SQLite DB per scenario,
+  exposes `baseURL = http://localhost:<port>` (valid WebAuthn RP ID for
+  Chromium passkey scenarios, `023`), opens a fresh browser context per
+  scenario (headless Firefox by default; `--browser=chromium` optional), and
+  never needs `bun run dev` or the user's database.
 - **Seed helpers:** reuse `tests/helpers/auth.js`, `tests/browser/crypto-fixtures.js`
   (real client crypto, `FIXED_SECRET_KEY`, real password hashing for login) and
   the plain-database forms of `tests/browser/fixtures.js` helpers. Cookies are
@@ -836,6 +866,28 @@ in production while local dev/tests are unaffected.
   agent testing stays on in-memory SQLite, `tmp/dev.sqlite`, or the
   self-contained e2e/bench servers; tests stay offline (the vendor sync copies
   from local `node_modules` only and makes no network calls).
+
+## Git workflow & safety
+
+Agents may use git locally inside the project. Shell permissions enforce a
+safe policy (last matching rule wins):
+
+- **Allowed without prompting (developer / build):** `git status`, `git diff`,
+  `git log`, `git show`, `git blame`, `git rev-parse`, `git ls-files`,
+  `git add`, `git commit`, `git switch` (non-force).
+- **Architect:** read-only git (`status`, `diff`, `log`, `show`, `blame`,
+  `rev-parse`, `ls-files`, branch listing, `remote -v`, `stash list`); any
+  other git command asks for approval; shell is otherwise denied.
+- **Ask first:** every other git command — push, pull, fetch, merge, rebase,
+  cherry-pick, revert, reset, checkout, restore, stash, branch/tag/remote/
+  config/worktree changes, `commit --amend`, force/discard `switch`.
+- **Denied:** `git reset --hard`, `git clean`, force-pushing (`--force*` / `-f`,
+  including `--force-with-lease`), `git branch -D` / forced delete,
+  `filter-branch`/`filter-repo`, destructive `reflog`/`gc --prune`/
+  `update-ref -d` commands.
+- Commit only intentional source/spec/docs changes; never commit generated
+  `src/client/vendor/`, `tmp/` artifacts, secrets, or the user's database. Do
+  not rewrite shared history or push without explicit approval.
 
 ## Process: architect -> developer
 
