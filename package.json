@@ -17,10 +17,10 @@
     "e2e:install": "PLAYWRIGHT_BROWSERS_PATH=tmp/pw-browsers bunx playwright install firefox chromium"
   },
   "dependencies": {
-    "bootstrap": "5.3.3",
-    "chart.js": "4.4.3",
-    "handlebars": "4.7.8",
-    "requirejs": "2.3.6",
+    "bootstrap": "5.3.9",
+    "chart.js": "4.6.3",
+    "handlebars": "4.7.10",
+    "requirejs": "2.3.8",
     "requirejs-text": "2.0.16"
   },
   "devDependencies": {
