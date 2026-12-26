@@ -38,11 +38,14 @@
 > tuning for legacy password accounts.
 >
 > **Review 2 (2026-12-26):** Re-reviewed the actual implemented code after `021`,
-> `022`, `023`, `024`, `026` and `027`, and added new findings **SEC-15..SEC-22**
+> `022`, `023`, `024`, `026` and `027`, and added new findings **SEC-15..SEC-23**
 > (see §9). SEC-01..SEC-10 are implemented and verified in code with the noted
-> residuals; SEC-11..SEC-14 remain accepted. The highest-priority new finding is
-> **SEC-15** (unauthenticated first-run setup claim on a fresh/upgrading deploy);
-> it is a pre-existing `004` gap surfaced by the public auto-deploy setup in `026`.
+> residuals; SEC-11..SEC-14 remain accepted. Findings needing attention:
+> **SEC-23 (High)** — the reviewed `serveStatic` implementation was vulnerable to
+> arbitrary file read via URL-scheme injection (`file:`), and the current working
+> tree contains a filesystem path-containment fix plus `tests/staticFiles.test.js`;
+> **SEC-15** — unauthenticated first-run setup claim on a fresh/upgrading deploy
+> (pre-existing `004` gap surfaced by the public auto-deploy setup in `026`).
 
 ---
 
@@ -714,10 +717,12 @@ only" rule in `010`.
 
 ## 5. Edge-case / non-findings checked
 
-- **Path traversal:** `serveStatic` rejects `..` after decoding, strips leading
-  slashes, and resolves under `CLIENT_DIR`; no symlinks in `src/client`. A
-  canonical containment check (`resolve` + prefix) is still recommended as
-  defense-in-depth (SEC-04/05).
+- **Path traversal:** **Correction (Review 2):** the original `serveStatic`
+  string check (`rel.includes('..')`) was insufficient — `new URL(rel, CLIENT_DIR)`
+  accepted an absolute `file:` URL after the leading-slash strip and allowed
+  arbitrary file read. The current tree uses a filesystem path-containment check
+  (`resolve` + `CLIENT_DIR + sep`, NUL rejection); see **SEC-23** in §9.2 and
+  `tests/staticFiles.test.js`. No symlinks in `src/client`.
 - **SQL injection:** all values are bound parameters; dynamic table names are
   constants (`LEGACY_ACCOUNT_TABLES`, migration tables, `PRAGMA table_info`).
 - **XSS:** all templates use `{{ }}` (no triple-stash); dynamic HTML uses
@@ -876,6 +881,7 @@ update where behavior/contract changes.
 | SEC-20 | Low / informational | Passkey/recovery authority | Passkey or recovery code alone can authenticate and (with step-up / 10-min recovery grant) delete account/vault/records or remove the last passkey; last-passkey revert sends the former vault passphrase to the server as the new account password (documented in `023`; UI warning present) | **Accepted design / document** |
 | SEC-21 | Low | Session hygiene | Step-up tokens are not explicitly cleared on session logout/revoke/forget; stale entries remain until 5-min TTL/max 1000 (unusable because session ids are `AUTOINCREMENT` and active session required) | **Open hygiene** |
 | SEC-22 | Low | Defense-in-depth | `Bun.serve` does not set a global `maxRequestBodySize` (all current body routes enforce streaming caps) | **Open hardening (optional)** |
+| SEC-23 | **High** | Static files / path traversal | Old `serveStatic` resolved `new URL(rel, CLIENT_DIR)` after stripping leading `/`; `rel` starting with `file:` became an absolute `file:` URL and served arbitrary process-readable files (`/file:/data/buujai.sqlite`, `/proc/self/environ`, …) unauthenticated | **Fixed in current working tree** (`resolve` + `CLIENT_DIR + sep` containment + NUL check; `tests/staticFiles.test.js`) — see §9.2 |
 
 #### SEC-15 — Unauthenticated first-run setup claim (`POST /api/session/setup`)
 
@@ -1052,6 +1058,56 @@ reads a body without `readJson` (or a framework change) could accept much larger
 bodies. Set an explicit ceiling (e.g., 12 MiB, above the 10 MiB batch limit) on
 `Bun.serve` as defense-in-depth. Low/optional.
 
+#### SEC-23 — Static file server arbitrary file read via URL-scheme injection (path traversal)
+
+**Where:** `src/server/index.js` `serveStatic` in the reviewed revision:
+
+```js
+let rel = decoded.replace(/^\/+/, '');
+if (rel === '') rel = 'index.html';
+if (rel.includes('..')) return new Response('Not found', { status: 404 });
+const file = Bun.file(new URL(rel, CLIENT_DIR));
+```
+
+**What:** `new URL(rel, CLIENT_DIR)` treats `rel` as an absolute URL if it has a
+scheme. The leading-slash strip turns a request like `GET /file:/data/buujai.sqlite`
+(raw or percent-encoded, e.g. `/%66ile:/data/buujai.sqlite`, or `file:///...`) into
+`rel = "file:/data/buujai.sqlite"`; `new URL()` then ignores the base and yields
+`file:///data/buujai.sqlite`. `rel.includes('..')` does not catch this (nor
+backslash root paths such as `%5c...`), and the static branch requires no
+authentication or Origin check. Because the container runs as root, any
+process-readable file was reachable — most importantly `/data/buujai.sqlite`
+(email, Argon2id password hash, vault envelope, encrypted records, credential public
+keys/ids, recovery-code hashes, session metadata), `/proc/self/environ`, source and
+config files. This is unauthenticated arbitrary file read; it can feed offline
+password guessing and disclose server files, though it does not directly decrypt
+records (no Secret Key/DEK).
+
+**Impact:** **High.** The static route is reachable before setup/login; a single GET
+can read the SQLite database (or any readable file) from the deployed Machine.
+
+**Fix in current working tree (observed):** `serveStatic` now uses filesystem path
+containment instead of a URL-relative resolution:
+
+```js
+const CLIENT_DIR = fileURLToPath(new URL('../client', import.meta.url));
+...
+const target = resolve(CLIENT_DIR, `.${sep}${rel}`);
+if (rel.includes('\0') || !target.startsWith(CLIENT_DIR + sep)) {
+  return new Response('Not found', { status: 404 });
+}
+const file = Bun.file(target);
+```
+
+`tests/staticFiles.test.js` exercises `/file:<abs>`, `/file://<abs>`,
+`/file%3A<abs>`, `/FILE:<abs>`, `/%2e%2e%2f...`, and double-encoded traversal
+variants, expecting `404`, and confirms `/` and `/js/main.js` still return `200`.
+Recommended keep/verify this test; optionally reject backslashes/drive colons and
+confirm physical containment (`realpath`) if symlinks could ever exist under
+`src/client` (production is Linux and the directory is repo-controlled, so the
+current lexical check is sufficient for the deployed setup). Run
+`bun test tests/staticFiles.test.js` (and the full `bun test`) before release.
+
 ### 9.3 Controls verified (implementation)
 
 - **Passkey/WebAuthn:** origin/challenge/RP checks, strict base64url, CBOR/COSE
@@ -1084,8 +1140,10 @@ bodies. Set an explicit ceiling (e.g., 12 MiB, above the 10 MiB batch limit) on
   `Sec-Fetch-Site` on state-changing API; missing Origin allowed only for non-browser
   clients; all generated HTML uses escaped Handlebars `{{ }}`, no `{{{`, no inline
   scripts, dynamic `innerHTML` uses `escapeHtml`/`textContent` or templates; no
-  `console.*` in client modules; no external network calls/CDNs; `serveStatic` rejects
-  decoded `..` and malformed encoding.
+  `console.*` in client modules; no external network calls/CDNs; `serveStatic`
+  malformed-encoding 404 plus the current filesystem path-containment check
+  (`resolve` + `CLIENT_DIR + sep`, NUL rejection) and `tests/staticFiles.test.js`
+  regression coverage (SEC-23).
 - **Deployment/CI/vendor (`024`, `026`, `027`):** root `LICENSE` + package license +
   source link (`partials/source-link.hbs`, no runtime fetch); single-stage pinned
   `oven/bun:1.5.0@sha256:…`; `.dockerignore` excludes dev/test/docs/tmp/bench/scripts/
@@ -1128,19 +1186,27 @@ bodies. Set an explicit ceiling (e.g., 12 MiB, above the 10 MiB batch limit) on
    Fly-visible; legacy export is limited to a 15-minute session but still plaintext.
 5. **First-run setup claim (SEC-15)** — highest new operational risk on fresh/upgrade
    deployments; needs a setup gate decision.
-6. **Rate-limit DoS/reset/proxy trust (SEC-16..18)** — attacker-triggerable temporary
+6. **Static path containment (SEC-23)** — the older URL-relative `serveStatic` was a
+   High arbitrary-file-read bug; the current tree has a filesystem containment fix and
+   regression test. Keep the test in the suite and do not reintroduce `new URL()` on
+   untrusted relative paths.
+7. **Rate-limit DoS/reset/proxy trust (SEC-16..18)** — attacker-triggerable temporary
    lockouts, in-memory reset on Fly auto-stop, and proxy header trust assumptions.
-7. **Malicious server integrity (SEC-13)** and **client regex ReDoS (SEC-11)** unchanged.
-8. **Non-root container** still deferred; root in container means a future RCE has
+8. **Malicious server integrity (SEC-13)** and **client regex ReDoS (SEC-11)** unchanged.
+9. **Non-root container** still deferred; root in container means a future RCE has
    container-level access to `/data` (Fly volume) and process env.
-9. **Unreachable edge state:** a DB with a user whose `password_hash` is empty and no
-   `webauthn_credentials` rows would resolve `authMode: null` with `setupRequired: false`
-   and could not log in through normal flows; all UI flows prevent this (last-passkey
-   removal sets a password hash; account deletion removes the user). No action needed,
-   but a defensive check could be considered.
+10. **Unreachable edge state:** a DB with a user whose `password_hash` is empty and no
+    `webauthn_credentials` rows would resolve `authMode: null` with `setupRequired: false`
+    and could not log in through normal flows; all UI flows prevent this (last-passkey
+    removal sets a password hash; account deletion removes the user). No action needed,
+    but a defensive check could be considered.
 
 ### 9.5 Recommended follow-ups (ordered)
 
+0. **SEC-23 path traversal:** the current working tree already includes the
+   filesystem-containment fix and `tests/staticFiles.test.js`; run
+   `bun test tests/staticFiles.test.js` and the full `bun test` before release and keep
+   the test as a regression guard.
 1. **SEC-15 setup gate:** decide on `BUUJAI_SETUP_TOKEN` (or equivalent) for
    `POST /api/session/setup`; update `004`/`021`/`026` runbook and tests. Until then,
    document "complete setup immediately on first deploy/upgrade" in the runbook.

@@ -1,4 +1,5 @@
-import { dirname } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { getDb } from './db/index.js';
 import { ApiError } from './lib/errors.js';
 import { fail, tooManyAttempts } from './lib/http.js';
@@ -31,7 +32,7 @@ import * as account from './routes/account.js';
 import * as passkeys from './routes/passkeys.js';
 
 /** Root of the statically served frontend. */
-const CLIENT_DIR = new URL('../client/', import.meta.url);
+const CLIENT_DIR = fileURLToPath(new URL('../client', import.meta.url));
 
 /** Route table: specific paths must precede parameterised ones. */
 const ROUTES = [
@@ -187,8 +188,13 @@ async function serveStatic(pathname) {
   }
   let rel = decoded.replace(/^\/+/, '');
   if (rel === '') rel = 'index.html';
-  if (rel.includes('..')) return new Response('Not found', { status: 404 });
-  const file = Bun.file(new URL(rel, CLIENT_DIR));
+  // Resolve as a filesystem path, never as a URL: `new URL('file:/etc/passwd', base)`
+  // ignores the base. The result must stay inside CLIENT_DIR.
+  const target = resolve(CLIENT_DIR, `.${sep}${rel}`);
+  if (rel.includes('\0') || !target.startsWith(CLIENT_DIR + sep)) {
+    return new Response('Not found', { status: 404 });
+  }
+  const file = Bun.file(target);
   if (await file.exists()) return new Response(file);
   return new Response('Not found', { status: 404 });
 }
