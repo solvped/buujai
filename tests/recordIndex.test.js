@@ -16,7 +16,8 @@ const FP = 'a'.repeat(64);
 let idCounter = 1;
 
 function nextId() {
-  return idCounter++ .toString(16).padStart(32, '0');
+  const id = idCounter++;
+  return id.toString(16).padStart(32, '0');
 }
 
 function tag(name, over = {}) {
