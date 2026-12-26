@@ -1,6 +1,6 @@
 # 022 — Trusted-device key storage (IndexedDB non-extractable DEK)
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `010-zero-knowledge-encryption.md`,
 > `011-account-sessions-and-auth-refinements.md`,

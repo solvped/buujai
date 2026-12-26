@@ -1,6 +1,6 @@
 # 016 — Report live updates, persistent filter & self-animating cards
 
-> Status: draft
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `003-reporting.md`, `006-ui-refresh.md`, `007-report-overview-refinements.md`,
 > `008-list-pagination-and-actions.md`, `010-zero-knowledge-encryption.md`,

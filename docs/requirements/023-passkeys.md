@@ -1,6 +1,6 @@
 # 023 — Passkey (WebAuthn) passwordless account authentication
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `004-auth.md`, `010-zero-knowledge-encryption.md`,
 > `011-account-sessions-and-auth-refinements.md`, `012-remote-forget-and-session-sync.md`,

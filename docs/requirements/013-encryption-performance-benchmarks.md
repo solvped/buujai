@@ -1,6 +1,6 @@
 # 013 — Encryption performance benchmarks (scale test plan)
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `010-zero-knowledge-encryption.md` (storage model, record
 > kinds, `encrypted-store`), `001`–`009` semantics (pure engines ported

@@ -1,6 +1,6 @@
 # 006 — Modern UI refresh
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `001-csv-import.md`, `002-tagging-rules.md`, `003-reporting.md`,
 > `004-auth.md`, `005-transaction-editing.md` (all views, templates, and DOM

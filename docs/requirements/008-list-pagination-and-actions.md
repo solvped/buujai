@@ -1,6 +1,6 @@
 # 008 — List pagination & consistent transaction actions
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `002-tagging-rules.md`, `005-transaction-editing.md`,
 > `006-ui-refresh.md`, `007-report-overview-refinements.md`

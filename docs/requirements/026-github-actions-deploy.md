@@ -1,6 +1,6 @@
 # 026 — GitHub Actions deploy
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `019-fly-io-deployment.md` (Fly app, `fly.toml`, `Dockerfile`,
 > single-Machine/volume constraints), `015-agent-testing-workflow.md`

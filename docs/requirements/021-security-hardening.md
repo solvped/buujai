@@ -1,6 +1,6 @@
 # 021 — Server & browser security hardening
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `004-auth.md`, `010-zero-knowledge-encryption.md`,
 > `011-account-sessions-and-auth-refinements.md`,

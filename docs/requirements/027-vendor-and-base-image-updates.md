@@ -1,6 +1,6 @@
 # 027 — Vendored library and base-image updates
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `019-fly-io-deployment.md` (`Dockerfile`, `.dockerignore`,
 > `tests/deployConfig.test.js`), `026-github-actions-deploy.md`
