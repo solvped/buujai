@@ -20,12 +20,22 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SCRIPT = join(ROOT, 'scripts/sync-vendor.js');
 const CDN_HOSTS = ['unpkg.com', 'cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'esm.sh'];
 
-const EXPECTED_DEPENDENCIES = {
-  bootstrap: '5.3.3',
-  'chart.js': '4.4.3',
-  handlebars: '4.7.8',
-  requirejs: '2.3.6',
-  'requirejs-text': '2.0.16',
+const EXPECTED_DEPENDENCY_KEYS = [
+  'bootstrap',
+  'chart.js',
+  'handlebars',
+  'requirejs',
+  'requirejs-text',
+];
+const EXACT_SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+// Arbitrary fixture versions — deliberately unrelated to the live repo
+// versions so real Dependabot bumps can never affect fixture assertions.
+const FIXTURE_DEPENDENCIES = {
+  bootstrap: '9.8.7',
+  'chart.js': '9.8.6',
+  handlebars: '9.8.5',
+  requirejs: '9.8.4',
+  'requirejs-text': '9.8.3',
 };
 
 const EXPECTED_MAPPING = [
@@ -96,7 +106,7 @@ function createFixture(options = {}) {
   } = options;
   const root = mkdtempSync(join(tmpdir(), 'buujai-vendor-'));
   tempRoots.push(root);
-  const dependencies = { ...EXPECTED_DEPENDENCIES };
+  const dependencies = { ...FIXTURE_DEPENDENCIES };
   if (extraDependency) dependencies[extraDependency] = '1.0.0';
   writeFileSync(
     join(root, 'package.json'),
@@ -182,9 +192,18 @@ describe('package manifest', () => {
   const pkg = JSON.parse(read('package.json'));
 
   test('dependencies are exactly the five exact-pinned browser libraries', () => {
-    expect(pkg.dependencies).toEqual(EXPECTED_DEPENDENCIES);
-    for (const value of Object.values(pkg.dependencies)) {
-      expect(value).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(Object.keys(pkg.dependencies).sort()).toEqual([...EXPECTED_DEPENDENCY_KEYS].sort());
+    for (const [name, value] of Object.entries(pkg.dependencies)) {
+      expect(value, name).toMatch(EXACT_SEMVER);
+    }
+  });
+
+  test('exact-pin semver format accepts Dependabot bumps and rejects ranges', () => {
+    for (const version of ['5.3.9', '4.6.4', '4.7.10', '2.3.8', '5.4.0-beta.1']) {
+      expect(version).toMatch(EXACT_SEMVER);
+    }
+    for (const version of ['^5.3.3', '~5.3.3', '5.3', '5.3.x', '*', 'latest', '>=5.3.3']) {
+      expect(version).not.toMatch(EXACT_SEMVER);
     }
   });
 
@@ -208,7 +227,8 @@ describe('package manifest', () => {
     const lock = read('bun.lock');
     expect(lock.trim().length).toBeGreaterThan(0);
     expect(lock.includes('\u0000')).toBe(false);
-    for (const [name, version] of Object.entries(EXPECTED_DEPENDENCIES)) {
+    for (const name of EXPECTED_DEPENDENCY_KEYS) {
+      const version = pkg.dependencies[name];
       expect(lock).toContain(`"${name}"`);
       expect(lock).toContain(`${name}@${version}`);
     }
@@ -256,7 +276,9 @@ describe('vendor sync fixture behaviour', () => {
     const result = syncVendor({ root, log: (line) => output.push(line) });
     expect(result.synced.length).toBe(6);
     expect(existsSync(join(root, 'src/client/vendor/unexpected.txt'))).toBe(false);
-    expect(output).toContain('bootstrap 5.3.3 -> src/client/vendor/bootstrap.bundle.min.js');
+    expect(output).toContain(
+      `bootstrap ${FIXTURE_DEPENDENCIES.bootstrap} -> src/client/vendor/bootstrap.bundle.min.js`,
+    );
 
     const firstBytes = new Map();
     for (const entry of VENDOR_FILES) {
@@ -280,7 +302,9 @@ describe('vendor sync fixture behaviour', () => {
     const script = join(root, 'scripts/sync-vendor.js');
     const result = runCli(root, script);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('chart.js 4.4.3 -> src/client/vendor/chart.umd.js');
+    expect(result.stdout).toContain(
+      `chart.js ${FIXTURE_DEPENDENCIES['chart.js']} -> src/client/vendor/chart.umd.js`,
+    );
     for (const entry of VENDOR_FILES) {
       expect(existsSync(join(root, entry.vendored))).toBe(true);
     }
@@ -582,7 +606,6 @@ describe('documentation', () => {
     const agents = read('AGENTS.md');
     expect(agents).toContain('027');
     expect(agents).toMatch(/oven\/bun:<X\.Y\.Z>@sha256:/);
-    expect(agents).toContain('01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8');
     expect(agents).toMatch(/single-stage/i);
     expect(agents).not.toMatch(/two-stage/i);
     expect(agents).toContain('Dockerfile');
@@ -604,8 +627,11 @@ describe('documentation', () => {
   test('019 has the 027 revised-by note, pinned single-stage Dockerfile and updated .dockerignore', () => {
     const spec = read('docs/requirements/019-fly-io-deployment.md');
     expect(spec).toMatch(/Revised by: `027-vendor-and-base-image-updates\.md`/);
-    expect(spec).toContain('01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8');
-    expect(spec).toMatch(/FROM oven\/bun:1\.5\.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8/);
+    // Docs may lag behind a Dependabot bump: assert the pinned tag+digest
+    // format/placeholder, never a literal current version or digest.
+    expect(spec).toMatch(
+      /FROM oven\/bun:(?:<[^>]+>|\d+\.\d+\.\d+)@sha256:(?:<[^>]+>|[0-9a-f]{64})/,
+    );
     expect(spec).toMatch(/single-stage/i);
     expect(spec).not.toMatch(/AS vendor/);
     expect(spec).not.toMatch(/RUN bun install --frozen-lockfile --production/);
@@ -630,8 +656,9 @@ describe('documentation', () => {
   test('026 has the 027 revised-by note, pinned image wording, original test steps and deploy-job install', () => {
     const spec = read('docs/requirements/026-github-actions-deploy.md');
     expect(spec).toMatch(/Revised by: `027-vendor-and-base-image-updates\.md`/);
-    expect(spec).toMatch(/oven\/bun:<X\.Y\.Z>@sha256:<digest>/);
-    expect(spec).toContain('01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8');
+    // Assert the pinned tag+digest format/placeholder, not a literal digest or
+    // version, so docs may lag behind a Dependabot bump without failing tests.
+    expect(spec).toMatch(/oven\/bun:(?:<X\.Y\.Z>|<[^>]+>|\d+\.\d+\.\d+)@sha256:(?:<digest>|<[^>]+>|[0-9a-f]{64})/);
     expect(spec).toMatch(/browser\s+libraries[\s\S]{0,120}`dependencies`/);
     expect(spec).toMatch(
       /-\s*run:\s*bun install --frozen-lockfile\s*\n\s*-\s*run:\s*bun test\b/,

@@ -435,15 +435,19 @@ Rules:
   deploy job uses `FLY_API_TOKEN`, which Dependabot PR runs never receive.
 - **Action pin updates:** Dependabot's `github-actions` updater updates the
   40-char SHA and the same-line `# vX.Y.Z` comment. That is why the workflow
-  test checks the pin format (not a fixed SHA); review the PR and let
-  `bun test` run on it before merging.
+  test checks the pin format (not a fixed SHA), so Dependabot PRs pass
+  `bun test` without manual test edits; review the PR and let `bun test` run on
+  it before merging.
 - **Docker base image:** since `027` the `Dockerfile` is a single-stage build
   whose `FROM` line is pinned to an exact `oven/bun:<X.Y.Z>@sha256:<digest>`
   tag + multi-arch index digest (e.g.
   `oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8`),
   so Dependabot's `docker` entry opens real PRs on new Bun releases (updating
-  tag and digest; dropping the digest/tag or using a floating tag fails
-  `tests/deployConfig.test.js`). Any Dockerfile PR still runs `bun test`
+  tag and digest; `tests/deployConfig.test.js` asserts the
+  `oven/bun:<X.Y.Z>@sha256:<64hex>` **format only**, never the literal current
+  digest/version, so Dependabot bumps pass without test edits; dropping the
+  digest/tag or using a floating tag fails the format test). Any Dockerfile PR
+  still runs `bun test`
   (PR run, no deploy) and is reviewed/merged by the user. Updating the base
   image inside the same major does not change `BUUJAI_DB`/`CMD`/bench
   exclusions; do not change the `oven/bun` image name.
@@ -531,7 +535,9 @@ no YAML dependency, no network). There are no `[api]`, `[browser]`, `[e2e]` or
 - [ ] `[unit]` Given the workflow, then every `uses:` is pinned to a
       40-character lowercase hex SHA (`@[0-9a-f]{40}`) with a same-line
       version comment (`# v…`/`# 1.6`); no floating `@v*`, `@master` or `@main`
-      ref is present. (Format-only; Dependabot may bump the SHA/comment.)
+      ref is present. (Format-only — never a fixed SHA — so a Dependabot
+      `github-actions` PR passes `bun test` without manual test edits; tests
+      should not hard-code the current SHAs/versions.)
 
 ### Test job ([unit] — `tests/deployWorkflow.test.js`)
 

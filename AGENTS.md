@@ -803,7 +803,10 @@ in production while local dev/tests are unaffected.
   — never a floating tag (`oven/bun:1`, `:1.x`, `:latest`), tag-only,
   digest-only, variant suffix or second stage. Dependabot's existing `docker`
   entry opens real PRs for new Bun releases (tests only, never
-  auto-merge/deploy). `tests/deployConfig.test.js` enforces the pin. CI keeps
+  auto-merge/deploy). `tests/deployConfig.test.js` enforces the pinned
+  tag+digest **format** (`oven/bun:<X.Y.Z>@sha256:<64hex>`) — never a literal
+  current version/digest — so Dependabot bumps pass `bun test` without test
+  edits; docs may lag until a follow-up doc update. CI keeps
   `bun-version: "1.x"`. The Dockerfile is a simple single-stage image:
   `WORKDIR /app`, `COPY package.json ./`, `COPY src ./src`, `ENV PORT=3000`,
   `ENV BUUJAI_DB=/data/buujai.sqlite`, `EXPOSE 3000`,

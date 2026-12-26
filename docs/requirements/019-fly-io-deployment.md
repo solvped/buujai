@@ -492,10 +492,12 @@ Tag every criterion with its verification tier.
 
 ### Deployment config ([unit] — `tests/deployConfig.test.js`)
 
-- [ ] `[unit]` `Dockerfile` has exactly one `FROM` line pinned to an exact
-      `oven/bun:<X.Y.Z>@sha256:<64hex>` tag + multi-arch index digest
-      (currently `oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8`;
-      no floating tag/variant, no stage alias — see `027`); it copies
+- [ ] `[unit]` `Dockerfile` has exactly one `FROM` line matching the pinned
+      tag + multi-arch index digest **format**
+      `^FROM oven\/bun:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}\s*$` (no floating
+      tag/variant, no tag-only/digest-only reference, no stage alias — see
+      `027`; tests assert the format only, never the literal current
+      version/digest, so Dependabot bumps pass without test edits); it copies
       `package.json` and `src` (not `bun.lock`/`scripts`), sets
       `BUUJAI_DB=/data/buujai.sqlite` and `PORT=3000`, exposes `3000`, runs
       `CMD ["bun", "src/server/index.js"]`, and contains no package-install

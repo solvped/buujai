@@ -337,15 +337,18 @@ Rules:
   mapped package must exist in `dependencies` (missing → error). The mapping is
   fixed: six destination paths, no `vendor.lock.json`, no manifest, no hashes
   recorded in the repo (artifacts are compared directly against `node_modules`
-  in tests; the lockfile pins versions + integrity).
+  in tests; the lockfile pins versions + integrity). Versions are read from
+  `package.json` at run time — the script and tests never hard-code current
+  package versions, so Dependabot version bumps flow through automatically.
 - Upstream paths must be verified at implementation time against the installed
-  packages for the pinned versions, and checked against the current npm
-  `latest` versions as of December 2026 (`bootstrap` 5.3.9, `chart.js` 4.6.4,
+  packages for the pinned versions, and checked against the npm `latest`
+  versions at authoring time (Dec 2026: `bootstrap` 5.3.9, `chart.js` 4.6.4,
   `handlebars` 4.7.10, `requirejs` 2.3.8, `requirejs-text` 2.0.16) so the first
   Dependabot PRs do not fail on a moved file. Known standard locations are in
   the table above (`chart.js` 4.x publishes `dist/chart.umd.js`); if a real
   package lacks the path, use the actual upstream path in the mapping and flag
-  the discrepancy.
+  the discrepancy. The `package.json` version column in the table is the
+  initial pin only; tests read the live `package.json` values dynamically.
 - Source == destination bytes: copy raw bytes with no prettifying, minifying,
   newline normalization or banner editing. License banners remain intact.
 - Source missing or 0 bytes → error naming package + path, exit `1`, no partial
@@ -570,10 +573,12 @@ N/A.
   arrive as separate PRs (not in `dev-minor-patch`).
 - **Dependabot docker PR:** must update the single `FROM` line to an exact
   `oven/bun:<X.Y.Z>@sha256:<64hex>` (multi-arch index digest, not a per-arch
-  digest like the amd64/arm64 `images[].digest` values from Docker Hub). If it
-  drops the digest/tag or uses a floating tag, `tests/deployConfig.test.js`
-  fails; fix before merge. If a new tag is missing from Docker Hub or the
-  digest is wrong, the Fly build fails at image pull.
+  digest like the amd64/arm64 `images[].digest` values from Docker Hub).
+  `tests/deployConfig.test.js` asserts the tag+digest **format** only (never
+  the literal current digest/version), so a valid Dependabot bump passes
+  `bun test` without test edits. If it drops the digest/tag or uses a floating
+  tag, the format test fails; fix before merge. If a new tag is missing from
+  Docker Hub or the digest is wrong, the Fly build fails at image pull.
 - **Base image digest vs tag:** both tag and digest are mandatory; tag-only
   (`oven/bun:1.5.0`) floats on the tag's moving digest, digest-only
   (`oven/bun@sha256:…`) loses human-readable version and Dependabot tag
@@ -604,6 +609,20 @@ N/A.
   `postinstall`; manual fallback `bun scripts/sync-vendor.js`) and commit
   `package.json`/`bun.lock`/`scripts/sync-vendor.js`; they never commit
   generated `src/client/vendor/` files (git-ignored).
+- **Dependabot PRs must remain mergeable without test edits:** Dependabot
+  legitimately bumps package versions (`package.json` + `bun.lock`), the
+  Docker base-image tag + digest, and workflow action SHAs/comments. All
+  assertions in `tests/deployConfig.test.js`, `tests/deployWorkflow.test.js`
+  and `tests/vendor.test.js` must check **format/presence and dynamic
+  consistency** (one `FROM oven/bun:<X.Y.Z>@sha256:<64hex>` line with no
+  floating tag; exact semver strings in `package.json`; lockfile/banner match
+  the version derived from `package.json`; 40-hex action SHA + version
+  comment), never a literal current version, digest or SHA. A Dependabot PR
+  must pass `bun test` as-is; for base-image and action bumps the tests stay
+  format-only. Docs (`AGENTS.md`, `019`, `026`, `027`) may lag behind a merged
+  bump until a follow-up doc update by the architect; documentation assertions
+  in tests therefore accept the pinned tag+digest **format/placeholder** rather
+  than the literal current digest/version.
 
 ## Acceptance criteria
 
@@ -617,8 +636,10 @@ Fly build confirmation is `[browser-manual]`.
 
 - [ ] `[unit]` Given `Dockerfile`, then it has exactly one `FROM` line
       matching `^FROM oven\/bun:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}\s*$`
-      (currently `oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8`),
-      with no `AS` stage alias and no second `FROM`/vendor stage.
+      (format only — tests must **not** assert the literal current version or
+      digest, so Dependabot tag/digest bumps pass `bun test` without test
+      edits; the current pin in this spec is informational), with no `AS`
+      stage alias and no second `FROM`.
 - [ ] `[unit]` Given `Dockerfile`, then it contains no floating tag
       (`oven/bun:1`, `:1.5`, `:1.x`, `:latest`), no variant suffix
       (`-slim`/`-alpine`), no tag-only or digest-only `oven/bun` reference, and
@@ -646,18 +667,24 @@ Fly build confirmation is `[browser-manual]`.
 
 ### Package manifest & sync script ([unit] — `tests/vendor.test.js`)
 
-- [ ] `[unit]` Given `package.json`, then `dependencies` contains exactly
-      `bootstrap` `5.3.3`, `chart.js` `4.4.3`, `handlebars` `4.7.8`,
-      `requirejs` `2.3.6`, `requirejs-text` `2.0.16` as exact semver strings
-      (no `^`/`~`/range), `devDependencies` still contains `happy-dom` and
-      `playwright`, and `scripts["postinstall"]` is exactly
-      `bun scripts/sync-vendor.js` (the only automatic sync mechanism). There
-      is no separate manual-sync npm script key in `package.json` (only
-      `postinstall`; tests assert no sync alias is defined or required), and
-      nothing in `deploy.yml` or the `Dockerfile` invokes one.
-- [ ] `[unit]` Given `bun.lock`, then it exists as text, is non-empty and
-      records the five production dependency packages (lockfile updated for
-      the new `dependencies`; `bun install --frozen-lockfile` succeeds).
+- [ ] `[unit]` Given `package.json`, then `dependencies` keys are exactly the
+      five browser packages (`bootstrap`, `chart.js`, `handlebars`,
+      `requirejs`, `requirejs-text`), each value is an exact semver string
+      matching `^\d+\.\d+\.\d+$` (no `^`/`~`/`*`/range/`latest`), and versions
+      are read **dynamically** from `package.json` — tests must not hard-code
+      the current version numbers (the versions listed in this spec are only
+      the initial values), so Dependabot `bun` PRs pass `bun test` without
+      test edits. `devDependencies` still contains `happy-dom` and `playwright`,
+      and `scripts["postinstall"]` is exactly `bun scripts/sync-vendor.js` (the
+      only automatic sync mechanism). There is no separate manual-sync npm
+      script key in `package.json` (only `postinstall`; tests assert no sync
+      alias is defined or required), and nothing in `deploy.yml` or the
+      `Dockerfile` invokes one.
+- [ ] `[unit]` Given `bun.lock`, then it exists as text, is non-empty, and for
+      each of the five production dependency packages derived from
+      `package.json` it records `<name>@<version>` for the current
+      `package.json` version (so a Dependabot lockfile bump stays consistent
+      without hard-coded versions; `bun install --frozen-lockfile` succeeds).
 - [ ] `[unit]` Given `scripts/sync-vendor.js`, then it exists, is non-empty,
       imports only Node/Bun built-ins (`node:` imports; no npm package
       specifiers), makes no network calls, and contains no CDN URLs
@@ -666,8 +693,9 @@ Fly build confirmation is `[browser-manual]`.
       in `package.json` `dependencies` (no unmapped dependency, no mapping
       package missing from `dependencies`) and maps exactly the six
       upstream→`src/client/vendor/*` destinations listed in §Sync mapping.
-- [ ] `[unit]` Given a temp root with a fixture `package.json`, a `scripts/`
-      copy and fixture `node_modules` packages, when `syncVendor({ root })` (or
+- [ ] `[unit]` Given a temp root with a fixture `package.json` (using arbitrary
+      fixture version strings, not the live repo versions), a `scripts/` copy
+      and fixture `node_modules` packages, when `syncVendor({ root })` (or
       CLI `--root <dir>`) runs, then: it creates `src/client/vendor/` if
       absent; copies each source file's bytes verbatim (destination bytes ===
       source bytes); removes an extra unexpected file in the destination dir;
@@ -681,8 +709,8 @@ Fly build confirmation is `[browser-manual]`.
 - [ ] `[unit]` Given the real repository after `bun install`, then all six
       `src/client/vendor/` destination files exist, each file's bytes equal
       the corresponding `node_modules/<pkg>/<upstream>` bytes, and the banner
-      version matches the `package.json` dependency version where banners
-      exist:
+      version matches the version read dynamically from the `package.json`
+      dependency entry (never a hard-coded version) where banners exist:
       - `bootstrap.bundle.min.js` / `bootstrap.min.css`:
         `/Bootstrap\s+v(\d+\.\d+\.\d+)/`
       - `chart.umd.js`: `/Chart\.js\s+v(\d+\.\d+\.\d+)/`
@@ -750,11 +778,14 @@ Fly build confirmation is `[browser-manual]`.
 ### Documentation ([unit] — `tests/vendor.test.js`)
 
 - [ ] `[unit]` Given `AGENTS.md`, then it mentions the pinned
-      `oven/bun:<X.Y.Z>@sha256:<digest>` base image and single-stage Dockerfile,
-      the deploy job's production install generating vendor files for the
-      Docker build context (`.dockerignore` keeps `src/client/vendor`),
-      `scripts/sync-vendor.js`, `postinstall` (manual fallback
-      `bun scripts/sync-vendor.js`), git-ignored generated
+      `oven/bun:<X.Y.Z>@sha256:<digest>` base-image format and single-stage
+      Dockerfile (asserted as format/placeholder — regex
+      `oven/bun:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}` or the placeholder — **not**
+      a literal current digest/version, so docs assertions keep passing after
+      Dependabot bumps), the deploy job's production install generating vendor
+      files for the Docker build context (`.dockerignore` keeps
+      `src/client/vendor`), `scripts/sync-vendor.js`, `postinstall` (manual
+      fallback `bun scripts/sync-vendor.js`), git-ignored generated
       `src/client/vendor/`, the five browser `dependencies` being build-time
       vendoring sources only (final image has no `node_modules`), manual deploy
       runs `bun install` first, `027`, and still states agents never run
@@ -762,18 +793,20 @@ Fly build confirmation is `[browser-manual]`.
 - [ ] `[unit]` Given `docs/requirements/019-fly-io-deployment.md`, then it has
       a revised-by note for `027-vendor-and-base-image-updates.md`, its
       Dockerfile code/table/acceptance text shows the pinned tag+digest
-      single-stage image (no install/vendor stage), its `.dockerignore` listing
-      excludes `bun.lock`/`scripts` and does **not** exclude
-      `src/client/vendor`, and its manual deploy runbook says to run
+      single-stage image format (no install/vendor stage; assertions check the
+      `oven/bun:<X.Y.Z>@sha256:<digest>` format, not a literal digest), its
+      `.dockerignore` listing excludes `bun.lock`/`scripts` and does **not**
+      exclude `src/client/vendor`, and its manual deploy runbook says to run
       `bun install` before `fly deploy`.
 - [ ] `[unit]` Given `docs/requirements/026-github-actions-deploy.md`, then it
       has a revised-by note for `027-vendor-and-base-image-updates.md`, its
       Docker-base-image/Dependabot wording describes the pinned
-      `oven/bun:<X.Y.Z>@sha256:<digest>` tag/digest single-stage image and the
-      `bun` entry covering the browser libraries in `dependencies`; its
-      test-job sketch stays at the original 4 steps; and its deploy-job sketch
-      includes pinned `setup-bun` + `bun install --frozen-lockfile
-      --production` before `setup-flyctl` / `flyctl deploy`.
+      `oven/bun:<X.Y.Z>@sha256:<digest>` tag/digest single-stage image format
+      (asserted as format, not a literal digest) and the `bun` entry covering
+      the browser libraries in `dependencies`; its test-job sketch stays at the
+      original 4 steps; and its deploy-job sketch includes pinned `setup-bun` +
+      `bun install --frozen-lockfile --production` before `setup-flyctl` /
+      `flyctl deploy`.
 - [ ] `[unit]` Given `docs/requirements/024-license.md`, then it has a
       revised-by/related note for `027` stating vendor files are generated
       from the MIT-licensed npm packages by `scripts/sync-vendor.js`, copied

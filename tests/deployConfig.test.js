@@ -4,8 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
-const EXPECTED_FROM =
-  'oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8';
+const PINNED_FROM_PATTERN = /^FROM oven\/bun:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}\s*$/m;
 
 function read(rel) {
   return readFileSync(join(ROOT, rel), 'utf8');
@@ -33,25 +32,32 @@ describe('Dockerfile', () => {
   const dockerfile = read('Dockerfile');
   const froms = fromLines(dockerfile);
 
-  test('has exactly one FROM line with the exact tag + index digest and no stage alias', () => {
+  test('has exactly one FROM line pinned by tag + index digest and no stage alias', () => {
     expect(froms.length).toBe(1);
-    expect(froms[0]).toBe(EXPECTED_FROM);
-    expect(dockerfile).toMatch(
-      new RegExp(`^FROM ${EXPECTED_FROM.replace(/[.]/g, '\\.')}\\s*$`, 'm'),
-    );
-    expect(dockerfile).toMatch(/^FROM oven\/bun:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}\s*$/m);
+    expect(froms[0]).toMatch(/^oven\/bun:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/);
+    expect(dockerfile).toMatch(PINNED_FROM_PATTERN);
     expect(dockerfile).not.toMatch(/\bAS\s+\w+/i);
     expect(dockerfile).not.toMatch(/\bCOPY\s+--from=/);
   });
 
   test('has no floating tag, variant, tag-only/digest-only or other base image', () => {
-    expect(dockerfile).not.toMatch(/oven\/bun:(?:1|1\.5|1\.x|latest)(?![\d.])/);
+    expect(dockerfile).not.toMatch(/oven\/bun:(?:\d+(?:\.\d+)?|\d+\.x|x|latest)(?![\d.])/);
     expect(dockerfile).not.toMatch(/oven\/bun:[^\s@]*(?:-slim|-alpine)/);
     expect(dockerfile).not.toMatch(/oven\/bun@sha256:/);
     expect(dockerfile).not.toMatch(/oven\/bun:\d+\.\d+\.\d+(?![@\w])/);
     for (const line of dockerfile.split(/\r?\n/).filter((l) => /^FROM\s+/.test(l))) {
-      expect(line).toMatch(/^FROM oven\/bun:/);
+      expect(line).toMatch(PINNED_FROM_PATTERN);
     }
+  });
+
+  test('pinned FROM format accepts Dependabot version + digest bumps without test edits', () => {
+    expect(`FROM oven/bun:1.6.2@sha256:${'a'.repeat(64)}`).toMatch(PINNED_FROM_PATTERN);
+    expect(`FROM oven/bun:2.0.0@sha256:${'0f'.repeat(32)}`).toMatch(PINNED_FROM_PATTERN);
+    expect(`FROM oven/bun:1.6.2@sha256:${'a'.repeat(64)} AS build`).not.toMatch(
+      PINNED_FROM_PATTERN,
+    );
+    expect('FROM oven/bun:1.6.2').not.toMatch(PINNED_FROM_PATTERN);
+    expect('FROM oven/bun:latest@sha256:' + 'a'.repeat(64)).not.toMatch(PINNED_FROM_PATTERN);
   });
 
   test('copies package.json and src only; no bun.lock, scripts, node_modules or COPY --from', () => {
