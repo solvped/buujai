@@ -569,7 +569,15 @@ separate, small project-local Playwright suite (§Real-browser e2e (015)):
     in-memory SQLite database. Only the browser engine (happy-dom), Bootstrap
     widgets (`Modal`/`Toast`) and Chart.js are test doubles. A fresh
     `createEnv({ hash, db })` gives each test an isolated app; reuse `db` to
-    simulate a page reload.
+    simulate a page reload. Because the harness replaces shared `globalThis`
+    browser globals (`window`/`document`/`fetch`/`navigator`), every
+    `createEnv()` first tears down the previous env (`env.js#disposeEnv`:
+    `router.stopWatcher()`, `components/idle.stop()`,
+    `window.happyDOM.abort()`) so earlier timers, watchers and deferred
+    happy-dom tasks cannot fire against the next env's window (a leaked
+    deferred `hashchange` remounts the next test's auth view and clears its
+    `busy`/`error` state). Keep this teardown when changing the harness and
+    never rely on a previous env continuing to run.
   - `amd.js` is a minimal AMD loader that evaluates `src/client/js` and compiles
     the real `.hbs` files from disk (no build step). `chart`, `bootstrap` and
     `components/device-key-store` (a fake IndexedDB/profile-key store holding
@@ -606,6 +614,9 @@ separate, small project-local Playwright suite (§Real-browser e2e (015)):
   - `window.history.replaceState` can fire `hashchange`; start the app directly
     at the route under test with `createEnv({ hash })` to avoid default-route
     redirects.
+  - happy-dom's `Location.setURL` dispatches `hashchange` on a deferred timer,
+    so a hash change made late in one test can fire after the next
+    `createEnv()` installs its window; the env teardown above cancels it.
   - `File`/`FileReader` work; `uploadCsv` sets `input.files` and dispatches
     `change`.
 - **Verification tiers.** Every acceptance criterion in a spec carries one:

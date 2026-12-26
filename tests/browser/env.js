@@ -335,6 +335,37 @@ export function sleep(ms) {
   });
 }
 
+/** @type {object|null} */
+let activeEnv = null;
+
+/**
+ * Tear down the previous happy-dom environment before a new one takes over
+ * the shared `globalThis` browser globals. App timers/interval watchers and
+ * pending happy-dom tasks (e.g. its deferred `hashchange` dispatch) keep
+ * running otherwise and would resolve against the next env's `window`.
+ * @param {object|null} env
+ */
+function disposeEnv(env) {
+  if (!env) return;
+  try {
+    var router = env.loader.load('router');
+    if (router && typeof router.stopWatcher === 'function') router.stopWatcher();
+  } catch {
+    /* ignore */
+  }
+  try {
+    var idle = env.loader.load('components/idle');
+    if (idle && typeof idle.stop === 'function') idle.stop();
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (env.window && env.window.happyDOM) env.window.happyDOM.abort();
+  } catch {
+    /* ignore */
+  }
+}
+
 /**
  * Create a fresh app environment (one per test).
  * @param {{hash?: string, db?: object, templatesDir?: string, auth?: boolean, requestLimits?: object}} [opts]
@@ -346,6 +377,8 @@ export function sleep(ms) {
  *   default for the harness; pass `{ enabled: true, ... }` to opt in).
  */
 export async function createEnv(opts) {
+  disposeEnv(activeEnv);
+  activeEnv = null;
   const startHash = opts && opts.hash ? opts.hash : '';
   const win = new Window({ url: 'http://localhost/' + startHash });
   // Optionally share a Storage object across envs to simulate a page reload in
@@ -644,7 +677,7 @@ export async function createEnv(opts) {
     return payload ? payload.data : null;
   }
 
-  return {
+  const env = {
     window: win,
     document: document,
     db: db,
@@ -675,4 +708,6 @@ export async function createEnv(opts) {
     waitFor: waitFor,
     settle: settle,
   };
+  activeEnv = env;
+  return env;
 }
