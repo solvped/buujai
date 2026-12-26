@@ -1,0 +1,29 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+displayName: Bun
+description: Installs a pinned Bun runtime (bun and bunx) so sandbox agents can install dependencies and run Bun projects.
+
+kind: mixin
+
+version: "${{ kit.args.version }}"
+
+args:
+  version:
+    default: "1.5.0"
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+    description: Bun release to install from GitHub releases
+    buildArg: BUN_VERSION
+
+provides:
+  - bun@${{ kit.args.version }}
+  - com.docker.kit.cmd/bun@${{ kit.args.version }}
+  - com.docker.kit.cmd/bunx@${{ kit.args.version }}
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      # Runtime egress for `bun install` / `bunx`. The Bun binary itself is
+      # baked into the overlay at build time, so no install phase is needed.
+      runtime:
+        allow:
+          - registry.npmjs.org
