@@ -842,6 +842,8 @@ code {
   position: sticky;
   top: 16px;
   height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
   background-color: var(--buu-surface);
   border-radius: 24px;
   box-shadow: var(--buu-shadow-card);
@@ -1014,6 +1016,40 @@ code {
   box-shadow: 0 8px 18px rgba(242, 100, 34, 0.28);
 }
 
+.app-source-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--buu-muted);
+  text-decoration: none;
+  background-color: transparent;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.app-source-link:hover,
+.app-source-link:focus-visible {
+  color: var(--buu-accent-strong);
+  background-color: var(--buu-accent-soft);
+}
+
+.app-source-link .app-icon {
+  width: 20px;
+  height: 20px;
+  color: currentColor;
+}
+
+.app-sidebar-host > .app-source-link,
+#nav-source-link {
+  margin-top: auto;
+  margin-bottom: 0.25rem;
+  margin-right: 0.9rem;
+  align-self: flex-end;
+  flex: 0 0 auto;
+}
+
 .app-icon {
   display: inline-block;
   vertical-align: middle;
@@ -1162,6 +1198,7 @@ code {
 }
 
 .auth-panel {
+  position: relative;
   background-color: var(--buu-surface);
   border-radius: 28px;
   margin: 12px;
@@ -1169,6 +1206,14 @@ code {
   align-items: center;
   justify-content: center;
   padding: 2rem;
+  padding-bottom: 3.5rem;
+}
+
+.auth-panel > .app-source-link,
+#auth-source-link {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
 }
 
 .auth-card {
@@ -1675,6 +1720,7 @@ ul.app-stepper .nav-link.active .badge {
     margin: 0;
     border-radius: 0;
     padding: 1.5rem;
+    padding-bottom: 3.5rem;
     align-items: center;
     justify-content: center;
   }
@@ -1715,6 +1761,11 @@ ul.app-stepper .nav-link.active .badge {
     height: 44px;
     padding: 0;
     margin-inline: auto;
+  }
+
+  .app-sidebar-host > .app-source-link,
+  #nav-source-link {
+    margin-right: 0.35rem;
   }
 
   .app-page-title {

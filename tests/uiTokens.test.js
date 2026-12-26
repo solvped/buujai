@@ -153,8 +153,21 @@ describe('006 UI refresh — design tokens & offline assets', () => {
       path.join(CLIENT, 'index.html'),
       ...listTemplates(path.join(CLIENT, 'templates')),
     ];
+    const sourceLink = path.join(CLIENT, 'templates/partials/source-link.hbs');
     for (const file of files) {
       const source = fs.readFileSync(file, 'utf8');
+      if (file === sourceLink) {
+        // 024: the AGPL §13 "Source code" link is a plain navigation anchor —
+        // nothing is fetched from it. No resource-loading tags may live here.
+        expect(source, path.relative(ROOT, file)).not.toMatch(
+          /<(?:link|script|style|img|iframe)\b|\b(?:src|srcset|poster)\s*=|@import\b/i
+        );
+        for (const match of source.matchAll(/https?:\/\//gi)) {
+          const before = source.slice(0, match.index);
+          expect(before, path.relative(ROOT, file)).toMatch(/<a\b[^>]*\bhref="$/);
+        }
+        continue;
+      }
       expect(source, path.relative(ROOT, file)).not.toMatch(/https?:\/\//i);
       if (file.endsWith('.css')) {
         expect(source, path.relative(ROOT, file)).not.toMatch(/@import\b/i);

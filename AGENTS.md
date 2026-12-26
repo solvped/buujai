@@ -19,6 +19,28 @@ and reports spending month-by-month across a year.
   contains / starts-with / equals / case sensitivity).
 - Summaries (tables/charts) are grouped or filterable by tag.
 
+## License
+
+Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
+(`AGPL-3.0-or-later`) — see `LICENSE` (`docs/requirements/024-license.md`).
+
+- Copying, modifying, hosting and commercial use are allowed; a conveyed copy
+  or a modified version offered over a network must be licensed under the same
+  terms and offer its Corresponding Source (AGPL §13).
+- The root `LICENSE` is a verbatim copy of `docs/licenses/AGPL-3.0-or-later.txt`
+  (guarded by `tests/license.test.js`); `package.json` carries
+  `"license": "AGPL-3.0-or-later"`; contributions are inbound = outbound with no
+  CLA (`CONTRIBUTING.md`).
+- Every deployment must give network users a way to get the source:
+  `partials/source-link.hbs` is the single place the repository URL lives — an
+  icon-only link using the `#icon-github` sprite mark (`aria-label`/`title`
+  "Source code on GitHub"), rendered right-aligned: `#auth-source-link` at the
+  bottom-right of `.auth-panel` (login/setup) and `#nav-source-link` pinned to
+  the bottom-right of the sidebar. Do not duplicate the URL elsewhere, add an
+  `img/` logo file, or fetch anything from it at runtime.
+- Vendored libraries under `src/client/vendor/` and the dev dependencies keep
+  their own MIT / Apache-2.0 licenses; do not strip those notices.
+
 ## Tech stack (fixed unless the architect explicitly justifies a change)
 
 - Everything is **pure JavaScript** — no TypeScript, no compile/build step.
@@ -58,6 +80,8 @@ and reports spending month-by-month across a year.
 .
 ├── opencode.jsonc
 ├── AGENTS.md
+├── LICENSE              # GNU AGPL v3 text (AGPL-3.0-or-later), see 024
+├── CONTRIBUTING.md      # inbound = outbound licensing note, no CLA
 ├── package.json
 ├── Dockerfile           # Fly.io production image (019)
 ├── .dockerignore        # excludes dev-only bench assets/db/tests (019)
@@ -78,6 +102,7 @@ and reports spending month-by-month across a year.
 │       ├── css/
 │       └── vendor/      # require.js, handlebars, bootstrap
 ├── docs/
+│   ├── licenses/        # canonical license text copied to root LICENSE (024)
 │   └── requirements/    # architect specs
 ├── tests/               # bun test files (*.test.js)
 │   ├── bench/           # benchmark runner (*.bench.js) + lib helpers (013)
