@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const EXPECTED_FROM =
+  'oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8';
 
 function read(rel) {
   return readFileSync(join(ROOT, rel), 'utf8');
@@ -19,31 +21,67 @@ function walk(dir) {
   return out;
 }
 
+function fromLines(dockerfile) {
+  return dockerfile
+    .split(/\r?\n/)
+    .map((line) => line.match(/^FROM\s+(.+)$/))
+    .filter(Boolean)
+    .map((match) => match[1].trim());
+}
+
 describe('Dockerfile', () => {
   const dockerfile = read('Dockerfile');
+  const froms = fromLines(dockerfile);
 
-  test('starts from oven/bun:1 and copies package.json and src', () => {
-    expect(dockerfile).toMatch(/^FROM oven\/bun:1\s*$/m);
-    expect(dockerfile).toMatch(/^COPY package\.json \.\/\s*$/m);
-    expect(dockerfile).toMatch(/^COPY src \.\/src\s*$/m);
+  test('has exactly one FROM line with the exact tag + index digest and no stage alias', () => {
+    expect(froms.length).toBe(1);
+    expect(froms[0]).toBe(EXPECTED_FROM);
+    expect(dockerfile).toMatch(
+      new RegExp(`^FROM ${EXPECTED_FROM.replace(/[.]/g, '\\.')}\\s*$`, 'm'),
+    );
+    expect(dockerfile).toMatch(/^FROM oven\/bun:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}\s*$/m);
+    expect(dockerfile).not.toMatch(/\bAS\s+\w+/i);
+    expect(dockerfile).not.toMatch(/\bCOPY\s+--from=/);
   });
 
-  test('sets env, exposes 3000 and runs the server', () => {
+  test('has no floating tag, variant, tag-only/digest-only or other base image', () => {
+    expect(dockerfile).not.toMatch(/oven\/bun:(?:1|1\.5|1\.x|latest)(?![\d.])/);
+    expect(dockerfile).not.toMatch(/oven\/bun:[^\s@]*(?:-slim|-alpine)/);
+    expect(dockerfile).not.toMatch(/oven\/bun@sha256:/);
+    expect(dockerfile).not.toMatch(/oven\/bun:\d+\.\d+\.\d+(?![@\w])/);
+    for (const line of dockerfile.split(/\r?\n/).filter((l) => /^FROM\s+/.test(l))) {
+      expect(line).toMatch(/^FROM oven\/bun:/);
+    }
+  });
+
+  test('copies package.json and src only; no bun.lock, scripts, node_modules or COPY --from', () => {
+    expect(dockerfile).toMatch(/^COPY package\.json \.\/\s*$/m);
+    expect(dockerfile).toMatch(/^COPY src \.\/src\s*$/m);
+    expect(dockerfile).not.toMatch(/COPY\s+bun\.lock/);
+    expect(dockerfile).not.toMatch(/COPY\s+scripts/);
+    expect(dockerfile).not.toMatch(/COPY\s+--from=/);
+    expect(dockerfile).not.toMatch(/node_modules/);
+  });
+
+  test('runs no package install or explicit sync and has no RUN line', () => {
+    expect(dockerfile).not.toMatch(/^\s*RUN\s+/m);
+    expect(dockerfile).not.toMatch(/\b(?:bun|npm|yarn|pnpm)\s+(?:install|add|ci)\b/i);
+    expect(dockerfile).not.toMatch(/sync-vendor\.js|postinstall|vendor:sync|npm run|bun run\b/);
+  });
+
+  test('sets env, exposes 3000, uses /app and runs the server', () => {
+    expect(dockerfile).toMatch(/^WORKDIR \/app\s*$/m);
     expect(dockerfile).toMatch(/^ENV BUUJAI_DB=\/data\/buujai\.sqlite\s*$/m);
     expect(dockerfile).toMatch(/^ENV PORT=3000\s*$/m);
     expect(dockerfile).toMatch(/^EXPOSE 3000\s*$/m);
     expect(dockerfile).toMatch(/^CMD \["bun", "src\/server\/index\.js"\]\s*$/m);
-  });
-
-  test('contains no package-install command', () => {
-    expect(dockerfile).not.toMatch(/\b(?:bun|npm|yarn|pnpm)\s+(?:install|add|ci)\b/i);
   });
 });
 
 describe('.dockerignore', () => {
   const lines = read('.dockerignore').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
-  test('excludes dev-only, test, database and bench assets', () => {
+  test('excludes dev-only, test, database, lockfile, scripts and bench assets', () => {
     for (const entry of [
       'node_modules',
       'tests',
@@ -57,12 +95,21 @@ describe('.dockerignore', () => {
       '.idea',
       '.playwright-mcp',
       'bun.lock',
+      'scripts',
       'src/client/bench.html',
       'src/client/css/bench.css',
       'src/client/js/bench',
     ]) {
       expect(lines).toContain(entry);
     }
+  });
+
+  test('does not exclude src/client/vendor so generated files are uploaded in the build context', () => {
+    expect(lines).not.toContain('src/client/vendor');
+    expect(lines).not.toContain('src/client/vendor/');
+    expect(lines).not.toContain('/src/client/vendor');
+    expect(lines).not.toContain('src/client');
+    expect(lines).not.toContain('vendor');
   });
 });
 

@@ -26,7 +26,7 @@ month across the year.
 Requires [Bun](https://bun.sh).
 
 ```sh
-bun install      # dev/test dependencies only
+bun install      # installs dev/test deps, fetches browser libraries and generates src/client/vendor/
 bun run dev      # start http://localhost:3000 with a throwaway database (tmp/dev.sqlite)
 ```
 

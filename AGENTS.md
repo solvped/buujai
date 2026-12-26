@@ -39,7 +39,14 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
   the bottom-right of the sidebar. Do not duplicate the URL elsewhere, add an
   `img/` logo file, or fetch anything from it at runtime.
 - Vendored libraries under `src/client/vendor/` and the dev dependencies keep
-  their own MIT / Apache-2.0 licenses; do not strip those notices.
+  their own MIT / Apache-2.0 licenses; do not strip those notices. Vendor files
+  are generated from the exact-pinned MIT npm packages in `package.json`
+  `dependencies` by `scripts/sync-vendor.js` (run automatically from the root
+  `postinstall` on every `bun install`; manual fallback after
+  `--ignore-scripts` is `bun scripts/sync-vendor.js` directly), which copies
+  upstream bytes verbatim — never edit or minify vendor files by hand;
+  `src/client/vendor/` is git-ignored and guarded by `tests/vendor.test.js`
+  (`027`).
 
 ## Tech stack (fixed unless the architect explicitly justifies a change)
 
@@ -47,7 +54,9 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
   Use JSDoc for documentation and editor types.
 - **Backend**: a [Bun](https://bun.sh) app exposing a REST API. Prefer Bun
   built-ins (`Bun.serve`, `bun:sqlite`, `Bun.file`, `Bun.password`, ...) over
-  third-party packages. Keep the dependency list as close to zero as possible.
+  third-party packages. The server has **zero runtime dependencies** (the five
+  `package.json` `dependencies` are browser libraries used only to generate
+  `src/client/vendor/`; the final Docker image has no `node_modules`).
 - **Frontend**: vanilla JS in the browser using:
   - **RequireJS** for AMD module loading,
   - **Handlebars** for templating,
@@ -63,16 +72,34 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
     over hand-rolled SVG, and a single vendored UMD file keeps the app
     offline-capable with no build step and no npm dependency. It is imported only
     by `src/client/js/components/chart.js`.
+  - The five browser libraries are exact-pinned `dependencies` in
+    `package.json` (`bootstrap`, `chart.js`, `handlebars`, `requirejs`,
+    `requirejs-text`) purely as the upstream source for the vendored files.
+    `src/client/vendor/` is **generated and git-ignored** (do not commit it):
+    `bun install`'s root `postinstall` runs `scripts/sync-vendor.js`, which
+    copies the exact upstream files from `node_modules` byte-for-byte into
+    `src/client/vendor/` (license banners intact) — including
+    `--production` installs, so neither CI nor the deploy workflow needs an
+    explicit sync step; the deploy job's production install populates
+    `src/client/vendor/` in the Docker build context. Manual fallback (if
+    scripts were skipped): `bun scripts/sync-vendor.js`. See `027`. There is
+    no runtime CDN: the app loads only same-origin `/vendor/*` files and CSP
+    stays `default-src 'self'`.
 - The Bun server also serves the static frontend.
-- **Test-only tooling:** two dev dependencies, neither shipped to the browser
-  and neither needing a build step. `happy-dom` backs the browser acceptance
-  harness in `tests/browser/`; `playwright` (the library, not `@playwright/test`)
-  backs the project-local real-browser e2e suite in `tests/e2e/` — justification:
-  `[e2e]` criteria (real CSS layout, real Chart.js canvas pixels, real browser
-  downloads, real WebCrypto unlock) cannot be verified in happy-dom, and a
-  scripted in-repo suite replaces the removed Playwright MCP. Browser binaries
-  live in `tmp/pw-browsers/` via `bun run e2e:install`. See §Browser acceptance
-  testing, §Real-browser e2e (015) and `docs/requirements/015`.
+- **Dependencies:** the five browser `dependencies` (above, build-time
+  vendoring sources only — never imported by the server and not present as
+  `node_modules` in the final image) and two dev dependencies, neither shipped
+  to the browser and neither needing a build step. `happy-dom` backs the
+  browser acceptance harness in `tests/browser/`; `playwright` (the library,
+  not `@playwright/test`) backs the project-local real-browser e2e suite in
+  `tests/e2e/` — justification: `[e2e]` criteria (real CSS layout, real
+  Chart.js canvas pixels, real browser downloads, real WebCrypto unlock) cannot
+  be verified in happy-dom, and a scripted in-repo suite replaces the removed
+  Playwright MCP. Browser binaries live in `tmp/pw-browsers/` via
+  `bun run e2e:install`. See §Browser acceptance testing, §Real-browser e2e
+  (015) and `docs/requirements/015`. `bun install` is required after a fresh
+  checkout (it generates `src/client/vendor/`) before `bun test`, `dev`,
+  `start`, e2e or bench.
 
 ## Repository layout
 
@@ -82,9 +109,15 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
 ├── AGENTS.md
 ├── LICENSE              # GNU AGPL v3 text (AGPL-3.0-or-later), see 024
 ├── CONTRIBUTING.md      # inbound = outbound licensing note, no CLA
-├── package.json
-├── Dockerfile           # Fly.io production image (019)
-├── .dockerignore        # excludes dev-only bench assets/db/tests (019)
+├── package.json         # browser libs as exact dependencies + postinstall sync hook (027)
+├── bun.lock             # tracked lockfile (prod browser libs + dev deps; used by CI/deploy installs)
+├── scripts/
+│   └── sync-vendor.js   # zero-dep copy from node_modules -> src/client/vendor (027)
+├── .github/
+│   ├── workflows/deploy.yml  # CI (bun test) + Fly deploy on main (026, 027)
+│   └── dependabot.yml        # weekly bun/actions/docker updates (026)
+├── Dockerfile           # single-stage Fly image, pinned oven/bun:X.Y.Z@sha256:... (019, 027)
+├── .dockerignore        # excludes dev-only/bench/tests/bun.lock/scripts; keeps src/client/vendor in context (019, 027)
 ├── fly.toml             # Fly.io app config: single Machine + /data volume (019)
 ├── src/
 │   ├── server/          # Bun backend (ESM)
@@ -100,11 +133,11 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
 │       │   └── bench/   # bench-only shared modules (013), never loaded by app
 │       ├── templates/   # Handlebars .hbs files
 │       ├── css/
-│       └── vendor/      # require.js, handlebars, bootstrap
+│       └── vendor/      # GENERATED from node_modules by scripts/sync-vendor.js, git-ignored (027)
 ├── docs/
 │   ├── licenses/        # canonical license text copied to root LICENSE (024)
 │   └── requirements/    # architect specs
-├── tests/               # bun test files (*.test.js)
+├── tests/               # bun test files (*.test.js), incl. vendor.test.js (027)
 │   ├── bench/           # benchmark runner (*.bench.js) + lib helpers (013)
 │   └── e2e/             # real-browser runner (run.e2e.js) + scenarios (*.e2e.js) (015)
 └── tmp/                 # git-ignored ephemeral artifacts (013, 015):
@@ -709,7 +742,7 @@ test suite (no browser, no happy-dom, no real sockets, no new dependency):
 - Changing profiles, data shape or scenarios is a spec change
   (`docs/requirements/013-encryption-performance-benchmarks.md`).
 
-## Deployment (019)
+## Deployment (019, GitHub Actions 026)
 
 Production runs on the **Fly.io Free plan** as one `shared-cpu-1x` 256 MB
 Machine (region `iad`, Ashburn VA — Fly's surviving US East region; app name
@@ -746,11 +779,57 @@ in production while local dev/tests are unaffected.
   Developer and bills the whole month — no hard cap exists. Keep provisioning
   fixed (one small Machine, one volume, concurrency limits, auto-stop) and set
   the user's spend alert with `fly billing alert set 5`. See `019`.
+- **Automated CI/CD (`026`):** `.github/workflows/deploy.yml` (GitHub-hosted
+  `ubuntu-latest`) runs `bun install --frozen-lockfile` (whose root
+  `postinstall` generates `src/client/vendor/`) + `bun test` on every pull
+  request and branch push; on push to `main` and manual `workflow_dispatch` on
+  `main`, after `test` passes, the deploy job checks out the repo, sets up Bun,
+  runs `bun install --frozen-lockfile --production` (root `postinstall`
+  generates `src/client/vendor/` into the Docker build context), installs
+  `flyctl` and runs `flyctl deploy --remote-only --ha=false` with the
+  deploy-scoped `FLY_API_TOKEN` repository secret. Job-level concurrency
+  (`fly-deploy-buujai`, `cancel-in-progress: false`) serializes deploys without
+  cancelling one in progress; `permissions: contents: read`; third-party
+  actions are pinned to full commit SHAs. `bun run e2e` and `bun run bench` do
+  not run in CI. `.github/dependabot.yml` opens weekly `bun` (dependencies +
+  devDependencies), `github-actions` and `docker` PRs targeting `main` with
+  grouping for minor/patch; Dependabot PRs run tests only.
+  `tests/deployWorkflow.test.js` guards both config invariants (including the
+  deploy job's setup-bun + production install before `setup-flyctl`/deploy).
+- **Pinned base image & vendor sync (`027`):** the single `FROM` line in
+  `Dockerfile` must be an exact tag **and** multi-arch index digest:
+  `FROM oven/bun:<X.Y.Z>@sha256:<64hex>` (currently
+  `oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8`)
+  — never a floating tag (`oven/bun:1`, `:1.x`, `:latest`), tag-only,
+  digest-only, variant suffix or second stage. Dependabot's existing `docker`
+  entry opens real PRs for new Bun releases (tests only, never
+  auto-merge/deploy). `tests/deployConfig.test.js` enforces the pin. CI keeps
+  `bun-version: "1.x"`. The Dockerfile is a simple single-stage image:
+  `WORKDIR /app`, `COPY package.json ./`, `COPY src ./src`, `ENV PORT=3000`,
+  `ENV BUUJAI_DB=/data/buujai.sqlite`, `EXPOSE 3000`,
+  `CMD ["bun", "src/server/index.js"]` — no `bun install`, no `node_modules`,
+  no `bun.lock`/`scripts` COPY, no vendor stage. Generated
+  `src/client/vendor/` must exist in the Docker build context before the image
+  is built: the deploy job runs `bun install --frozen-lockfile --production`
+  (root `postinstall`) first, and manual `fly deploy --ha=false` requires
+  `bun install` first; `.dockerignore` does **not** exclude
+  `src/client/vendor` and excludes `bun.lock`/`scripts` plus dev/test/bench
+  paths. Browser libraries are updated through the existing Dependabot `bun`
+  entry (`package.json` + `bun.lock`; its `dev-minor-patch` group covers all
+  `*` minor/patch deps, majors separate); there is no custom updater workflow,
+  manifest or lockfile. `tests/vendor.test.js` guards the generated files vs
+  `node_modules`, the sync script, git-ignore, single-stage Dockerfile/context
+  and Dependabot coverage. Never hand-edit or commit `src/client/vendor/`
+  files.
 - **Agents never deploy or touch production.** Do not run `flyctl`, `fly
-  deploy`, `fly ssh`, or any command against the Fly app/volume/production
-  database; only the user runs the deploy/runbook and the live
-  `[browser-manual]` checklist in `019`. All agent testing stays on in-memory
-  SQLite, `tmp/dev.sqlite`, or the self-contained e2e/bench servers.
+  deploy`, `fly ssh`, `gh workflow run`, manage GitHub secrets, or run any
+  command against the Fly app/volume/production database; only the user runs
+  the deploy/runbook, sets `FLY_API_TOKEN`, triggers the deploy workflow, and
+  runs the live `[browser-manual]` checklists in `019`/`026`/`027`. The GitHub
+  Actions workflows run on GitHub-hosted runners, not in agent sandboxes. All
+  agent testing stays on in-memory SQLite, `tmp/dev.sqlite`, or the
+  self-contained e2e/bench servers; tests stay offline (the vendor sync copies
+  from local `node_modules` only and makes no network calls).
 
 ## Process: architect -> developer
 
@@ -783,10 +862,32 @@ in production while local dev/tests are unaffected.
 - `bun run bench` — run encryption performance benchmarks (default all
   profiles; `bun run bench -- --profile=year|heavy|extreme|scaling|smoke`,
   `--only=<ids>`, `--list`, `--no-gate`, `--budget-scale=<n>`; see `013`).
-- **Deployment (user-run, not agents):** `fly apps create buujai` (rename if
-  taken), `fly deploy --ha=false` (first deploy creates the `buujai_data`
-  volume from `[[mounts]]` in `iad`; `fly volumes create buujai_data --region
-  iad --size 1` is optional), `fly billing alert set 5` — see
-  `docs/requirements/019-fly-io-deployment.md` for the full runbook. The
-  production app/volume/DB at `/data/buujai.sqlite` must never be touched by
-  agents or tests.
+- `bun install` — installs the five exact-pinned browser `dependencies` and the
+  two devDependencies, updates `bun.lock` if needed, and runs the root
+  `postinstall` (`bun scripts/sync-vendor.js`) to generate the git-ignored
+  `src/client/vendor/` files. Run it after a fresh checkout before `bun test`,
+  `dev`, `start`, e2e or bench.
+- `bun scripts/sync-vendor.js` — manual fallback only (no npm script alias):
+  re-copy the six upstream files from `node_modules` into
+  `src/client/vendor/` (offline, verbatim bytes, fails on
+  missing/empty/unmapped) if `postinstall` was skipped (e.g.
+  `--ignore-scripts`) or after editing the mapping; see `027`. Normal
+  generation happens automatically from `bun install`'s root `postinstall`.
+- **Deployment (user-run setup; GitHub Actions auto-deploys, not agents):**
+  one-time `fly apps create buujai` (rename if taken), `fly billing alert set
+  5`, and `fly tokens create deploy --app buujai` stored as the repository
+  secret `FLY_API_TOKEN` (`gh secret set FLY_API_TOKEN` or GitHub UI) — then
+  `.github/workflows/deploy.yml` (`026`) runs tests on PRs/branches and
+  deploys on push to `main` / manual dispatch on `main` (deploy job runs
+  `bun install --frozen-lockfile --production` so `src/client/vendor/` is
+  generated into the build context) with
+  `flyctl deploy --remote-only --ha=false`. Manual user-run fallback: run
+  `bun install` (or `bun install --frozen-lockfile --production`) first, then
+  `fly deploy --ha=false` (first deploy creates the `buujai_data` volume from
+  `[[mounts]]` in `iad`; `fly volumes create buujai_data --region iad --size 1`
+  is optional); a deploy from a bare checkout without an install would ship
+  missing vendor assets. See `docs/requirements/019-fly-io-deployment.md` for the
+  runbook and `docs/requirements/026-github-actions-deploy.md` for the workflow
+  and Dependabot config. The production app/volume/DB at
+  `/data/buujai.sqlite` must never be touched by agents or tests, and agents
+  never run `flyctl`, trigger the workflow, or manage secrets.

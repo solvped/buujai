@@ -4,3 +4,5 @@ tmp/
 
 *.sqlite
 *.csv
+
+/src/client/vendor/

@@ -9,6 +9,10 @@
 > mention.
 > Depends on: none (docs-only). Related: `024-license.md` (license + Source
 > link), `015` (test commands), `AGENTS.md` §Commands (command list).
+> Revised by: `027-vendor-and-base-image-updates.md` — the `bun install`
+> comment in the quick-start no longer says "dev/test dependencies only":
+> install also fetches the browser libraries and generates the git-ignored
+> `src/client/vendor/` files (root `postinstall` + `scripts/sync-vendor.js`).
 
 ## Summary & motivation
 
@@ -71,7 +75,7 @@ month across the year.
 Requires [Bun](https://bun.sh).
 
 ```sh
-bun install      # dev/test dependencies only
+bun install      # installs deps and generates src/client/vendor/ (browser libraries)
 bun run dev      # start http://localhost:3000 with a throwaway database (tmp/dev.sqlite)
 ```
 

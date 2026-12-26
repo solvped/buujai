@@ -23,6 +23,31 @@
 > (`force_https = true`), and changing domain/RP ID invalidates registered
 > passkeys. No Fly config change is required beyond `021`'s
 > `BUUJAI_TRUST_PROXY = "1"`.
+> Revised by: `026-github-actions-deploy.md` — CI/CD is now in scope.
+> `.github/workflows/deploy.yml` runs `bun test` on every pull request and
+> branch push and deploys on push to `main` / manual `workflow_dispatch` on
+> `main` using the deploy-scoped `FLY_API_TOKEN` repository secret
+> (`flyctl deploy --remote-only --ha=false`). `.github/dependabot.yml` opens
+> weekly updates for the workflow action pins, `Dockerfile` base image and JS
+> devDependencies. The single-Machine, `--ha=false`, volume-guard and cost
+> rules below are unchanged; agents still never run `flyctl` or touch
+> production (the workflow runs on GitHub, not in agent sandboxes). The first
+> `fly apps create` and secret setup remain user-run.
+> Revised by: `027-vendor-and-base-image-updates.md` — the `Dockerfile` stays
+> a simple single-stage image (original `019` shape) but its `FROM` is pinned
+> by exact tag **and** multi-arch index digest
+> (`FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8`),
+> so Dependabot's `docker` entry opens real PRs for new Bun releases (tested,
+> never auto-merged/deployed); `tests/deployConfig.test.js` requires the exact
+> tag+digest and no install in the image. The browser libraries are exact
+> `dependencies` in `package.json`, and the root `postinstall`
+> (`bun scripts/sync-vendor.js`) generates the git-ignored
+> `src/client/vendor/`. The deploy workflow's deploy job runs a fresh checkout
+> + `bun install --frozen-lockfile --production` (which generates vendor files)
+> before `flyctl deploy`, and `.dockerignore` keeps `src/client/vendor` in the
+> build context (restoring the `bun.lock` exclusion and adding `scripts`).
+> Manual `fly deploy` runs require `bun install` first so vendor files exist in
+> the context. All other single-Machine/volume/cost rules below are unchanged.
 
 ## Summary & motivation
 
@@ -32,9 +57,9 @@ to host it on the **Fly.io Free plan** with as little change as possible: one
 small Machine, one persistent Fly Volume holding the database, Fly's TLS proxy
 in front, automatic stop/start to stay inside the $5/month usage allowance.
 
-The architecture already fits: no build step, zero runtime dependencies,
-configurable database path, migrations at startup, public non-touching
-`GET /api/session` health probe. Two small code changes are needed:
+The architecture already fits: no build step, zero runtime dependencies, the
+public health probe, configurable database path, migrations at startup. Two
+small code changes are needed:
 
 1. The same-origin CSRF check must compare `Origin` against the **effective
    external origin** derived from Fly's trusted proxy headers
@@ -59,8 +84,11 @@ configurable database path, migrations at startup, public non-touching
 - Add a fail-fast volume-mount guard active only in production
   (`BUUJAI_REQUIRE_DATA_VOLUME=1`).
 - Daily volume snapshots retained 14 days.
-- Keep the production image lean: no `bun install`, no dev-only benchmark page
-  assets (`bench.html`, `js/bench/*`, `css/bench.css`).
+- Keep the production image lean: no `node_modules` and no package install in
+  the image, no dev-only benchmark page assets (`bench.html`, `js/bench/*`,
+  `css/bench.css`). (`027` keeps the single-stage shape with a pinned
+  tag+digest `FROM`; generated browser assets (`src/client/vendor/`) must be
+  present in the Docker build context before the image is built.)
 - Keep existing local dev/test/bench/e2e workflows byte-for-byte unchanged;
   document the user-run deployment runbook and cost guards.
 - Stay comfortably inside the Free plan's $5/month usage allowance.
@@ -69,9 +97,13 @@ configurable database path, migrations at startup, public non-touching
 
 - Multi-machine, autoscaling, or high availability. A Fly Volume and SQLite
   bind the app to **one** Machine; no Postgres/libSQL migration.
-- CI/CD, GitHub Actions, staging environments, or custom domains (the default
+- Staging environments, preview deployments, or custom domains (the default
   `https://<app>.fly.dev` is used; a custom domain can be added later in the
-  Fly dashboard with no app change).
+  Fly dashboard with no app change). CI/CD is out of scope here and specified
+  in `026-github-actions-deploy.md`: `.github/workflows/deploy.yml` tests on
+  PRs/branches and deploys on push to `main`/manual dispatch on `main`, and
+  `.github/dependabot.yml` handles automated dependency updates; first-time
+  Fly app creation and the `FLY_API_TOKEN` secret remain user-run.
 - Any change to zero-knowledge encryption, auth/session design, database
   schema, migrations, API contract, or frontend.
 - A hard spending cap (Fly does not provide one). Cost is controlled by fixed
@@ -119,8 +151,18 @@ configurable database path, migrations at startup, public non-touching
 
 ### Flow: subsequent deploys
 
-- `fly deploy --ha=false`. Startup runs pending SQLite migrations against
-  `/data/buujai.sqlite` (append-only, transactional, per `010`).
+- Automated (`026`): once the repo has the `FLY_API_TOKEN` secret, pushing to
+  `main` (or manual `workflow_dispatch` on `main`) runs `bun test`, then the
+  deploy job checks out the repo, runs `bun install --frozen-lockfile
+  --production` (root `postinstall` generates `src/client/vendor/` on the
+  runner, `027`) and `flyctl deploy --remote-only --ha=false` from GitHub
+  Actions. Dependabot PRs never deploy.
+- Manual fallback (user-run): run `bun install` (or `bun install
+  --frozen-lockfile --production`) first so `src/client/vendor/` exists in the
+  Docker build context, then `fly deploy --ha=false`. A deploy from a bare
+  checkout without an install would upload an image missing the vendor assets.
+  Startup runs pending SQLite migrations against `/data/buujai.sqlite`
+  (append-only, transactional, per `010`).
 
 ### Flow: restore / backup
 
@@ -139,8 +181,8 @@ No schema or payload changes. New configuration artifacts:
 
 | Artifact | Purpose | Key contents |
 | -------- | ------- | ------------ |
-| `Dockerfile` | Runtime image | `FROM oven/bun:1`, copy `package.json` + `src`, `EXPOSE 3000`, `CMD ["bun", "src/server/index.js"]`, `ENV BUUJAI_DB=/data/buujai.sqlite` |
-| `.dockerignore` | Lean build context | excludes `node_modules`, `tests`, `docs`, `tmp`, `*.sqlite*`, `.git`, `bun.lock`, dev-only bench assets |
+| `Dockerfile` | Runtime image (single-stage, pinned `027`) | `FROM oven/bun:<exact X.Y.Z>@sha256:<64hex>` (currently `oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8`); copies `package.json` + `src` (including the uploaded generated `src/client/vendor/`), `EXPOSE 3000`, `CMD ["bun", "src/server/index.js"]`, `ENV BUUJAI_DB=/data/buujai.sqlite`; no install, no `node_modules` |
+| `.dockerignore` | Lean build context | excludes `node_modules`, `tests`, `docs`, `tmp`, `*.sqlite*`, `.git`, `bun.lock`, `scripts`, dev-only bench assets; keeps generated `src/client/vendor` in the build context (must be generated before deploy) |
 | `fly.toml` | Fly app config | single `shared-cpu-1x`/256 MB VM in `iad`, `/data` volume, `http_service` on 3000 with `force_https`, auto stop/start, `/api/session` health check, scheduled snapshots |
 | `src/server/lib/origin.js` (new) | Effective-origin helper | `effectiveRequestOrigin(request, url)` |
 | `src/server/lib/volume.js` (new) | Mount-point guard | `isMountPoint(path, statSync)` / `assertDataVolumeMounted(path)` |
@@ -189,7 +231,7 @@ match the **effective request origin**:
 ### Container image (`Dockerfile`)
 
 ```dockerfile
-FROM oven/bun:1
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8
 WORKDIR /app
 COPY package.json ./
 COPY src ./src
@@ -199,8 +241,17 @@ EXPOSE 3000
 CMD ["bun", "src/server/index.js"]
 ```
 
-- No `bun install`: `package.json` has only devDependencies; runtime code uses
-  Bun/Node built-ins. `package.json` is copied for `"type": "module"`.
+- **Single-stage, pinned (`027`):** no `bun install`, no `node_modules`, no
+  dev dependencies, no `bun.lock`/`scripts` COPY, no vendor stage; runtime
+  code uses Bun/Node built-ins only. `package.json` is copied for
+  `"type": "module"`. `src/client/vendor/` is generated
+  (`scripts/sync-vendor.js`, run automatically by `bun install`'s root
+  `postinstall` — or `bun install --frozen-lockfile --production` in the
+  deploy job) and git-ignored, but it **must be present in the Docker build
+  context** when the image is built: the deploy workflow runs the production
+  install before `flyctl deploy`, and a manual deploy requires `bun install`
+  first. The Dockerfile `COPY src ./src` uploads those generated files into
+  the image; a deploy without them would ship missing `/vendor/*` assets.
 - The image runs as the base image's default user (root), so it can read/write
   the root-owned Fly volume at `/data`. This is a single-purpose personal
   image and an explicit trade-off; do not add other services to it.
@@ -223,6 +274,7 @@ tests
 docs
 AGENTS.md
 bun.lock
+scripts
 *.sqlite*
 *.csv
 opencode.jsonc
@@ -231,16 +283,26 @@ src/client/css/bench.css
 src/client/js/bench
 ```
 
+`src/client/vendor` is intentionally **not** excluded: it is generated
+(git-ignored) and must be uploaded in the build context so `COPY src ./src`
+puts the browser files into the image (`027`). It must exist before
+`flyctl deploy` — the deploy workflow runs `bun install --frozen-lockfile
+--production` (root `postinstall` generates vendor) on the runner first, and
+manual deploys must run `bun install` (or `bun scripts/sync-vendor.js`) first.
+`bun.lock` and `scripts` are excluded because the Dockerfile never runs `bun
+install` or the sync script; `node_modules` is excluded so local
+dependencies are never uploaded.
+
 Rationale: `fly deploy` uploads the **entire build context** (filtered by
 `.dockerignore`) to Fly's remote builder, even though the `Dockerfile` only
 `COPY`s `package.json` and `src`. Excluding `*.sqlite*` and `*.csv` keeps local
 databases and personal CSV statements (e.g. git-ignored `statement.csv`) off
 the builder; `.opencode`, `.idea`, `.playwright-mcp`, `docs/`, `tests/`, and
 `AGENTS.md` are local editor/agent state and project docs with no reason to be
-uploaded (they remain tracked in git). The list also keeps the context small and
-removes the dev-only benchmark page (which writes synthetic records into the
-signed-in account's vault) from production. Local `bun run dev`/`bun test`/
-bench/e2e still serve/load these files from the repo.
+uploaded (they remain tracked in git). The list also keeps the context small
+and removes the dev-only benchmark page (which writes synthetic records into
+the signed-in account's vault) from production. Local `bun run dev`/`bun
+test`/bench/e2e still serve/load these files from the repo.
 
 ### `fly.toml`
 
@@ -430,14 +492,20 @@ Tag every criterion with its verification tier.
 
 ### Deployment config ([unit] — `tests/deployConfig.test.js`)
 
-- [ ] `[unit]` `Dockerfile` starts from `oven/bun:1`, copies `package.json`
-      and `src`, sets `BUUJAI_DB=/data/buujai.sqlite` and `PORT=3000`, exposes
-      `3000`, runs `CMD ["bun", "src/server/index.js"]`, and contains no
-      package-install command.
+- [ ] `[unit]` `Dockerfile` has exactly one `FROM` line pinned to an exact
+      `oven/bun:<X.Y.Z>@sha256:<64hex>` tag + multi-arch index digest
+      (currently `oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8`;
+      no floating tag/variant, no stage alias — see `027`); it copies
+      `package.json` and `src` (not `bun.lock`/`scripts`), sets
+      `BUUJAI_DB=/data/buujai.sqlite` and `PORT=3000`, exposes `3000`, runs
+      `CMD ["bun", "src/server/index.js"]`, and contains no package-install
+      command, no vendor stage and no `node_modules`.
 - [ ] `[unit]` `.dockerignore` contains `.opencode`, `.idea`,
       `.playwright-mcp`, `node_modules`, `tests`, `docs`, `AGENTS.md`, `tmp`,
-      `*.sqlite*`, `*.csv`, `src/client/bench.html`, `src/client/css/bench.css`,
-      and `src/client/js/bench`.
+      `*.sqlite*`, `*.csv`, `bun.lock`, `scripts`, `src/client/bench.html`,
+      `src/client/css/bench.css` and `src/client/js/bench`, and does **not**
+      exclude `src/client/vendor` (it must be uploaded in the build context,
+      `027`).
 - [ ] `[unit]` `fly.toml` sets `BUUJAI_DB = "/data/buujai.sqlite"`,
       `PORT = "3000"`, `BUUJAI_REQUIRE_DATA_VOLUME = "1"`, `internal_port =
       3000`, `force_https = true`, `auto_stop_machines = "stop"`,
