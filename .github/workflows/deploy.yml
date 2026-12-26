@@ -1,4 +1,4 @@
-name: CI and deploy to Fly.io
+name: Deploy
 
 on:
   push:

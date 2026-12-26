@@ -85,10 +85,12 @@ describe('workflow file & triggers', () => {
   const workflowPath = join(ROOT, '.github/workflows/deploy.yml');
   const workflow = read('.github/workflows/deploy.yml');
 
-  test('exists, is non-empty and declares a name containing Fly.io', () => {
+  test('exists, is non-empty and declares the top-level name Deploy', () => {
     expect(existsSync(workflowPath)).toBe(true);
     expect(workflow.trim().length).toBeGreaterThan(0);
-    expect(workflow).toMatch(/^name:.*Fly\.io.*$/m);
+    expect(workflow).toMatch(/^name:\s*Deploy\s*$/m);
+    expect(workflow).not.toMatch(/^name:.*Fly\.io.*$/m);
+    expect(jobBlock(workflow, 'deploy')).toMatch(/^    name:\s*Deploy to Fly\.io\s*$/m);
   });
 
   test('triggers on push (all branches), pull_request and workflow_dispatch', () => {

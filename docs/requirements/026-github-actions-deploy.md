@@ -11,6 +11,11 @@
 > (weekly `bun` / `github-actions` / `docker` updates).
 > Related: `013-encryption-performance-benchmarks.md` (bench is opt-in),
 > `025-readme.md` (no README change).
+> Amended (2026-12-26): the workflow display `name:` is **`Deploy`** (previously
+> `CI and deploy to Fly.io`) — provider-neutral and precise, so a future hosting
+> change never forces a workflow rename; the `deploy` **job** name stays
+> `Deploy to Fly.io` (it names the target, not the workflow). Test guard:
+> top-level `name: Deploy`.
 > Revised by: `027-vendor-and-base-image-updates.md` — the `Dockerfile` stays
 > single-stage and its `FROM` line is pinned by exact tag **and** multi-arch
 > index digest
@@ -158,7 +163,7 @@ not in agent sandboxes.
 
 ### Flow: manual dispatch (`workflow_dispatch`) on `main`
 
-- The user opens Actions → **CI and deploy to Fly.io** → **Run workflow** with
+- The user opens Actions → **Deploy** → **Run workflow** with
   branch `main`. The workflow runs `test` then `deploy` exactly as for a push
   to `main`. Dispatch from a non-`main` branch runs `test` only (deploy `if`
   is false).
@@ -217,11 +222,13 @@ frontend/backend contract change.
 
 ### Workflow contract (`.github/workflows/deploy.yml`)
 
-File `name:` is `CI and deploy to Fly.io`. Exact YAML structure the developer
+File `name:` is `Deploy` (provider-neutral — the workflow name must not contain
+a hosting provider so changing hosts never requires a rename; the `deploy` job
+is still named `Deploy to Fly.io`). Exact YAML structure the developer
 implements (the test asserts these lines/tokens; keep formatting stable):
 
 ```yaml
-name: CI and deploy to Fly.io
+name: Deploy
 
 on:
   push:
@@ -522,7 +529,9 @@ no YAML dependency, no network). There are no `[api]`, `[browser]`, `[e2e]` or
 
 - [ ] `[unit]` Given the repository, when the test reads
       `.github/workflows/deploy.yml`, then the file exists, is non-empty, and
-      declares a `name:` containing `Fly.io`.
+      declares the top-level workflow `name:` exactly `Deploy` (provider-neutral:
+      the workflow name contains no hosting provider such as `Fly.io`; the
+      `deploy` job keeps `name: Deploy to Fly.io`).
 - [ ] `[unit]` Given the workflow, then it triggers on `push` (with no branch
       filter restricting it to `main`), `pull_request`, and
       `workflow_dispatch`.
