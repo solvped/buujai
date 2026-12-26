@@ -123,7 +123,8 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
 │   ├── server/          # Bun backend (ESM)
 │   │   ├── index.js     # entry: Bun.serve + router (session/vault/records/migration)
 │   │   ├── routes/      # session, vault, records, migration
-│   │   ├── services/    # auth only (domain logic lives in the browser)
+│   │   ├── services/    # auth, passkeys, accounts (operator CLI ops); domain logic lives in the browser
+│   │   ├── cli/         # operator-only CLI (accounts/ invites/ management, 028); no HTTP admin surface
 │   │   ├── db/          # persistence, schema, ordered migrations (bun:sqlite)
 │   │   └── lib/         # shared helpers
 │   └── client/          # frontend, served statically
@@ -152,10 +153,10 @@ with RequireJS. There is no other place that talks to the network.
 ```js
 require(['api'], function (api) {
   api.session.get()
-  api.session.setup({ email, password, userAgent })         // password account setup (unchanged; passkeys opt-in in Settings)
-  api.session.passkeyOptions()                              // passkey login (023)
+  api.session.setup({ email, password, invite, userAgent }) // invite-only account creation (028; invite token required)
+  api.session.passkeyOptions({ email })                     // passkey login for the account's email (028)
   api.session.passkeyVerify({ challengeId, response })
-  api.session.recoveryLogin({ code })                       // recovery-code login (023)
+  api.session.recoveryLogin({ code })                       // recovery-code login (no email; 028)
   api.session.login({ email, password, userAgent })         // legacy password accounts only
   api.session.logout()
   api.session.verify({ password })                          // legacy password accounts only
@@ -173,12 +174,12 @@ require(['api'], function (api) {
   api.vault.save({ version: 3, alg: 'AES-GCM', kdf: '2SKD-PBKDF2-SHA-256+HKDF-SHA-256', iterations, salt, iv, ciphertext })
   api.vault.reset({ email, password })                      // legacy password accounts only
   api.vault.resetPasskey({ stepUpToken })                   // passkey accounts (authenticated)
-  api.records.list({ limit, cursor })
+  api.records.list({ limit, cursor })                       // caller's records only (028)
   api.records.get({ id })
   api.records.put({ id, iv, ciphertext })
   api.records.batch({ puts: [{ id, iv, ciphertext }], deletes: [] })
   api.records.delete({ id })
-  api.migration.export()
+  api.migration.export()                                    // migration owner only (028)
   api.migration.finalize()
   api.session.activity()
   api.account.setIdleTimeout({ minutes })
@@ -277,13 +278,17 @@ Rules:
   best-effort (corrupt/unsupported cards keep the session). Cookie name/flags
   are unchanged (`buujai_session`). See `021-security-hardening.md`.
 - **Passkey passwordless auth (`023`, opt-in from Settings).** `GET
-  /api/session.authMode` is `null | 'password' | 'passkey'`. **Initial setup
-  stays password-based** (`POST /api/session/setup`, unchanged); a passkey is
+  /api/session.authMode` is `null | 'password' | 'passkey'` (per account when
+  authenticated; `null` when unauthenticated, `028`). **Initial account
+  creation stays password-based** (`POST /api/session/setup`, now invite-gated,
+  `028`); a passkey is
   opt-in from Account Settings (`POST /api/passkeys/register/options`
   `{ currentPassword }` for password accounts, or `{ stepUpToken }` for
   passkey accounts, then `register/verify`). Passkey accounts (any
   `webauthn_credentials` row; `users.password_hash = ''`) authenticate via
-  WebAuthn (`/api/session/passkey/options|verify`, `/api/session/recovery/login`)
+  WebAuthn (`/api/session/passkey/options` with `{ email }`, `.../verify`,
+  `/api/session/recovery/login` with a code that identifies the account by
+  `code_id`; `028`)
   with `userVerification: 'required'`, ES256/RS256, single-use 5-minute
   challenges, RP ID from `BUUJAI_RP_ID` or the effective request origin host,
   origin exact match, counter checks; pure JS CBOR/COSE verification in
@@ -337,6 +342,39 @@ Rules:
   ref-counted `show`/`hide`/`withWaiting`, wrapped around `util/webauthn.js`
   create/get and whole step-up/login/registration flows; recovery-code-session
   step-ups show no waiting overlay. See `023-passkeys.md`.
+- **Multi-account, invite-only & operator CLI (`028`, read
+  `docs/requirements/028-multi-account.md` as authoritative).** Multiple
+  accounts share one install; every account has its own vault, records,
+  sessions, passkeys, recovery codes and migration state. **Owner isolation is
+  a hard invariant:** the authenticated session is the only source of the
+  calling account id (`ctx.user.id`); no request field/path/query supplies an
+  owner; every `data_vault` (PK `user_id`) and `encrypted_records` (PK
+  `(user_id, id)`) query/upsert/delete/batch/quota is owner-scoped; cross-account
+  records are `404` on GET, `204` no-op on DELETE, never overwritten; quotas are
+  per account; migration, vault reset, account delete and sessions/passkeys are
+  owner-scoped. `tests/multiAccount.route.test.js` must keep proving one account
+  cannot read/change/delete another's data (a precondition for inviting
+  anyone). **There is no self-serve signup, no open first-run setup and no
+  admin account or admin web UI.** Account creation is invite-only:
+  `POST /api/session/setup` requires a valid single-use, email-bound, expiring
+  invite (error codes `INVITE_*`, `EMAIL_IN_USE`). Invites and account
+  management exist only in the server CLI `src/server/cli/accounts.js` (in the
+  Docker image; `bun run accounts -- <command>` locally):
+  `invite`, `invites`, `revoke-invite`, `list [--inactive-days N]`, `suspend`,
+  `unsuspend`, `delete <email> --yes` — run via `fly ssh console` in
+  production. No `/api/invites`, `/api/accounts` or admin routes exist.
+  `users` has `status` (`active`/`suspended`), `suspended_at` and
+  `last_active_at`; suspended accounts get `403 ACCOUNT_SUSPENDED` (sessions
+  revoked, data kept); suspension/deletion are manual (no automatic inactivity
+  deletion; `last_active_at` is for operator review). `GET /api/session`
+  returns `authMode`/`vaultExists`/`migrationRequired` only for the
+  authenticated account (all false/null when unauthenticated). Membership is
+  stored via migration 9 `multi-account` (after migration 8 `passkeys`) and the
+  existing single account's vault/records are assigned to it. UI: public
+  `#/join?code=...&email=...` (invite join form, old `#/setup` redirects),
+  always-rendered `#/login` form (optional Secret Key field, email-based
+  passkey button, code-only recovery login) and no `authMode`-gated login
+  panel. Test helpers/fixtures/bench/e2e seeding carry the owner `user_id`.
 - No new runtime dependency may be added without a one-line justification in the
   relevant requirements spec or PR/commit message.
 - Prefer Bun built-ins and the standard library over dependencies.
@@ -463,10 +501,11 @@ Rules:
   unlocked by the remembered device key, or (new browser) by the local
   `#vault-unlock-form` password + Secret Key step, or created via
   `#vault-create-form` when no vault exists; the server never receives the
-  password. **Auth pages (`011`)**: login shows
+  password. **Auth pages (`011`, `028`)**: login shows
   the zero-knowledge shield+text only in the left `.auth-hero`
-  (`#auth-hero-zk`); no security banner in the auth card; `#/setup` shows no
-  zero-knowledge block. **Privacy is renamed Redaction** (`011`): sidebar nav
+  (`#auth-hero-zk`); no security banner in the auth card; the invite join page
+  `#/join` (old `#/setup` redirects there) shows no zero-knowledge block.
+  **Privacy is renamed Redaction** (`011`): sidebar nav
   item/topbar title `Redaction`, route `#/redaction` with `#/privacy`
   redirecting; the page contains only `#redaction-rules-card` (no info
   admonition or device card; `#privacy-view` id stays). Account menu gains
@@ -553,9 +592,11 @@ Rules:
 - **Sensitive data rules.** Never log request bodies, passwords, Secret Keys,
   DEKs, plaintext records or CSV content. Server tests may inspect
   `encrypted_records`/`data_vault` only to assert no plaintext is present.
-  `GET /api/session` exposes `vaultExists`/`migrationRequired`; every other
+  `GET /api/session` exposes `vaultExists`/`migrationRequired` only for the
+  authenticated account (false when unauthenticated, `028`); every other
   sensitive endpoint is behind the `004` gate and returns `Cache-Control:
-  no-store`.
+  no-store`. Raw invite tokens are printed once by the CLI only and stored
+  solely as `invites.code_hash` (`028`).
 
 ## Browser acceptance testing
 
@@ -922,6 +963,17 @@ safe policy (last matching rule wins):
 - `bun test` — run the test suite (unit, route, happy-dom browser suites; no
   server, no browser, in-memory SQLite). Scope with `bun test <file>`.
 - `bun run test:browser` — happy-dom browser suite only.
+- `bun run accounts -- <command>` — **operator-only** account CLI (`028`):
+  `invite <email> [--days N] [--note TEXT] [--base-url URL]`, `invites`,
+  `revoke-invite <id>`, `list [--inactive-days N]`, `suspend <email>`,
+  `unsuspend <email>`, `delete <email> --yes`. It opens the DB from `BUUJAI_DB`
+  (default `buujai.sqlite`), so local use sets `BUUJAI_DB=tmp/dev.sqlite`; agents
+  and tests never point it at the real database (tests call the exported
+  operations with an in-memory DB). Production runs it inside the image via
+  `fly ssh console -C "bun src/server/cli/accounts.js <command> ..."` (the
+  image has `BUUJAI_DB=/data/buujai.sqlite`); it creates invites/accounts
+  metadata only and never sees plaintext. There is no admin login or admin
+  screen.
 - `bun run e2e` — project-local Playwright real-browser acceptance suite
   (`-- --only=<id[,id...]>`, `--list`, `--browser=firefox|chromium`,
   `--headed`, `--timeout=<ms>`, `--no-artifacts`; artifacts in
