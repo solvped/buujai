@@ -1,14 +1,18 @@
 # Buujai security review
 
-- **Date:** 2026-12-22
+- **Date:** 2026-12-22 (original review); **2026-12-26 (Review 2 — post-021/022/023 implementation)**
 - **Author:** JavaScript Architect
-- **Type:** Static security/architecture review (no live penetration test, no dynamic scan)
+- **Type:** Static security/architecture review (no live penetration test, no dynamic scan;
+  no test suite or e2e/bench run was executed for this review pass)
 - **Scope:** `src/server/**`, `src/client/**`, `src/client/vendor/**` (versions checked),
-  `package.json`, `Dockerfile`, `.dockerignore`, `fly.toml`, `AGENTS.md`, and the
-  security-relevant requirement specs (`004`, `010`, `011`, `012`, `015`, `017`, `019`).
-- **Assumption:** Production is one Fly.io Machine on the Free plan, TLS terminated at
-  Fly's edge (`force_https = true`), `/data/buujai.sqlite` on a single volume, single
-  account, zero-knowledge client-side encryption.
+  `package.json`, `Dockerfile`, `.dockerignore`, `fly.toml`, `.github/workflows/deploy.yml`,
+  `.github/dependabot.yml`, `scripts/sync-vendor.js`, `AGENTS.md`, and the
+  security-relevant requirement specs (`004`, `010`, `011`, `012`, `015`, `017`, `019`,
+  `021`, `022`, `023`, `024`, `026`, `027`).
+- **Assumption:** Production is one Fly.io Machine on the Free plan (`auto_stop_machines =
+  "stop"`, `min_machines_running = 0`), TLS terminated at Fly's edge (`force_https = true`,
+  `BUUJAI_TRUST_PROXY = "1"`), `/data/buujai.sqlite` on a single volume, single account,
+  zero-knowledge client-side encryption.
 
 > No production systems, databases, credentials or Fly resources were accessed.
 > Findings are ranked **High / Medium / Low**. "High" means a realistic path to full
@@ -32,6 +36,13 @@
 > unchanged local vault passphrase/Secret Key KEK (password never sent to the
 > server for passkey accounts), complementing 021's rate limiting and Argon2
 > tuning for legacy password accounts.
+>
+> **Review 2 (2026-12-26):** Re-reviewed the actual implemented code after `021`,
+> `022`, `023`, `024`, `026` and `027`, and added new findings **SEC-15..SEC-22**
+> (see §9). SEC-01..SEC-10 are implemented and verified in code with the noted
+> residuals; SEC-11..SEC-14 remain accepted. The highest-priority new finding is
+> **SEC-15** (unauthenticated first-run setup claim on a fresh/upgrading deploy);
+> it is a pre-existing `004` gap surfaced by the public auto-deploy setup in `026`.
 
 ---
 
@@ -72,22 +83,22 @@ environment around it*:
 
 ### Findings at a glance
 
-| ID | Severity | Area | Finding | Status |
+| ID | Severity | Area | Finding | Status after Review 2 (2026-12-26) |
 |----|----------|------|---------|--------|
-| SEC-01 | High | Client keys | Trusted-device `localStorage` stores Secret Key + device key + wrapped DEK together | Open / design decision |
-| SEC-02 | High | HTTP hardening | No CSP, frame, sniff, referrer, permissions or HSTS headers | Open |
-| SEC-03 | High | Auth / DoS | No rate limiting on login/verify; weak password floor; Argon2 CPU/memory DoS | Open |
-| SEC-04 | Medium | Input handling | Unbounded JSON bodies and post-read size checks | Open |
-| SEC-05 | Medium | Errors/robustness | Internal error message leakage; malformed URI/body shapes produce 500s | Open |
-| SEC-06 | Medium | CSRF/proxy | Unconditional `X-Forwarded-*`/Host trust; missing Origin allowed; cookie lacks `__Host-` | Open |
-| SEC-07 | Medium | Availability | Vault reset needs only a session; password-only account delete / vault overwrite | Open / partly accepted |
-| SEC-08 | Medium | Session | Login session issued before client unlock; failed unlock leaves valid server session | Open |
-| SEC-09 | Medium | Privacy | Metadata leakage; legacy plaintext export window and volume snapshots | Accepted / document |
-| SEC-10 | Medium | Quotas | No record-count/size quota on encrypted store; volume can be filled | Open |
-| SEC-11 | Low | Client | User-defined regex can hang the UI (ReDoS, client-only) | Accepted |
-| SEC-12 | Low | Supply chain | Vendored library versions untracked; container runs as root | Open |
-| SEC-13 | Low | Integrity | Malicious/misbehaving server can omit or roll back records undetected | Accepted (zero-knowledge limit) |
-| SEC-14 | Low | Info | Public `GET /api/session` reveals setup/vault/migration state | Accepted |
+| SEC-01 | High | Client keys | Trusted-device `localStorage` stores Secret Key + device key + wrapped DEK together | **Resolved (022)** — non-extractable DEK in IndexedDB + non-secret v2 marker; v1 migrated/deleted. Residual same-origin script/extension and profile/OS boundary (§9.1) |
+| SEC-02 | High | HTTP hardening | No CSP, frame, sniff, referrer, permissions or HSTS headers | **Resolved (021)** — all responses, inline scripts moved to files; `'unsafe-eval'`/style inline documented (§9.1) |
+| SEC-03 | High | Auth / DoS | No rate limiting on login/verify; weak password floor; Argon2 CPU/memory DoS | **Resolved with residual (021/023)** — persistent lockout, client + general + scoped limits, Argon2 19 MiB/2 + 2-slot queue, 15–200 code-point policy. Residual SEC-16/17/18 |
+| SEC-04 | Medium | Input handling | Unbounded JSON bodies and post-read size checks | **Resolved (021)** — streaming byte caps, Content-Type, per-route limits; global Bun ceiling absent (SEC-22) |
+| SEC-05 | Medium | Errors/robustness | Internal error message leakage; malformed URI/body shapes produce 500s | **Resolved (021)** — generic 500 + server log, safe decode/plain-object validation, cookie token cap |
+| SEC-06 | Medium | CSRF/proxy | Unconditional `X-Forwarded-*`/Host trust; missing Origin allowed; cookie lacks `__Host-` | **Resolved; `__Host-` deferred (021)** — `BUUJAI_TRUST_PROXY=1` gate, Origin + `Sec-Fetch-Site`, unchanged cookie flags. Per-client IP trust assumption SEC-18 |
+| SEC-07 | Medium | Availability | Vault reset needs only a session; password-only account delete / vault overwrite | **Resolved with residual (021/023)** — password-confirmed public reset, passkey reset/delete authenticated + step-up; records/vault-save/idle-timeout remain session-only and passkey/recovery alone can destroy data (SEC-20) |
+| SEC-08 | Medium | Session | Login session issued before client unlock; failed unlock leaves valid server session | **Resolved (021/023)** — failed password unlock logs out best-effort; passkey new-browser session is intentional and step-up protects sensitive actions |
+| SEC-09 | Medium | Privacy | Metadata leakage; legacy plaintext export window and volume snapshots | **Mitigated / accepted (021)** — export bound to 15-minute session; metadata + Fly volume snapshots still accepted |
+| SEC-10 | Medium | Quotas | No record-count/size quota on encrypted store; volume can be filled | **Resolved (021)** — transactional record/character quota (`413 STORAGE_QUOTA_EXCEEDED`) |
+| SEC-11 | Low | Client | User-defined regex can hang the UI (ReDoS, client-only) | **Accepted** (unchanged) |
+| SEC-12 | Low | Supply chain | Vendored library versions untracked; container runs as root | **Partly resolved (027/026)** — exact pins, lockfile, generated vendor from npm, pinned base image digest, pinned Actions, Dependabot; non-root user still deferred/accepted |
+| SEC-13 | Low | Integrity | Malicious/misbehaving server can omit or roll back records undetected | **Accepted** (zero-knowledge limit) |
+| SEC-14 | Low | Info | Public `GET /api/session` reveals setup/vault/migration state | **Accepted**; now also returns public `authMode` (023) |
 
 ---
 
@@ -816,5 +827,335 @@ update where behavior/contract changes.
 
 ---
 
-*This review is documentation only; no source files were changed and no
-production data, database, or Fly resource was accessed.*
+## 9. Review 2 — 2026-12-26 (post-021/022/023 implementation)
+
+- **Method:** static read-through of the implemented server, client, templates, schema,
+  CI/deploy/vendor config and test lists. No live browser, no test execution, no dynamic
+  scan, no production access. The original findings (§4) are retained above as history;
+  this section records the current implementation status and new findings.
+- **Files examined:** `src/server/index.js`; `src/server/lib/{http,origin,headers,rate-limit,
+  password-attempts,hash-queue,step-up,errors,volume}.js`; `src/server/routes/{session,
+  passkeys,account,vault,sessions,records,migration}.js`; `src/server/services/{auth,passkeys,
+  webauthn,recovery-codes,password-blocklist}.js`; `src/server/db/{index,migrations}.js`;
+  `src/client/js/{api,router}.js`; `src/client/js/util/{crypto,webauthn,password-policy}.js`;
+  `src/client/js/components/{vault,device-key-store,step-up,passkey-waiting,recovery-kit,
+  recovery-codes-modal,vault-reset-modal,idle}.js`; `src/client/js/views/{auth,settings}.js`;
+  `src/client/templates/{login,settings,recovery-kit-modal,recovery-codes-modal,
+  passkey-add-modal,passkey-remove-modal,delete-data-modal}.hbs`; `src/client/index.html`;
+  `package.json`, `Dockerfile`, `.dockerignore`, `fly.toml`,
+  `.github/workflows/deploy.yml`, `.github/dependabot.yml`, `scripts/sync-vendor.js`.
+
+### 9.1 Verification of the original findings (SEC-01..SEC-14)
+
+| ID | Result | Implementation evidence | Remaining caveat |
+|----|--------|-------------------------|------------------|
+| SEC-01 | Resolved | `crypto.js` imports the DEK with `extractable: false` (`importDekKey`, `unwrapDek`); `device-key-store.js` stores only `{ version: 2, vaultFingerprint, dekKey }` in IndexedDB and `{ version: 2, vaultFingerprint }` in `localStorage['buujai.trustedDevice.v2']`; validates AES-GCM/256/non-extractable/usages; clears on mismatch/unavailable; `vault.js` migrates legacy v1 records once and deletes `buujai.trustedDevice.v1`; Settings recovery-kit re-download removed (`022`) | Same-origin script can still *use* the stored non-extractable key while a session is live; extension/profile/OS compromise can use the app; CSP/escaping is the control (`022` non-goals). No raw key at rest (verified for v2; legacy v1 only transiently until first load) |
+| SEC-02 | Resolved | `headers.js` emits CSP, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP/CORP, HSTS when HTTPS; `index.js` wraps every response; `index.html` has no inline scripts (`boot-theme.js`, `boot-require.js`) | `script-src 'unsafe-eval'` (Handlebars runtime compile) and `style-src 'unsafe-inline'` are documented accepted CSP relaxations (`021`); no inline scripts/event handlers/CDN |
+| SEC-03 | Resolved with residual | Persistent SQLite lockout (`users.failed_login_attempts`/`locked_until`, migration 7; 5 failures → 5 min; lazily expires; success resets); in-memory per-client limit 20/15 min; general token-bucket limiter 300/30 per client + 600/100 global on every request; Argon2id 19 MiB/time 2 via a 2-slot `createHashQueue`; 15–200 code-point password policy + blocklist + NIST guidance; dummy-hash timing equalisation; auth gates check limits/lockout before Argon2 | In-memory scopes reset on restart/Fly auto-stop (SEC-17); per-client key relies on proxy headers (SEC-18); attacker can burn per-account failure budgets to cause temporary login lockout (SEC-16) |
+| SEC-04 | Resolved | `http.js` `readBodyText` streams with per-route byte cap (cancels stream), checks `Content-Length` early, requires JSON Content-Type for non-empty bodies; route caps 16 KiB default / 1.5 MiB record PUT / 10 MiB batch; `requireObject`; non-object bodies → 4xx | `Bun.serve` global `maxRequestBodySize` not set (SEC-22); current body routes are bounded by streaming caps |
+| SEC-05 | Resolved | `index.js` catches unknown errors → logs `console.error(err)` server-side and returns generic `500 INTERNAL_ERROR`; `matchPath`/`serveStatic` catch malformed percent-encoding (404/route miss); all body routes validate plain object; `parseSessionCookie` caps token length at 256 and `auth.js` `validateEmail`/`parseSessionId` etc. validate shapes | Logging an unexpected error object is server-side only; no request bodies/secrets logged in reviewed paths |
+| SEC-06 | Resolved (with accepted deferral) | `origin.js` ignores `Host`/`X-Forwarded-*` unless `trustProxy` (`BUUJAI_TRUST_PROXY=1` in `fly.toml`); `checkOrigin` on `POST`/`PUT`/`DELETE /api/*` checks `Origin` when present + rejects `Sec-Fetch-Site` values other than `same-origin`/`none`; no CORS; cookie `HttpOnly; Path=/; SameSite=Lax; Secure` over HTTPS | Cookie remains `buujai_session` (no `__Host-`; accepted in `021`); missing Origin/`Sec-Fetch-Site` still allowed for non-browser clients (by design) |
+| SEC-07 | Resolved with residual | `POST /api/vault/reset` password-confirmed (legacy) and public; `POST /api/vault/reset/passkey` authenticated + step-up; account delete password-confirmed (legacy) or step-up (passkey); password change password-checked (legacy) or step-up + vault shape (passkey); passkey add/remove/regenerate/step-up require step-up (fresh assertion or ≤10 min recovery session); all destructive UI modals are `btn-danger` confirm modals | Records write/delete (`PUT/DELETE /api/records/:id`, `POST /api/records/batch`), `PUT /api/vault`, and `PUT /api/account/idle-timeout` remain session-only because they are normal sync/settings operations; a stolen session cookie can still destroy/overwrite ciphertext (no confidentiality loss) and extend idle timeout up to the 30-day absolute limit. Passkey/recovery alone can also destroy data (SEC-20) |
+| SEC-08 | Resolved | `views/auth.js` `submitLogin` logs out best-effort on `UNLOCK_FAILED`/`INVALID_SECRET_KEY`/`CRYPTO_UNAVAILABLE` (and generic post-login failure) and clears session state; corrupt/unsupported cards keep the session intentionally; passkey new-browser login keeps the passkey session and requires local password+Secret Key to unlock, while destructive account/vault/passkey operations still require step-up | Passkey login creates a legitimate session before local vault unlock (by design in `023`); the browser session can read only ciphertext/vault metadata until unlock, and step-up protects sensitive server actions |
+| SEC-09 | Mitigated / accepted | `routes/migration.js` requires `session.createdAt` within 15 min for `GET /api/migration/export`; `migration.finalize` drops legacy tables with `secure_delete`, `VACUUM`, WAL checkpoint; metadata remains as accepted | Email, user-agent, timestamps, record counts/sizes, challenge/recovery metadata remain plaintext; Fly volume snapshots (14-day retention) can still retain pre-purge/legacy pages; `GET /api/session` still exposes non-secret state flags + `authMode` |
+| SEC-10 | Resolved | `records.js` computes post-change totals inside the write transaction for PUT and batch (deletes first, overwrite replaces chars) and rejects above `MAX_TOTAL_RECORDS`/`MAX_TOTAL_CIPHERTEXT_CHARS` with `413 STORAGE_QUOTA_EXCEEDED`; handler option `recordQuota` for tests | Quota is characters/record count, not actual disk bytes; 1 GB volume remains the hard limit |
+| SEC-11 | Accepted | User-authored tag/redaction regex runs client-side; no server evaluation | Unchanged; client-only ReDoS possible |
+| SEC-12 | Partly resolved | `package.json` exact-pinned browser deps; `bun.lock`; `src/client/vendor/` generated verbatim by `scripts/sync-vendor.js` from local `node_modules` (postinstall) and git-ignored; Docker image `oven/bun:1.5.0@sha256:…` single-stage; CI `bun install --frozen-lockfile[--production]`; Actions pinned to SHAs; Dependabot for bun/actions/docker; `.dockerignore` excludes bench/tests/docs/tmp/scripts/lockfile/sqlite/csv | Container still runs as root (accepted in `021`); no CVE scanning/automated advisory check beyond Dependabot; vendor sync trusts local `node_modules` (lockfile integrity is the root of trust) |
+| SEC-13 | Accepted | Record AES-GCM AAD binds ciphertext to record id, but no authenticated manifest/sequence; server can omit/roll back | Inherent to opaque-record zero-knowledge design |
+| SEC-14 | Accepted | Public `GET /api/session` returns setup/vault/migration/idle/authMode flags and (with cookie) user email/expiry; no secret | `authMode` added by `023`; still non-secret state only |
+
+### 9.2 New findings (Review 2)
+
+| ID | Severity | Area | Finding | Status |
+|----|----------|------|---------|--------|
+| SEC-15 | **High with pending legacy plaintext / Medium for a fresh install** | Setup / deployment | Unauthenticated first-run `POST /api/session/setup` can be claimed by anyone while no account exists; auto-deploy makes a fresh instance reachable before the owner sets up | **Open — pre-existing (`004`), surfaced by `026` auto-deploy** |
+| SEC-16 | Low | Availability / auth | Public passkey/recovery attempts can exhaust per-account failure budgets and temporarily block new passkey/recovery logins (15 min); password accounts similarly lock 5 min | **Accepted tradeoff / document** |
+| SEC-17 | Low | Rate limits | Passkey/recovery/step-up/challenge/register scopes, per-client limiter and step-up tokens are in-memory per handler; they reset on restart/Fly auto-stop (persistent password lockout survives) | **Accepted / document** |
+| SEC-18 | Low | Rate-limit keys | Per-client limits trust `Fly-Client-IP` then the last `X-Forwarded-For` token when `BUUJAI_TRUST_PROXY=1`; proxy header-spoofing or a non-Fly proxy could rotate keys | **Verify / document** |
+| SEC-19 | Low | WebAuthn | RS256 credential keys as small as 1024-bit accepted (`n.length >= 128`); `BUUJAI_RP_ID` override can be a parent domain (operator must keep exact hostname) | **Open hardening (optional)** |
+| SEC-20 | Low / informational | Passkey/recovery authority | Passkey or recovery code alone can authenticate and (with step-up / 10-min recovery grant) delete account/vault/records or remove the last passkey; last-passkey revert sends the former vault passphrase to the server as the new account password (documented in `023`; UI warning present) | **Accepted design / document** |
+| SEC-21 | Low | Session hygiene | Step-up tokens are not explicitly cleared on session logout/revoke/forget; stale entries remain until 5-min TTL/max 1000 (unusable because session ids are `AUTOINCREMENT` and active session required) | **Open hygiene** |
+| SEC-22 | Low | Defense-in-depth | `Bun.serve` does not set a global `maxRequestBodySize` (all current body routes enforce streaming caps) | **Open hardening (optional)** |
+
+#### SEC-15 — Unauthenticated first-run setup claim (`POST /api/session/setup`)
+
+**Where:** `src/server/routes/session.js` `setup` / `isPublicApiRoute` in
+`src/server/index.js`; `fly.toml`; auto-deploy on push to `main` in
+`.github/workflows/deploy.yml` (`026`).
+
+**What:** `POST /api/session/setup` is public and accepts the first caller whenever
+`userCount(db) === 0`. There is no setup token, localhost-only restriction, or
+one-time secret. The deploy workflow makes a fresh app reachable at its Fly hostname
+(`buujai.fly.dev` / the configured app name) as soon as `main` is deployed, before the
+owner may open the app. An unauthenticated visitor can poll `GET /api/session`
+(`setupRequired: true`) and call setup with their own email and a policy-compliant
+password.
+
+**Impact:**
+
+- Fresh empty database: the attacker becomes the single account holder; the owner is
+  locked out of setup until the Fly volume/app state is reset (instance squatting /
+  denial of setup). No existing user data to decrypt at that point.
+- **Upgrading a legacy database:** legacy plaintext tables may still be present
+  (`data_migration = 'pending'`, `userCount === 0`). After claiming setup the attacker
+  has a freshly created session (`created_at` within the 15-minute window), so
+  `GET /api/migration/export` returns the full legacy plaintext snapshot (transactions,
+  tags, rules, import metadata) without needing any vault or Secret Key. This is a
+  plaintext disclosure path during the migration window.
+- The 15-minute export bound and password policy do not mitigate this because the
+  attacker creates the account/session themselves before any vault exists.
+
+**Recommendation / follow-up:** Add a setup gate (new spec, likely amending `004`/
+`021`/`026`): e.g., require a `setupToken` generated/configured via env/Fly secret
+(`BUUJAI_SETUP_TOKEN`, printed once in deploy logs or supplied by the owner) on
+`POST /api/session/setup`, or block setup until the token is provided. At minimum,
+document in the `019`/`026` runbook: on first deploy (and on any upgrade with pending
+legacy data) complete setup immediately and before exposing the URL; consider not
+auto-deploying a brand-new database without a setup token. Add `[api]` tests for the
+token once specified. This is a pre-existing gap not introduced by `021`–`023`, but the
+public, automated deployment in `026` makes the exposure window operationally relevant.
+
+#### SEC-16 — Attacker-triggerable login lockout (per-account failed-attempt budgets)
+
+**Where:** `src/server/lib/rate-limit.js` `SCOPED_LIMITS` (`passkey-login` account 10 /
+15 min, `recovery-login` account 5 / 15 min); `src/server/routes/session.js`
+`passkeyVerify` records a failure for any bad/unknown credential after consuming a
+valid challenge, `recoveryLogin` records failures for invalid codes; `services/auth.js`
+`recordPasswordFailure` (password accounts, 5 failures / 5 min persistent lock).
+
+**What:** Any unauthenticated client can:
+
+- call public `POST /api/session/passkey/options` (which returns `allowCredentials`),
+  then post failing assertions to `POST /api/session/passkey/verify` 10 times to exhaust
+  the account's `passkey-login` bucket for 15 minutes; and/or
+- send 5 invalid recovery codes to `POST /api/session/recovery/login` to exhaust the
+  account's `recovery-login` bucket for 15 minutes.
+
+Existing authenticated sessions and remembered devices keep working; only new
+passkey/recovery logins are blocked until the window expires. Password accounts have the
+same DoS property via the persistent 5-failure/5-minute lockout.
+
+**Assessment:** This is the standard online-guessing-throttle tradeoff; availability
+only, no confidentiality/integrity impact. No recovery path is needed beyond waiting
+15 minutes (or using an existing session). Document it in `021`/`023` residual notes;
+optionally consider progressive delays or per-client limits alone for passkey assertions
+if lockout annoyance becomes an issue. Not blocking.
+
+#### SEC-17 — In-memory limits and step-up state reset on restart / Fly auto-stop
+
+**Where:** `src/server/index.js` `createFetchHandler` (per-handler `requestLimiter`,
+`authLimiter`, `scopedLimits`, `stepUpStore`); `src/server/lib/rate-limit.js`;
+`src/server/lib/step-up.js`; `fly.toml` `auto_stop_machines = "stop"` /
+`min_machines_running = 0`.
+
+**What:** The persistent password lockout (migration 7) survives restarts/Fly auto-stop.
+The per-client failed-password limiter, general request limiter, all `023` scoped
+failure/challenge-issue buckets and step-up tokens are per-process and reset whenever
+the Machine restarts or auto-starts from stopped. In the common Fly auto-stop
+deployment, an idle instance cold-starts with fresh budgets on the first request.
+
+**Impact:** Passkey login/recovery codes are cryptographic/high-entropy (128-bit secret
+for recovery codes; public-key signatures for passkeys), so brute-force feasibility is
+not increased meaningfully; step-up token loss is fail-closed (re-confirm); the main
+effects are temporary loss of per-client/per-account throttling and the ability to
+create more challenge rows (`challenge-issue` 30/15 min reset; general limiter also
+resets but still caps per second). Password accounts retain the persistent SQLite
+5-failure/5-minute lockout across restarts. Document as accepted residual; if desired,
+persist passkey/recovery failure counters in SQLite (new migration) or accept the
+in-memory tradeoff for a single-user app.
+
+#### SEC-18 — Rate-limit client key depends on proxy header trust
+
+**Where:** `src/server/lib/rate-limit.js` `extractClientKey`: with `trustProxy`, returns
+trimmed `Fly-Client-IP`, else the **last** comma-separated `X-Forwarded-For` token, else
+`direct`; `fly.toml` sets `BUUJAI_TRUST_PROXY = "1"`.
+
+**What:** Correct separation of clients for per-client limits assumes the Fly edge sets/
+overwrites `Fly-Client-IP` and appends client addresses to `X-Forwarded-For` as
+expected. If the header is spoofable (direct exposure, non-Fly proxy, or a proxy that
+preserves client headers), an attacker can rotate the per-client key and bypass
+per-client token/failure buckets (global bucket, per-account persistent lockout and
+scoped account buckets still apply). The last-token XFF fallback is only appropriate for
+append-style proxies; document the deployment assumption or restrict to `Fly-Client-IP`
+in proxy mode (`BUUJAI_TRUST_PROXY=1` is intended for Fly).
+
+**Recommendation:** Verify Fly's header behavior in the live runbook (`019`); consider
+ignoring `X-Forwarded-For` entirely when `Fly-Client-IP` is expected (or making the
+trusted header name configurable) and never enabling `BUUJAI_TRUST_PROXY` behind an
+untrusted proxy. Low; no change required for Fly single-Machine production as configured.
+
+#### SEC-19 — WebAuthn COSE / RP hardening
+
+**Where:** `src/server/services/webauthn.js` `parseCoseKey`, `resolveRpConfig`;
+`routes/passkeys.js` `registerOptions/registerVerify`.
+
+**What:** Verified sound: strict base64url decoding, registration/assertion clientData
+`type`/`challenge`/`origin`/`crossOrigin` checks, `rpIdHash`, UP/UV flags, credential id
+matching, COSE ES256/RS256 parsing, signature verification with `node:crypto`, counter
+rules (synced/backup semantics), optional `userHandle` binding, challenge single-use
+with 5-minute expiry, purpose/user binding, attestation untrusted (`attestation:none`),
+and matching RP ID/origin. Two hardening nits:
+
+1. RS256 accepts a modulus of only 128 bytes (1024-bit) and does not enforce an odd
+   exponent ≥ 3; a user could register a weak RSA credential. Enforce ≥ 2048-bit
+   (`n.length >= 256`) and odd `e` (e.g., ≥ 3) in `parseCoseKey`.
+2. `BUUJAI_RP_ID` can override the RP ID with a parent domain; origin validation stays
+   exact to the request origin, but an operator should keep the default exact hostname
+   (a parent domain would make sibling origins under that domain RP-eligible for
+   passkeys and changing the domain invalidates existing passkeys). Document this in the
+   runbook/`023` notes.
+
+#### SEC-20 — Passkey/recovery authority and last-passkey revert exception
+
+**Where:** `routes/account.js` `deleteAccount` (step-up branch), `routes/vault.js`
+`resetPasskey`, `routes/passkeys.js` `remove` (last-passkey branch),
+`views/settings.js` `openRemovePasskeyModal`; `023` §Non-goals / `passkey-remove-modal.hbs`.
+
+**What:** A passkey or a recovery code is a full account-authenticating credential.
+With step-up (or the 10-minute recovery-session grant) it can irreversibly delete the
+account/vault/records, remove the last passkey, or regenerate recovery codes. It cannot
+decrypt records without the vault passphrase + Secret Key (zero-knowledge boundary
+holds), but it can destroy availability. The last-passkey revert flow requires the
+client to verify the vault passphrase + Secret Key locally (`vault.verifyVaultSecrets`),
+then sends that vault passphrase as `newPassword` to the server; the server hashes it
+and restores password login. This is the documented exception to "vault password never
+sent to the server for passkey accounts" (`023` non-goals); the modal warns that the
+vault password becomes the account password. A recovery-code bearer calling the API
+directly is not locally verified by the server (the server cannot check vault secrets).
+
+**Assessment:** Accept as a designed consequence of single-account passkey/recovery
+auth. Ensure user-facing copy (recovery-codes modal / recovery-kit) makes clear that
+passkeys and recovery codes are account-level secrets that can delete data (not merely
+sign in); treat recovery codes with the same care as a password/passkey. No change
+required.
+
+#### SEC-21 — Step-up tokens not explicitly cleared on session logout/revoke/forget
+
+**Where:** `src/server/lib/step-up.js` exports `clearSession` (currently unused);
+`routes/sessions.js` `remove`/`forget`; `routes/session.js` `logout`.
+
+**What:** Account delete and passkey vault reset call `clearUser`; logout/revoke/forget
+do not clear session-bound tokens. Stale entries are unusable because `requireStepUp`
+requires an authenticated active session with the bound `sessionId` and `sessions.id`
+is `AUTOINCREMENT` (ids are not reused), and they expire in 5 minutes / are capped at
+1000. Call `clearSession(sessionId)` on logout/revoke/forget (and best-effort on expiry)
+for hygiene and memory bounding.
+
+#### SEC-22 — No global `Bun.serve` body ceiling
+
+**Where:** `src/server/index.js` `Bun.serve({ port, fetch: createFetchHandler(db) })`.
+
+**What:** All current body-reading routes enforce streaming byte caps in `http.js`
+(16 KiB / 1.5 MiB / 10 MiB), so over-read is prevented on those paths. There is no
+`maxRequestBodySize` defense-in-depth ceiling at the server level; a future route that
+reads a body without `readJson` (or a framework change) could accept much larger
+bodies. Set an explicit ceiling (e.g., 12 MiB, above the 10 MiB batch limit) on
+`Bun.serve` as defense-in-depth. Low/optional.
+
+### 9.3 Controls verified (implementation)
+
+- **Passkey/WebAuthn:** origin/challenge/RP checks, strict base64url, CBOR/COSE
+  parsing, ES256/RS256 signature verification, UP/UV required, counter regression
+  rejection with synced-passkey exception, single-use account/purpose-bound challenges;
+  registration first-credential clears `password_hash`, revokes other sessions, deletes
+  old recovery codes and returns 10 new codes atomically; duplicate credential
+  `409 CREDENTIAL_EXISTS`; last-passkey removal conflict guard `409 PASSKEY_CONFLICT`;
+  password login/verify/reset refuse passkey accounts with `409 PASSKEY_REQUIRED`;
+  `GET /api/passkeys` omits credential ids/public keys.
+- **Recovery codes:** 10 × 160-bit (40 uppercase hex, 8-char public `code_id` + 32-char
+  secret), only SHA-256 hashes stored, constant-time hash compare, single-use
+  transaction, normalization, regeneration invalidates old codes, never logged/plaintext
+  in DB; response `Cache-Control: no-store`.
+- **Step-up:** 32-hex single-use 5-minute tokens bound to user+session; recovery-code
+  sessions satisfy step-up for 10 minutes by `created_at`; destructive account/vault/
+  passkey/recovery-code actions require `requireStepUp`; passkey account password change
+  sends only `{ vault, stepUpToken }` (no password fields); recovery-code delete-data is
+  client-side gated while records API stays session-auth as needed for sync.
+- **Password/mode separation:** passkey vault create/unlock and password change perform
+  WebCrypto locally (`prepareCreateForPasskey`, `unlockWithSecrets`,
+  `rewrapVaultEnvelope`); password never appears in passkey-account vault/password-change
+  request bodies (`023` tests/network fixtures); `password_hash = ''` sentinel.
+- **Device key (022):** non-extractable AES-GCM key stored in IndexedDB via structured
+  clone, marker shape validated (2 keys, version 2, 64-hex fingerprint), mismatch/failed
+  load clears both, v1 legacy migrated once then deleted, `lock()`/logout keeps the
+  device key (documented product semantics), forget-device/reset/delete clears it,
+  remote forget tombstone triggers local clear on next contact.
+- **Headers/CSRF/body/errors:** verified in §9.1; CSP on API + static; `Origin` +
+  `Sec-Fetch-Site` on state-changing API; missing Origin allowed only for non-browser
+  clients; all generated HTML uses escaped Handlebars `{{ }}`, no `{{{`, no inline
+  scripts, dynamic `innerHTML` uses `escapeHtml`/`textContent` or templates; no
+  `console.*` in client modules; no external network calls/CDNs; `serveStatic` rejects
+  decoded `..` and malformed encoding.
+- **Deployment/CI/vendor (`024`, `026`, `027`):** root `LICENSE` + package license +
+  source link (`partials/source-link.hbs`, no runtime fetch); single-stage pinned
+  `oven/bun:1.5.0@sha256:…`; `.dockerignore` excludes dev/test/docs/tmp/bench/scripts/
+  lockfile/sqlite/csv and keeps `src/client/vendor`; deploy job runs only on `main`
+  push/dispatch after `test`, installs production deps (postinstall generates vendor),
+  uses pinned Actions + `FLY_API_TOKEN` secret and deploy concurrency; `.gitignore`
+  excludes `tmp/`, `*.sqlite`, `*.csv`, `node_modules`, generated vendor; `.github`
+  Dependabot covers bun/actions/docker.
+- **Test coverage inspected (not executed in this pass):** server security/route suites
+  (`securityHeaders`, `httpBody`, `origin`, `rateLimit`, `auth`, `session.route`,
+  `vault.route`, `account.route`, `records.route`, `migration.route`,
+  `passkeyAuth.route`, `webauthn`, `passkeyHelpers`, `deviceKeyStore`,
+  `passwordBlocklist`, `migrations`, `deployConfig`, `deployWorkflow`, `vendor`,
+  `license`) and browser/e2e suites (`security.ui`, `passkeys.ui`, `vault.ui`,
+  `settings.ui`, `network.ui`, `security-hardening.e2e`, `trusted-device-key-storage.e2e`,
+  `passkey-recovery-step-up.e2e`, `passkey-passwordless-login.e2e`) cover the controls
+  above. Run `bun test` and `bun run e2e` as documented in `AGENTS.md` to re-verify.
+
+### 9.4 Updated residual / accepted risks
+
+1. **Same-origin script execution / browser extension / profile compromise** — the v2
+   device key stops raw key extraction from `localStorage`, but a script in the page
+   (or an extension/profile attacker) can still use the live session and the
+   non-extractable DEK key, and read decrypted data/Secret Key in memory while unlocked.
+   CSP/escaping is the control; `'unsafe-eval'` weakens CSP slightly (documented).
+   **Remember this device** remains default-checked (`010`/`022` decision), so a valid
+   session on a remembered browser unlocks without re-entering the Secret Key.
+2. **Passkey/recovery code as account-level credentials** — they authenticate the
+   account and can destroy data (empty/overwrite via session-only record/vault APIs or
+   delete/reset via step-up), though they cannot decrypt without vault passphrase +
+   Secret Key. Recovery-code/passkey theft is account availability compromise; vault
+   passphrase/Secret Key theft alone does not authenticate without a session.
+3. **Session cookie theft** — can read ciphertext, overwrite/delete records/vault
+   envelope, manage sessions, and change idle timeout; cannot decrypt or change
+   password/delete account/reset vault (password or passkey step-up required). 30-day
+   absolute expiry and server idle timeout limit the window; `__Host-` cookie prefix is
+   still deferred.
+4. **Metadata / snapshots** — email, user agents, timestamps, record counts/sizes,
+   challenge/recovery metadata and pre-migration plaintext snapshots remain server/
+   Fly-visible; legacy export is limited to a 15-minute session but still plaintext.
+5. **First-run setup claim (SEC-15)** — highest new operational risk on fresh/upgrade
+   deployments; needs a setup gate decision.
+6. **Rate-limit DoS/reset/proxy trust (SEC-16..18)** — attacker-triggerable temporary
+   lockouts, in-memory reset on Fly auto-stop, and proxy header trust assumptions.
+7. **Malicious server integrity (SEC-13)** and **client regex ReDoS (SEC-11)** unchanged.
+8. **Non-root container** still deferred; root in container means a future RCE has
+   container-level access to `/data` (Fly volume) and process env.
+9. **Unreachable edge state:** a DB with a user whose `password_hash` is empty and no
+   `webauthn_credentials` rows would resolve `authMode: null` with `setupRequired: false`
+   and could not log in through normal flows; all UI flows prevent this (last-passkey
+   removal sets a password hash; account deletion removes the user). No action needed,
+   but a defensive check could be considered.
+
+### 9.5 Recommended follow-ups (ordered)
+
+1. **SEC-15 setup gate:** decide on `BUUJAI_SETUP_TOKEN` (or equivalent) for
+   `POST /api/session/setup`; update `004`/`021`/`026` runbook and tests. Until then,
+   document "complete setup immediately on first deploy/upgrade" in the runbook.
+2. **Document SEC-16/17/20 residuals** in `021`/`023` (temporary lockout tradeoff,
+   in-memory reset, passkey/recovery destructive authority; last-passkey password
+   transmission).
+3. **SEC-18 verification:** confirm Fly overwrites `Fly-Client-IP`/appends XFF; consider
+   restricting proxy-mode client key to `Fly-Client-IP` or making it configurable.
+4. **SEC-19 hardening:** enforce RSA ≥ 2048-bit/odd exponent in `parseCoseKey`; document
+   `BUUJAI_RP_ID` exact-hostname guidance.
+5. **Low hygiene:** clear step-up tokens on logout/revoke/forget (`SEC-21`); set
+   `Bun.serve({ maxRequestBodySize })` (`SEC-22`).
+6. **Non-root container / `__Host-` cookie** remain optional deferred items from
+   `021`.
+
+*Review 2 is documentation only; no source files were changed and no production data,
+database, test suite, or Fly resource was accessed. The original review above remains
+the historical baseline.*
