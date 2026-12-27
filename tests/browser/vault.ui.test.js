@@ -247,7 +247,7 @@ describe('010 trusted device & vault lifecycle', () => {
   test('reload with trusted device renders the report directly with no login/unlock (session,vault,records only)', async () => {
     const db = openDatabase(':memory:');
     const tag = await seedTag(db, 'groceries');
-    const tx = await seedTransaction(db, { occurredOn: '2026-03-05', title: 'REWE', amountMinor: -1000 });
+    const tx = await seedTransaction(db, { occurredOn: '2026-10-05', title: 'REWE', amountMinor: -1000 });
     await assignTag(db, tx, tag, 'manual');
     const env1 = await createEnv({ hash: '#/reports/2026', db });
     await env1.waitFor(() => env1.$('#report-year'), { label: 'first boot report' });

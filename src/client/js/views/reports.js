@@ -377,6 +377,105 @@ define([
     return 'Expenses';
   }
 
+  /** @param {string} series @returns {string} */
+  function seriesWord(series) {
+    if (series === 'income') return 'income';
+    if (series === 'net') return 'net activity';
+    return 'expenses';
+  }
+
+  /**
+   * @param {string} series expense | income | net
+   * @param {string} period
+   * @returns {string}
+   */
+  function emptySeriesMessage(series, period) {
+    return 'No ' + seriesWord(series) + ' in ' + period + '.';
+  }
+
+  /** @param {object} data @returns {string} */
+  function reportPeriodLabel(data) {
+    if (state.month) return money.formatMonthLabel(data.month) + ' ' + data.year;
+    return String(data.year);
+  }
+
+  /**
+   * @param {object} entry a report month or day bucket
+   * @param {string} series expense | income | net
+   * @returns {number}
+   */
+  function bucketSeriesValue(entry, series) {
+    if (!entry) return 0;
+    if (series === 'income') return entry.incomeMinor || 0;
+    if (series === 'net') return entry.netMinor || 0;
+    return entry.expenseMinor || 0;
+  }
+
+  /**
+   * @param {object} data yearly report
+   * @param {string} series
+   * @param {number} range trailing month window
+   * @returns {boolean}
+   */
+  function monthlyWindowHasData(data, series, range) {
+    var windowed = reportWindow.trailingMonths(data.months, range);
+    if (!windowed.length) return false;
+    return windowed.some(function (entry) {
+      return bucketSeriesValue(entry, series) !== 0;
+    });
+  }
+
+  /**
+   * @param {object} data yearly report
+   * @param {string} series
+   * @returns {boolean}
+   */
+  function monthlyYearHasData(data, series) {
+    var months = Array.isArray(data.months) ? data.months : [];
+    return months.some(function (entry) {
+      return bucketSeriesValue(entry, series) !== 0;
+    });
+  }
+
+  /**
+   * @param {object} data monthly report
+   * @param {string} series
+   * @returns {boolean}
+   */
+  function dailyHasData(data, series) {
+    var days = Array.isArray(data.days) ? data.days : [];
+    if (!days.length) return false;
+    return days.some(function (entry) {
+      return bucketSeriesValue(entry, series) !== 0;
+    });
+  }
+
+  /**
+   * @param {object} legend by-tag legend view model
+   * @returns {boolean}
+   */
+  function tagSeriesHasData(legend) {
+    var slices = legend && Array.isArray(legend.slices) ? legend.slices : [];
+    if (!slices.length) return false;
+    var total = slices.reduce(function (sum, slice) {
+      return sum + slice.value;
+    }, 0);
+    return total !== 0;
+  }
+
+  /**
+   * @param {object} data yearly report
+   * @param {string} series
+   * @param {number} range
+   * @returns {string}
+   */
+  function yearlyMonthlyEmptyMessage(data, series, range) {
+    if (monthlyYearHasData(data, series)) {
+      return emptySeriesMessage(series, 'the last ' + range + ' months of ' + data.year);
+    }
+    return emptySeriesMessage(series, String(data.year));
+  }
+
   /** @returns {'expense'|'income'} */
   function currentTagSeries() {
     return state.tagSeries === 'income' ? 'income' : 'expense';
@@ -520,6 +619,7 @@ define([
     var legend = legendModel(data);
     var tagSeries = currentTagSeries();
     var tagSeriesLabel = tagSeriesName(tagSeries);
+    var hasMonthlySeries = monthlyWindowHasData(data, state.series, state.range);
     return {
       filter: filterView(data.totals.transactionCount),
       contextLabel: contextLabel(data),
@@ -527,7 +627,10 @@ define([
       months: monthsView(data),
       legend: legend,
       isEmpty: data.totals.transactionCount === 0,
-      hasTagSeries: legend.total !== 0,
+      hasMonthlySeries: hasMonthlySeries,
+      monthlyEmptyMessage: yearlyMonthlyEmptyMessage(data, state.series, state.range),
+      hasTagSeries: tagSeriesHasData(legend),
+      tagEmptyMessage: emptySeriesMessage(tagSeries, String(data.year)),
       tagSeriesLabel: tagSeriesLabel,
       tagTotalDisplay: tagTotalDisplay(data),
       tagIsExpense: tagSeries === 'expense',
@@ -550,16 +653,12 @@ define([
   function monthlyViewModel(data) {
     var currency = data.currency;
     var monthLabel = money.formatMonthLabel(data.month);
+    var period = monthLabel + ' ' + data.year;
     var legend = legendModel(data);
     var tagSeries = currentTagSeries();
     var tagSeriesLabel = tagSeriesName(tagSeries);
     var dailyLabel = seriesLabel(state.dailySeries);
-    var days = Array.isArray(data.days) ? data.days : [];
-    var hasDailySeries =
-      days.length > 0 &&
-      days.some(function (entry) {
-        return dailyValue(entry, state.dailySeries) !== 0;
-      });
+    var hasDailySeries = dailyHasData(data, state.dailySeries);
     var page = pageModel(data);
     return {
       filter: filterView(data.totals.transactionCount),
@@ -577,18 +676,20 @@ define([
       monthLabel: monthLabel,
       yearlyHref: '#/reports/' + data.year + query.serialize(state.filter),
       isEmpty: data.totals.transactionCount === 0,
-      hasTagSeries: legend.total !== 0,
+      hasTagSeries: tagSeriesHasData(legend),
+      tagEmptyMessage: emptySeriesMessage(tagSeries, period),
       tagSeriesLabel: tagSeriesLabel,
       tagTotalDisplay: tagTotalDisplay(data),
       tagIsExpense: tagSeries === 'expense',
       tagIsIncome: tagSeries === 'income',
       hasDailySeries: hasDailySeries,
+      dailyEmptyMessage: emptySeriesMessage(state.dailySeries, period),
       dailySeriesLabel: dailyLabel,
       dailyIsExpense: state.dailySeries === 'expense',
       dailyIsIncome: state.dailySeries === 'income',
       dailyIsNet: state.dailySeries === 'net',
-      dailyAriaLabel: dailyLabel + ' by day for ' + monthLabel + ' ' + data.year,
-      doughnutAriaLabel: tagSeriesLabel + ' by tag for ' + monthLabel + ' ' + data.year,
+      dailyAriaLabel: dailyLabel + ' by day for ' + period,
+      doughnutAriaLabel: tagSeriesLabel + ' by tag for ' + period,
       message: emptyMessage(data),
       linkHref: '#/import',
       linkLabel: 'Import a CSV',
@@ -973,8 +1074,19 @@ define([
     var data = currentData();
     if (!data) return;
     setActiveButtons('#tag-series-toggle [data-tag-series]', 'data-tag-series', state.tagSeries);
-    rebuildLegend(legendModel(data));
-    syncTagTotal(data);
+    var card = el.querySelector(state.month ? '#monthly-by-tag-card' : '#by-tag-card');
+    if (!card) return;
+    var legend = legendModel(data);
+    if (!tagSeriesHasData(legend)) {
+      setByTagEmpty(card, emptySeriesMessage(currentTagSeries(), reportPeriodLabel(data)));
+      return;
+    }
+    var hadRow = Boolean(card.querySelector('.row'));
+    ensureByTagRow(card, data);
+    if (hadRow) {
+      rebuildLegend(legend);
+      syncTagTotal(data);
+    }
     renderDoughnutForCard();
   }
 
@@ -1077,18 +1189,87 @@ define([
     activeCanvases = [];
   }
 
+  /**
+   * Render or update the centered empty state inside a `.report-chart`
+   * wrapper, removing any chart canvas and the wrapper's img role/label.
+   * @param {HTMLElement} wrapper
+   * @param {string} id
+   * @param {string} message
+   */
+  function setChartEmpty(wrapper, id, message) {
+    wrapper.removeAttribute('role');
+    wrapper.removeAttribute('aria-label');
+    var empty = wrapper.querySelector('.report-empty');
+    if (empty && wrapper.children.length === 1) {
+      var existing = empty.querySelector('p.report-empty-message');
+      if (!existing || existing.id !== id) {
+        empty.innerHTML = '<p class="report-empty-message" id="' + id + '"></p>';
+        existing = empty.querySelector('p.report-empty-message');
+      }
+      if (existing.textContent !== message) existing.textContent = message;
+      return;
+    }
+    wrapper.innerHTML =
+      '<div class="report-empty" role="status">' +
+      '<p class="report-empty-message" id="' +
+      id +
+      '">' +
+      escapeHtml(message) +
+      '</p>' +
+      '</div>';
+  }
+
+  /**
+   * Restore a chart canvas inside a `.report-chart` wrapper and drop any empty
+   * state markup.
+   * @param {HTMLElement} wrapper
+   * @param {string} canvasId
+   * @returns {HTMLCanvasElement|null}
+   */
+  function ensureChartCanvas(wrapper, canvasId) {
+    var canvas = wrapper.querySelector('#' + canvasId);
+    if (!canvas) {
+      wrapper.innerHTML = '<canvas id="' + canvasId + '"></canvas>';
+      canvas = wrapper.querySelector('#' + canvasId);
+    } else {
+      var empty = wrapper.querySelector('.report-empty');
+      if (empty && empty.parentNode) empty.parentNode.removeChild(empty);
+    }
+    return canvas;
+  }
+
   function renderBarChart() {
     if (!el || !state.yearly) return;
-    var canvas = el.querySelector('#monthly-bar');
-    if (!canvas) return;
+    var card = el.querySelector('#monthly-spending-card');
+    if (!card) return;
+    var wrapper = card.querySelector('.report-chart');
+    if (!wrapper) return;
     var data = state.yearly;
     var series = state.series;
+    var label = seriesLabel(series);
+
+    if (!monthlyWindowHasData(data, series, state.range)) {
+      var stale = wrapper.querySelector('#monthly-bar');
+      if (stale) {
+        chart.destroy(stale);
+        untrackCanvas(stale);
+      }
+      setChartEmpty(
+        wrapper,
+        'monthly-series-empty',
+        yearlyMonthlyEmptyMessage(data, series, state.range)
+      );
+      return;
+    }
+
     var windowed = reportWindow.trailingMonths(data.months, state.range);
     var values = windowed.map(function (m) {
       return series === 'expense' ? m.expenseMinor : series === 'income' ? m.incomeMinor : m.netMinor;
     });
-    var label = seriesLabel(series);
-    var color = chart.getPalette()[series];
+    var canvas = ensureChartCanvas(wrapper, 'monthly-bar');
+    if (!canvas) return;
+    wrapper.setAttribute('role', 'img');
+    wrapper.setAttribute('aria-label', label + ' by month for ' + data.year);
 
     chart.bar(canvas, {
       labels: windowed.map(function (m) {
@@ -1096,14 +1277,11 @@ define([
       }),
       values: values,
       currency: data.currency,
-      color: color,
+      color: chart.getPalette()[series],
       label: label,
       beginAtZero: series !== 'net',
     });
     trackCanvas(canvas);
-
-    var wrapper = canvas.closest('[role=img]');
-    if (wrapper) wrapper.setAttribute('aria-label', label + ' by month for ' + data.year);
   }
 
   function renderDailyChart() {
@@ -1114,45 +1292,28 @@ define([
     var series = state.dailySeries;
     var label = seriesLabel(series);
     var monthLabel = money.formatMonthLabel(data.month);
+    var period = monthLabel + ' ' + data.year;
     var days = Array.isArray(data.days) ? data.days : [];
-    var values = days.map(function (entry) {
-      return dailyValue(entry, series);
-    });
-    var hasData =
-      days.length > 0 &&
-      values.some(function (value) {
-        return value !== 0;
-      });
     var area = card.querySelector('.report-chart');
     if (!area) return;
-    area.setAttribute('aria-label', label + ' by day for ' + monthLabel + ' ' + data.year);
 
-    if (!hasData) {
+    if (!dailyHasData(data, series)) {
       var stale = area.querySelector('#daily-line');
       if (stale) {
         chart.destroy(stale);
         untrackCanvas(stale);
       }
-      if (area.querySelector('#daily-line')) area.innerHTML = '';
-      var empty = area.querySelector('#daily-series-empty');
-      if (!empty) {
-        empty = document.createElement('p');
-        empty.id = 'daily-series-empty';
-        empty.className = 'text-body-secondary';
-        area.appendChild(empty);
-      }
-      var emptyText = 'No ' + label + ' by day.';
-      if (empty.textContent !== emptyText) empty.textContent = emptyText;
+      setChartEmpty(area, 'daily-series-empty', emptySeriesMessage(series, period));
       return;
     }
 
-    var existing = area.querySelector('#daily-line');
-    if (!existing) {
-      area.innerHTML = '<canvas id="daily-line"></canvas>';
-      existing = area.querySelector('#daily-line');
-    }
-    var emptyEl = area.querySelector('#daily-series-empty');
-    if (emptyEl) emptyEl.parentNode.removeChild(emptyEl);
+    var values = days.map(function (entry) {
+      return dailyValue(entry, series);
+    });
+    var existing = ensureChartCanvas(area, 'daily-line');
+    if (!existing) return;
+    area.setAttribute('role', 'img');
+    area.setAttribute('aria-label', label + ' by day for ' + period);
     chart.line(existing, {
       labels: days.map(function (entry) {
         return entry.day;
@@ -1170,6 +1331,103 @@ define([
     trackCanvas(existing);
   }
 
+  /**
+   * Markup for the non-empty By tag card body.
+   * @param {object} data
+   * @returns {string}
+   */
+  function byTagRowMarkup(data) {
+    var series = currentTagSeries();
+    var label = tagSeriesName(series);
+    var contextText = reportPeriodLabel(data);
+    var holder = document.createElement('div');
+    holder.innerHTML = tagLegendTpl({ legend: legendModel(data) });
+    return (
+      '<div class="row g-3 align-items-center">' +
+      '<div class="col-12 col-sm-5">' +
+      '<div class="report-chart" role="img" aria-label="' +
+      escapeHtml(label + ' by tag for ' + contextText) +
+      '" style="height: 220px">' +
+      '<canvas id="tag-doughnut"></canvas>' +
+      '</div>' +
+      '<div class="app-tag-total" id="tag-total">' +
+      '<span class="app-tag-total-label">Total ' +
+      escapeHtml(label) +
+      '</span>' +
+      '<span class="app-tag-total-value">' +
+      escapeHtml(tagTotalDisplay(data)) +
+      '</span>' +
+      '</div>' +
+      '</div>' +
+      '<div class="col-12 col-sm-7">' +
+      holder.innerHTML +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  /**
+   * Ensure the By tag card has a non-empty body (`.row` with doughnut/legend/
+   * total), replacing the empty state when needed.
+   * @param {HTMLElement} card
+   * @param {object} data
+   */
+  function ensureByTagRow(card, data) {
+    if (card.querySelector('.row')) return;
+    var holder = document.createElement('div');
+    holder.innerHTML = byTagRowMarkup(data);
+    var next = holder.firstElementChild;
+    if (!next) return;
+    var empty = card.querySelector('.report-empty--tag');
+    if (empty && empty.parentNode) {
+      empty.parentNode.replaceChild(next, empty);
+    } else {
+      var head = card.querySelector('.app-card-head');
+      if (head && head.parentNode === card) card.insertBefore(next, head.nextSibling);
+      else card.appendChild(next);
+    }
+    wireLegend();
+  }
+
+  /**
+   * Replace the By tag card body with the centered empty state, destroying any
+   * doughnut and removing the legend/total/row.
+   * @param {HTMLElement} card
+   * @param {string} message
+   */
+  function setByTagEmpty(card, message) {
+    var stale = card.querySelector('#tag-doughnut');
+    if (stale) {
+      chart.destroy(stale);
+      untrackCanvas(stale);
+    }
+    var row = card.querySelector('.row');
+    var empty = card.querySelector('.report-empty--tag');
+    if (!empty) {
+      var holder = document.createElement('div');
+      holder.innerHTML =
+        '<div class="report-empty report-empty--tag" role="status">' +
+        '<p class="report-empty-message" id="tag-series-empty"></p>' +
+        '</div>';
+      empty = holder.firstElementChild;
+      if (row && row.parentNode) {
+        row.parentNode.replaceChild(empty, row);
+      } else {
+        var head = card.querySelector('.app-card-head');
+        if (head && head.parentNode === card) card.insertBefore(empty, head.nextSibling);
+        else card.appendChild(empty);
+      }
+    } else if (row && row.parentNode) {
+      row.parentNode.removeChild(row);
+    }
+    var messageEl = empty.querySelector('#tag-series-empty');
+    if (!messageEl) {
+      empty.innerHTML = '<p class="report-empty-message" id="tag-series-empty"></p>';
+      messageEl = empty.querySelector('#tag-series-empty');
+    }
+    if (messageEl.textContent !== message) messageEl.textContent = message;
+  }
+
   function renderDoughnutForCard() {
     if (!el) return;
     var data = currentData();
@@ -1177,46 +1435,26 @@ define([
     var cardSelector = state.month ? '#monthly-by-tag-card' : '#by-tag-card';
     var card = el.querySelector(cardSelector);
     if (!card) return;
+
+    var legend = legendModel(data);
+    if (!tagSeriesHasData(legend)) {
+      setByTagEmpty(card, emptySeriesMessage(currentTagSeries(), reportPeriodLabel(data)));
+      return;
+    }
+    ensureByTagRow(card, data);
     var wrapper = card.querySelector('.report-chart');
     if (!wrapper) return;
 
-    var legend = legendModel(data);
     var slices = Array.isArray(legend.slices) ? legend.slices : [];
     var label = tagSeriesName(currentTagSeries());
-    var contextText = state.month
-      ? money.formatMonthLabel(data.month) + ' ' + data.year
-      : String(data.year);
+    var contextText = reportPeriodLabel(data);
+    wrapper.setAttribute('role', 'img');
     wrapper.setAttribute('aria-label', label + ' by tag for ' + contextText);
-    var total = slices.reduce(function (sum, slice) {
-      return sum + slice.value;
-    }, 0);
-
-    if (!slices.length || total === 0) {
-      var stale = wrapper.querySelector('#tag-doughnut');
-      if (stale) {
-        chart.destroy(stale);
-        untrackCanvas(stale);
-        wrapper.innerHTML = '';
-      }
-      var empty = wrapper.querySelector('#tag-series-empty');
-      if (!empty) {
-        empty = document.createElement('p');
-        empty.id = 'tag-series-empty';
-        empty.className = 'text-body-secondary';
-        wrapper.appendChild(empty);
-      }
-      var emptyText = 'No ' + label + ' by tag.';
-      if (empty.textContent !== emptyText) empty.textContent = emptyText;
-      return;
-    }
-
     var canvas = wrapper.querySelector('#tag-doughnut');
     if (!canvas) {
       wrapper.innerHTML = '<canvas id="tag-doughnut"></canvas>';
       canvas = wrapper.querySelector('#tag-doughnut');
     }
-    var emptyEl = wrapper.querySelector('#tag-series-empty');
-    if (emptyEl) emptyEl.parentNode.removeChild(emptyEl);
     chart.doughnut(canvas, {
       slices: slices,
       currency: data.currency,

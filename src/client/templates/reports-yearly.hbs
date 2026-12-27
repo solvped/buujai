@@ -27,8 +27,14 @@
             </div>
           </div>
         </div>
-        <div class="report-chart" role="img" aria-label="{{barAriaLabel}}" style="height: 300px">
-          <canvas id="monthly-bar"></canvas>
+        <div class="report-chart"{{#if hasMonthlySeries}} role="img" aria-label="{{barAriaLabel}}"{{/if}} style="height: 300px">
+          {{#if hasMonthlySeries}}
+            <canvas id="monthly-bar"></canvas>
+          {{else}}
+            <div class="report-empty" role="status">
+              <p class="report-empty-message" id="monthly-series-empty">{{monthlyEmptyMessage}}</p>
+            </div>
+          {{/if}}
         </div>
       </section>
     </div>
@@ -43,24 +49,26 @@
             </div>
           </div>
         </div>
-        <div class="row g-3 align-items-center">
-          <div class="col-12 col-sm-5">
-            <div class="report-chart" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 220px">
-              {{#if hasTagSeries}}
+        {{#if hasTagSeries}}
+          <div class="row g-3 align-items-center">
+            <div class="col-12 col-sm-5">
+              <div class="report-chart" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 220px">
                 <canvas id="tag-doughnut"></canvas>
-              {{else}}
-                <p id="tag-series-empty" class="text-body-secondary">No {{tagSeriesLabel}} by tag.</p>
-              {{/if}}
+              </div>
+              <div class="app-tag-total" id="tag-total">
+                <span class="app-tag-total-label">Total {{tagSeriesLabel}}</span>
+                <span class="app-tag-total-value">{{tagTotalDisplay}}</span>
+              </div>
             </div>
-            <div class="app-tag-total" id="tag-total">
-              <span class="app-tag-total-label">Total {{tagSeriesLabel}}</span>
-              <span class="app-tag-total-value">{{tagTotalDisplay}}</span>
+            <div class="col-12 col-sm-7">
+              {{> tag-legend}}
             </div>
           </div>
-          <div class="col-12 col-sm-7">
-            {{> tag-legend}}
+        {{else}}
+          <div class="report-empty report-empty--tag" role="status">
+            <p class="report-empty-message" id="tag-series-empty">{{tagEmptyMessage}}</p>
           </div>
-        </div>
+        {{/if}}
       </section>
     </div>
   </div>

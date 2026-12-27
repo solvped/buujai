@@ -174,12 +174,12 @@ describe('010 frontend zero-knowledge network surface — UI acceptance', () => 
     const db = openDatabase(':memory:');
     const tagId = await seedTag(db, 'groceries');
     await seedRule(db, { tagId, pattern: 'REWE' });
-    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-05', amountMinor: -1000 });
+    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-10-05', amountMinor: -1000 });
     const year = 2026;
     const env = await createEnv({ hash: '#/reports/' + year, db });
     await env.waitFor(() => env.$('#monthly-bar'), { label: 'yearly report' });
     env.click(env.$('#series-toggle [data-series="income"]'));
-    env.click(env.$('th[data-month="3"] button.app-month-link'));
+    env.click(env.$('th[data-month="10"] button.app-month-link'));
     await env.waitFor(() => env.$('#monthly-transactions-card'), { label: 'monthly report' });
     await env.goto('#/transactions');
     await env.waitFor(() => env.$('tr[data-transaction-id="' + txId + '"]'), { label: 'transactions view' });
