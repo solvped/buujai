@@ -89,25 +89,47 @@ describe('.dockerignore', () => {
 
   test('excludes dev-only, test, database, lockfile, scripts and bench assets', () => {
     for (const entry of [
+      '.opencode',
+      '.idea',
+      '.playwright-mcp',
+      '.github',
+      '.env*',
       'node_modules',
       'tests',
       'docs',
       'AGENTS.md',
+      'README.md',
+      'CONTRIBUTING.md',
+      'LICENSE',
+      'fly.toml',
+      '.gitattributes',
+      '.gitignore',
       'tmp',
-      '*.sqlite*',
-      '*.csv',
-      '.git',
-      '.opencode',
-      '.idea',
-      '.playwright-mcp',
+      '**/*.sqlite*',
+      '**/*.csv',
+      '*.pem',
+      '*.key',
+      '*.log',
+      '.DS_Store',
+      'Thumbs.db',
       'bun.lock',
+      'bun.lockb',
       'scripts',
       'src/client/bench.html',
       'src/client/css/bench.css',
       'src/client/js/bench',
+      '.git',
+      'opencode.jsonc',
     ]) {
       expect(lines).toContain(entry);
     }
+  });
+
+  test('uses nested **/ patterns for databases and CSVs, not root-only forms', () => {
+    expect(lines).toContain('**/*.sqlite*');
+    expect(lines).toContain('**/*.csv');
+    expect(lines).not.toContain('*.sqlite*');
+    expect(lines).not.toContain('*.csv');
   });
 
   test('does not exclude src/client/vendor so generated files are uploaded in the build context', () => {
@@ -116,6 +138,15 @@ describe('.dockerignore', () => {
     expect(lines).not.toContain('/src/client/vendor');
     expect(lines).not.toContain('src/client');
     expect(lines).not.toContain('vendor');
+  });
+
+  test('keeps src/server/cli and the shared password policy in the build context', () => {
+    expect(lines).not.toContain('src/server/cli');
+    expect(lines).not.toContain('src/server/cli/');
+    expect(lines).not.toContain('src/server');
+    expect(lines).not.toContain('src/client/js/util/password-policy.json');
+    expect(lines).not.toContain('src/client/js/util');
+    expect(lines).not.toContain('src/client/js');
   });
 });
 
