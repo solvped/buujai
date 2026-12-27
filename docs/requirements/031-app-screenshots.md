@@ -1,6 +1,6 @@
 # 031 — App screenshots (`bun run shot`)
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `015-agent-testing-workflow.md` (Playwright e2e harness,
 > `tests/e2e/lib/*` reuse, browser install via `bun run e2e:install`, artifact

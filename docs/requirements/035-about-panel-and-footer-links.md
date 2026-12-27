@@ -1,6 +1,6 @@
 # 035 — About panel, bundled licenses and footer links
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `024-license.md` (source link + AGPL), `032-versioning-and-whats-new.md`
 > (version in session, What's new modal, changelog `.md`). Ships as `0.3.0`.

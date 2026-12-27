@@ -1,6 +1,6 @@
 # 034 — README screenshots via Git LFS (CI checkout + guard)
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `031-app-screenshots.md` (six committed README PNGs under
 > `docs/screenshots/`, `tests/readme.test.js` screenshot guard, `bun run shot`),

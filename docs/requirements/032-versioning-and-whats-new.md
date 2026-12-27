@@ -1,6 +1,6 @@
 # 032 — Semantic versioning, changelog and release notice
 
-> Status: ready (revised: single `CHANGELOG.md` source + authoring rules)
+> Status: implemented (revised: single `CHANGELOG.md` source + authoring rules)
 > Owner: javascript-architect
 > Depends on: `028-multi-account.md`, `029-remembered-device-and-operator-cli.md`
 > (both implemented). Ships as `0.2.0`, before `033`.

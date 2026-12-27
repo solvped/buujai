@@ -1,6 +1,6 @@
 # 035 — SonarCloud analysis and coverage in CI
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Branch: `spec/035-sonarcloud-ci`
 > Depends on: `026-github-actions-deploy.md` (`.github/workflows/deploy.yml`,
