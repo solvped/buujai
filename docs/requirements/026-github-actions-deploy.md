@@ -43,6 +43,19 @@
 > uploaded to GitHub LFS for the pointers in the pushed commit
 > (`git lfs push --all origin`) or the test job's checkout fails. Everything
 > else in this spec is unchanged.
+> Revised by: `035-sonarcloud-ci-analysis.md` — the workflow gains a third
+> `sonar` job (`needs: test`) that runs SonarCloud analysis over the `test`
+> job's coverage artifact **before** deploy. The `test` job runs
+> `bun test --coverage --coverage-reporter=text --coverage-reporter=lcov` and
+> uploads `coverage/lcov.info` as the `coverage` artifact; the `deploy` job's
+> `needs` becomes `[test, sonar]`; the workflow references two secrets
+> (`FLY_API_TOKEN` and `SONAR_TOKEN`) and three more SHA-pinned actions
+> (`actions/upload-artifact`, `actions/download-artifact`,
+> `SonarSource/sonarqube-scan-action`); root `sonar-project.properties` holds
+> the SonarCloud project config. All other `026` rules (triggers, permissions,
+> concurrency, deploy `if`, `--ha=false`, no e2e/bench, agents never deploy) are
+> unchanged; `035-sonarcloud-ci-analysis.md` is authoritative for the
+> SonarCloud/coverage clauses.
 
 ## Summary & motivation
 
@@ -75,7 +88,8 @@ not in agent sandboxes.
   (`oven-sh/setup-bun`), `bun install --frozen-lockfile`, `bun test`. Never
   deploy.
 - **Push to `main` and manual `workflow_dispatch` on `main`:** run the same
-  `test` job, then a `deploy` job (`needs: test`) that checks out the repo,
+  `test` job, then a `deploy` job (`needs: [test, sonar]` after `035`) that
+  checks out the repo,
   sets up Bun, runs `bun install --frozen-lockfile --production` (`027`: its
   root `postinstall` generates `src/client/vendor/` for the Docker build
   context), installs `flyctl` (`superfly/flyctl-actions/setup-flyctl`) and
@@ -260,11 +274,45 @@ jobs:
         with:
           bun-version: "1.x"
       - run: bun install --frozen-lockfile
-      - run: bun test
+      - run: bun test --coverage --coverage-reporter=text --coverage-reporter=lcov
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 1
+
+  sonar:
+    name: SonarCloud
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - name: Require SonarCloud secret outside pull requests
+        if: env.SONAR_TOKEN == '' && github.event_name != 'pull_request'
+        run: |
+          echo "SonarCloud secret is not configured; analysis is required before deploy." >&2
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SONAR_TOKEN != ''
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.SONAR_TOKEN != ''
+        with:
+          name: coverage
+          path: coverage
+      - name: SonarCloud scan
+        if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   deploy:
     name: Deploy to Fly.io
-    needs: test
+    needs: [test, sonar]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -289,7 +337,9 @@ Rules:
   `pull_request`, `workflow_dispatch`. Do not restrict `push` to `main`; PRs and
   branch pushes need the `test` job. Deploy is gated by the deploy job's `if`,
   not by the trigger.
-- **Two jobs only:** `test` and `deploy`. `deploy` must have `needs: test`.
+- **Three jobs (`035`):** `test`, `sonar` and `deploy`. `sonar` has
+  `needs: test`; `deploy` must have `needs: [test, sonar]` so analysis completes
+  before any deploy (see `035-sonarcloud-ci-analysis.md`).
 - **Runner:** `ubuntu-latest` for both jobs; no self-hosted runners.
 - **Test job:** `actions/checkout` (with `with: lfs: true`, `034` — fetches the
   Git LFS–tracked `docs/screenshots/*.png` so `tests/readme.test.js` reads real
@@ -297,9 +347,16 @@ Rules:
   matching the oven/bun 1.x major of the pinned image, `027`) →
   `bun install --frozen-lockfile` (browser libraries + dev dependencies; its
   root `postinstall` generates the git-ignored `src/client/vendor/` per `027`;
-  no browser install) → `bun test`. No explicit sync step. No other checkout
-  options, no `with:`/`lfs: true` on the deploy job's checkout. No `bun run e2e`,
-  `bun run e2e:install`, `bunx playwright install`, or `bun run bench`.
+  no browser install) → `bun test --coverage --coverage-reporter=text
+  --coverage-reporter=lcov` (`035`) → SHA-pinned
+  `actions/upload-artifact` (`name: coverage`, `path: coverage/lcov.info`,
+  `if-no-files-found: error`, `retention-days: 1`, `035`). No explicit sync
+  step. No other checkout options, no `with:`/`lfs: true` on the deploy job's
+  checkout. No `bun run e2e`, `bun run e2e:install`, `bunx playwright install`,
+  or `bun run bench`. The `sonar` job (`035`) checks out with `fetch-depth: 0`
+  (no LFS), downloads the `coverage` artifact into `coverage/` and runs
+  `SonarSource/sonarqube-scan-action` with `SONAR_TOKEN` in step `env` — see
+  `035` for the guard/skip rules.
 - **Deploy job condition:** must require both the `main` ref
   (`github.ref == 'refs/heads/main'`) and an event of `push` or
   `workflow_dispatch`. Therefore PRs, pushes to other branches, and manual
@@ -343,6 +400,12 @@ Rules:
   - `oven-sh/setup-bun` → `0c5077e51419868618aeaa5fe8019c62421857d6` (`# v2.2.0`)
   - `superfly/flyctl-actions/setup-flyctl` →
     `ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1` (`# 1.6`)
+  - `actions/upload-artifact` →
+    `cf430e030ddbb5b0abf93d22962f4752f3646cd9` (`# v7.0.2`, `035`)
+  - `actions/download-artifact` →
+    `9000827ccba6bdab643e8b6fd33ac0654aef8333` (`# v8.0.2`, `035`)
+  - `SonarSource/sonarqube-scan-action` →
+    `df8fcbf68e4d0aa897a60b23717c13dec6bfe079` (`# v9.0.0`, `035`)
   No floating `@v*`, `@master`, `@main` refs. A merged Dependabot PR may bump
   a pin to the newer release's SHA and comment; the unit test asserts the
   full-SHA-pin + comment *format*, not a hard-coded SHA, so such a PR passes
@@ -350,8 +413,11 @@ Rules:
   `--ha=false`/secret/concurrency invariants hold. Manual pin bumps follow
   the same format rule; never fall back to a floating tag.
 - **No secret leakage:** no `echo`/`printf`/`set -x` of secrets, no
-  `secrets.*` or `FLY_API_TOKEN` inside any `run:` body (only in `env:`), no
-  hard-coded tokens, and no `${{ secrets.* }}` other than `FLY_API_TOKEN`.
+  `secrets.*`, `FLY_API_TOKEN` or `SONAR_TOKEN` inside any `run:` body (only in
+  `env:` — the `sonar` job's guard message is constant text naming neither
+  token), no hard-coded tokens, and no `${{ secrets.* }}` other than
+  `FLY_API_TOKEN` (deploy step `env`) and `SONAR_TOKEN` (sonar job-level `env`
+  and scan step `env`, `035`).
 - **No CI e2e/bench:** the only test command is `bun test`. `bun test` covers
   `[unit]`, `[api]` and happy-dom `[browser]` tiers in-memory, which is the
   appropriate CI gate. `e2e` needs browser binaries and is run locally /
@@ -549,9 +615,10 @@ no YAML dependency, no network). There are no `[api]`, `[browser]`, `[e2e]` or
 - [ ] `[unit]` Given the workflow, then it triggers on `push` (with no branch
       filter restricting it to `main`), `pull_request`, and
       `workflow_dispatch`.
-- [ ] `[unit]` Given the workflow, then it defines exactly two jobs, `test`
-      and `deploy`, both with `runs-on: ubuntu-latest`, and declares top-level
-      `permissions: contents: read` with no other permission entries.
+- [ ] `[unit]` Given the workflow, then it defines exactly three jobs, `test`,
+      `sonar` and `deploy` (`035`), all with `runs-on: ubuntu-latest`, and
+      declares top-level `permissions: contents: read` with no other permission
+      entries.
 - [ ] `[unit]` Given the workflow, then there is no `pull_request_target`, no
       `permissions:` scope containing `write`, and no `contents: write`,
       `packages: write`, `actions: write` or `id-token` entry.
@@ -571,16 +638,18 @@ no YAML dependency, no network). There are no `[api]`, `[browser]`, `[e2e]` or
       `with:` / `lfs: true` (`034`), and the `deploy` job block contains no
       `lfs:` key.
 - [ ] `[unit]` Given the `test` job, then `setup-bun` sets `bun-version: "1.x"`
-      and the job runs `bun install --frozen-lockfile` and `bun test`.
+      and the job runs `bun install --frozen-lockfile` and
+      `bun test --coverage --coverage-reporter=text --coverage-reporter=lcov`,
+      then uploads the `coverage` artifact (`035`).
 - [ ] `[unit]` Given the workflow, then it does not run `bun run e2e`,
       `bun run e2e:install`, `playwright install`, `bunx playwright`, or
       `bun run bench`.
 
 ### Deploy job ([unit] — `tests/deployWorkflow.test.js`)
 
-- [ ] `[unit]` Given the `deploy` job, then it declares `needs: test` and an
-      `if:` that requires `refs/heads/main` and an event of `push` or
-      `workflow_dispatch` (so PRs and other branches skip it).
+- [ ] `[unit]` Given the `deploy` job, then it declares `needs: [test, sonar]`
+      (`035`) and an `if:` that requires `refs/heads/main` and an event of
+      `push` or `workflow_dispatch` (so PRs and other branches skip it).
 - [ ] `[unit]` Given the `deploy` job, then it has a `concurrency:` block with
       a fixed `group:` (`fly-deploy-buujai`) and `cancel-in-progress: false`;
       the workflow contains no `cancel-in-progress: true`, and the `test` job
@@ -597,9 +666,10 @@ no YAML dependency, no network). There are no `[api]`, `[browser]`, `[e2e]` or
       `fly(?:ctl)? deploy --remote-only --ha=false`) runs exactly once across
       the workflow, and the deploy job contains no e2e/bench commands.
 - [ ] `[unit]` Given the deploy step, then `FLY_API_TOKEN:
-      ${{ secrets.FLY_API_TOKEN }}` is set in its `env:` block, the workflow
-      references no other `secrets.*` value, and no `run:` line references
-      `FLY_API_TOKEN` or `secrets.` (token never on a command line).
+      ${{ secrets.FLY_API_TOKEN }}` is set in its `env:` block; the workflow
+      references no other `secrets.*` value except `SONAR_TOKEN` in the `sonar`
+      job (`035`); and no `run:` line references `FLY_API_TOKEN`,
+      `SONAR_TOKEN` or `secrets.` (tokens never on a command line).
 - [ ] `[unit]` Given the workflow text, then it contains no `fly auth token`,
       no `echo`/`printf` line mentioning a token/secret, no `set -x`, and no
       hard-coded token-like literal (`FlyV1 ` or a long opaque secret string).
