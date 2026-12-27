@@ -5,7 +5,6 @@ export default {
   id: 'tagging-rules',
   title: 'Tagging rules',
   seed: 'demo',
-  fullPage: false,
 
   /** @param {any} ctx */
   async run(ctx) {

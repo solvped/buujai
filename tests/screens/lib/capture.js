@@ -385,8 +385,8 @@ export async function runCapture(opts) {
         Promise.resolve().then(() => target.scene.run(ctx)),
         config.timeout
       );
-      await writeScreenshot(target.canonicalPath, target.fullPage);
-      emitShot(target.scene.id, target.canonicalPath, target.fullPage);
+      await writeScreenshot(target.canonicalPath, false);
+      emitShot(target.scene.id, target.canonicalPath, false);
     } else if (target.mode === 'script') {
       await withTimeout(
         Promise.resolve().then(() => target.script.run(ctx)),

@@ -30,7 +30,6 @@ export default {
   id: 'yearly-report',
   title: 'Yearly spending report',
   seed: 'demo',
-  fullPage: true,
 
   /** @param {any} ctx */
   async run(ctx) {

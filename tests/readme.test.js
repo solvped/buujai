@@ -99,6 +99,7 @@ describe('025 README', () => {
       }
       expect(buffer.toString('ascii', 12, 16), src + ' IHDR chunk').toBe('IHDR');
       expect(buffer.readUInt32BE(16), src + ' IHDR width').toBe(1280);
+      expect(buffer.readUInt32BE(20), src + ' IHDR height').toBe(1200);
     }
 
     // 3-column grid: two <tr> rows, five centred cells and one empty cell.

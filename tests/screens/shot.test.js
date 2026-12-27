@@ -99,6 +99,33 @@ describe('shot CLI argument parsing', () => {
     expect(config.list).toBe(false);
   });
 
+  test('scene mode defaults to a 1280x1200 viewport; route/script stay 1280x800; explicit --viewport wins', () => {
+    const sceneAll = parseArgs(['--scene=all'], { validSceneIds: VALID_SCENE_IDS });
+    expect(sceneAll.viewport).toEqual({ width: 1280, height: 1200 });
+
+    const sceneOverride = parseArgs(['--scene=login', '--viewport=640x480'], {
+      validSceneIds: VALID_SCENE_IDS,
+    });
+    expect(sceneOverride.viewport).toEqual({ width: 640, height: 480 });
+
+    const route = parseArgs(['--route=#/reports/2026'], { validSceneIds: VALID_SCENE_IDS });
+    expect(route.viewport).toEqual({ width: 1280, height: 800 });
+
+    const routeOverride = parseArgs(['--route=#/reports/2026', '--viewport=1024x900'], {
+      validSceneIds: VALID_SCENE_IDS,
+    });
+    expect(routeOverride.viewport).toEqual({ width: 1024, height: 900 });
+
+    const script = parseArgs(['--script=tmp/x.shot.js'], { validSceneIds: VALID_SCENE_IDS });
+    expect(script.viewport).toEqual({ width: 1280, height: 800 });
+
+    const scriptOverride = parseArgs(
+      ['--script=tmp/x.shot.js', '--viewport=800x1200'],
+      { validSceneIds: VALID_SCENE_IDS }
+    );
+    expect(scriptOverride.viewport).toEqual({ width: 800, height: 1200 });
+  });
+
   test('parses all modes/options and normalises routes', () => {
     const sceneAll = parseArgs(['--scene=all'], { validSceneIds: VALID_SCENE_IDS });
     expect(sceneAll.mode).toBe('scene');
@@ -222,6 +249,14 @@ describe('shot CLI argument parsing', () => {
     expectUsage(
       () => parseArgs(['--scene=all', '--wait-ms=0'], { validSceneIds: VALID_SCENE_IDS }),
       /--wait-ms/
+    );
+    expectUsage(
+      () => parseArgs(['--scene=all', '--full-page'], { validSceneIds: VALID_SCENE_IDS }),
+      /--full-page/
+    );
+    expectUsage(
+      () => parseArgs(['--scene=login', '--full-page'], { validSceneIds: VALID_SCENE_IDS }),
+      /--full-page/
     );
     expectUsage(
       () =>
@@ -427,15 +462,13 @@ describe('shot scene discovery', () => {
       expect(typeof scene.title).toBe('string');
       expect(scene.title.trim().length).toBeGreaterThan(0);
       expect(typeof scene.run).toBe('function');
-      expect(typeof scene.fullPage).toBe('boolean');
       expect(['none', 'empty', 'demo']).toContain(scene.seed);
+      expect('fullPage' in scene).toBe(false);
     }
     const login = scenes.find((scene) => scene.id === 'login');
     expect(login.seed).toBe('none');
-    expect(login.fullPage).toBe(false);
     const yearly = scenes.find((scene) => scene.id === 'yearly-report');
     expect(yearly.seed).toBe('demo');
-    expect(yearly.fullPage).toBe(true);
   });
 
   test('invalid modules, non-kebab ids and duplicate ids raise UsageError', async () => {

@@ -58,15 +58,11 @@ export async function discoverScenes(dir = DEFAULT_SCENES_DIR) {
         );
       }
     }
-    if (scene.fullPage !== undefined && typeof scene.fullPage !== 'boolean') {
-      throw new UsageError('Invalid fullPage for scene "' + scene.id + '" (' + name + ')');
-    }
     seen.set(scene.id, name);
     scenes.push({
       id: scene.id,
       title: scene.title.trim(),
       seed: scene.seed || 'demo',
-      fullPage: scene.fullPage === true,
       run: scene.run,
       file,
     });

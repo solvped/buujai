@@ -30,10 +30,10 @@ function readPngInfo(file) {
   return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20), size: buffer.length };
 }
 
-function assertPngWidth(file, width) {
+function assertPngSize(file, width, height) {
   const info = readPngInfo(file);
   assert.equal(info.width, width, file + ' PNG width is ' + width);
-  assert.ok(info.height > 0, file + ' PNG height is positive');
+  assert.equal(info.height, height, file + ' PNG height is ' + height);
 }
 
 function fileState(file) {
@@ -130,7 +130,7 @@ export default {
     assert.equal(routeRun.stderr, '', 'route capture stderr is empty');
     assertNoSecrets(routeRun.stdout, 'route stdout');
     const routePng = path.join(shotsDir, 'reports-2026.png');
-    assertPngWidth(routePng, 1280);
+    assertPngSize(routePng, 1280, 800);
     const routeLines = routeRun.stdout.trim().split('\n');
     assert.equal(routeLines.length, 2, 'route capture prints one shot line and the final line');
     assert.match(
@@ -153,7 +153,7 @@ export default {
     assert.equal(loggedOutRun.code, 0, 'logged-out capture exit code is 0: ' + loggedOutRun.stderr);
     assert.equal(loggedOutRun.stderr, '');
     assertNoSecrets(loggedOutRun.stdout, 'logged-out stdout');
-    assertPngWidth(loggedOutFile, 1280);
+    assertPngSize(loggedOutFile, 1280, 800);
     const loggedOutLines = loggedOutRun.stdout.trim().split('\n');
     assert.match(
       loggedOutLines[0],
@@ -166,9 +166,9 @@ export default {
     assert.equal(sceneRun.stderr, '');
     assertNoSecrets(sceneRun.stdout, 'scene stdout');
     const scenePng = path.join(sceneDir, 'login.png');
-    assertPngWidth(scenePng, 1280);
+    assertPngSize(scenePng, 1280, 1200);
     const sceneLines = sceneRun.stdout.trim().split('\n');
-    assert.match(sceneLines[0], /^shot login -> .*login\.png \(firefox, light, 1280x800\)$/);
+    assert.match(sceneLines[0], /^shot login -> .*login\.png \(firefox, light, 1280x1200\)$/);
     assert.equal(sceneLines[1], '1 screenshot(s) -> ' + displayPath(sceneDir));
     assert.deepEqual(
       fileState(path.join(docsDir, 'login.png')),
@@ -209,7 +209,7 @@ export default {
     assert.equal(scriptRun.stderr, '');
     assertNoSecrets(scriptRun.stdout, 'expense script stdout');
     const scriptPng = path.join(scriptOutDir, 'expense-only-yearly.png');
-    assertPngWidth(scriptPng, 1280);
+    assertPngSize(scriptPng, 1280, 800);
     const scriptLines = scriptRun.stdout.trim().split('\n');
     assert.match(
       scriptLines[0],
@@ -243,7 +243,7 @@ export default {
     assert.equal(errorRun.code, 0, 'console-error script exit code is 0: ' + errorRun.stderr);
     assert.equal(errorRun.stderr, '');
     assertNoSecrets(errorRun.stdout, 'console-error stdout');
-    assertPngWidth(path.join(scriptOutDir, 'console-error-after-error.png'), 1280);
+    assertPngSize(path.join(scriptOutDir, 'console-error-after-error.png'), 1280, 800);
     const errorLines = errorRun.stdout.trim().split('\n');
     const observedLine = errorLines.find((line) => line.startsWith('observed: '));
     assert.ok(observedLine, 'stdout includes an observed: line');

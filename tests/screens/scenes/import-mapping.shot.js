@@ -24,7 +24,6 @@ export default {
   id: 'import-mapping',
   title: 'CSV import column mapping',
   seed: 'empty',
-  fullPage: true,
 
   /** @param {any} ctx */
   async run(ctx) {

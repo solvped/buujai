@@ -788,8 +788,10 @@ verification tier and not a replacement for `bun test`/`bun run e2e`.
   `screenshot(name)`, `seedTag/seedRule/seedTransaction/assignTag/seedRecord`,
   `state.db`, `assert`) writing `<out-dir>/<scriptId>-<name>.png`. Common
   flags: `--seed=demo|empty`, `--logged-out`, `--theme=light|dark`,
-  `--viewport=WxH` (default `1280x800`), `--full-page`, `--out=`,
-  `--out-dir=`, `--wait-for=`, `--wait-ms=`, `--timeout=`, `--list`.
+  `--viewport=WxH` (default `1280x800` for route/script, `1280x1200` for
+  scenes), `--full-page` (route/script only; rejected with `--scene`), `--out=`,
+  `--out-dir=`, `--wait-for=`, `--wait-ms=`, `--timeout=`, `--list`. All five
+  README scenes are viewport-only `1280x1200` captures (uniform grid).
 - **Output is paths only:** one `shot <id> -> <path> (...)` line per PNG, a
   final `N screenshot(s) -> <dir>` line, exit `0` (even when `observed:`
   sanitized page/console/API problem lines are printed), `1` capture failure,
@@ -799,7 +801,7 @@ verification tier and not a replacement for `bun test`/`bun run e2e`.
   `docs/screenshots/*.png` files; regenerate with
   `bun run shot -- --scene=all` (after `bun run e2e:install` once) and commit
   the PNGs. `tests/readme.test.js` guards the references, PNG signatures and
-  IHDR width `1280`; `tests/screens/shot.test.js` covers the CLI helpers
+  IHDR `1280x1200` (identical for all five); `tests/screens/shot.test.js` covers the CLI helpers
   without launching a browser; the `screenshots` e2e scenario covers real
   capture.
 - **Agent rule:** use `bun run shot` when you need to *see* the app, then read
@@ -1062,10 +1064,11 @@ safe policy (last matching rule wins):
 - `bun run shot` — dev-only screenshot CLI (`031`): `-- --route='#/reports/2026'`
   (`--seed=demo|empty`, `--logged-out`, `--wait-for=<selector>`, `--wait-ms=<n>`,
   `--out=<file>`, `--out-dir=<dir>`, `--theme=light|dark`, `--viewport=WxH`,
-  `--full-page`, `--browser=firefox|chromium`, `--timeout=<ms>`),
-  `-- --script=<file.js>` (e2e-style ctx step module; shots to
-  `<out-dir>/<scriptId>-<name>.png`), `-- --scene=<id[,id...]>|all` (the five
-  README scenes, default out dir `docs/screenshots`), `-- --list`. Default
+  `--full-page` (route/script only), `--browser=firefox|chromium`,
+  `--timeout=<ms>`), `-- --script=<file.js>` (e2e-style ctx step module; shots
+  to `<out-dir>/<scriptId>-<name>.png`), `-- --scene=<id[,id...]>|all` (the
+  five README scenes, default out dir `docs/screenshots`, uniform `1280x1200`
+  viewport captures), `-- --list`. Default
   investigation output `tmp/shots/` (git-ignored). Self-contained loopback
   server + in-memory SQLite + fictional demo data; never the real database;
   browsers via `bun run e2e:install`. Prints PNG paths only (no image data); a

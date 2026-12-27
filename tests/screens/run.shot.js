@@ -144,7 +144,7 @@ export async function main(argv, opts = {}) {
         scene,
         outDir,
         canonicalPath: sceneOutputPath({ sceneId: scene.id, outDir }),
-        fullPage: config.fullPage || scene.fullPage === true,
+        fullPage: false,
       }));
     } else if (config.mode === 'route') {
       const outFile = routeOutputPath({
