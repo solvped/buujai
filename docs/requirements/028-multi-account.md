@@ -840,6 +840,15 @@ the server never sees titles, amounts, dates, tags, rules, filenames or CSV.
   `api.session.passkeyOptions({ email })` and continue the existing waiting
   overlay / credential / `passkeyVerify` / vault flow. Hidden while the recovery
   form is open (`recoveryOpen` → the panel is `d-none`, recovery form shown).
+- **Recovery state is mutually exclusive with the password form too:** while
+  `recoveryOpen` is true, **both** `#login-form` (email, password, Secret Key,
+  remember-device, `#login-submit`) and `#login-passkey-panel` are hidden
+  (`d-none`); only `#login-recovery-form` is shown. Toggling recovery must not
+  destroy the typed email/password/Secret Key values — hiding/showing the
+  existing nodes (not re-rendering the whole form) preserves them, and
+  `#login-recovery-back` restores `#login-form` and `#login-passkey-panel`,
+  clears `#auth-error`, and clears `#login-recovery-code`. `#login-form` and
+  `#login-passkey-panel` are never visible together with the recovery form.
 - `#login-recovery-form` (shown by the recovery link) keeps `#login-recovery-code`,
   `#login-recovery-submit`, `#login-recovery-back`, and calls
   `api.session.recoveryLogin({ code })` (no email). Its result goes through
@@ -1192,6 +1201,14 @@ explicit test:
       present, optional) and `#login-remember-device`, plus
       `#login-passkey-button` and `#login-recovery-link`; no password/passkey
       mode is decided from `GET /api/session.authMode`.
+- [ ] `[browser]` Clicking `#login-recovery-link` hides both `#login-form` and
+      `#login-passkey-panel` (`d-none`) and shows only `#login-recovery-form`;
+      values typed into `#login-email`, `#login-password` and `#login-secret-key`
+      survive the toggle. Clicking `#login-recovery-back` restores `#login-form`
+      and `#login-passkey-panel`, hides the recovery form, clears
+      `#login-recovery-code` and `#auth-error`, and keeps the typed password
+      form values. Errors in recovery state keep only the recovery form
+      visible.
 - [ ] `[browser]` Password login with the correct Secret Key (and with a
       remembered device leaving it blank) reaches the app; wrong/missing Secret
       Key on an unremembered device shows "Incorrect password or Secret Key."

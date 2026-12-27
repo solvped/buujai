@@ -194,7 +194,8 @@ define(
           if (busy) return;
           recoveryOpen = true;
           error = null;
-          render();
+          clearAuthError();
+          applyRecoveryVisibility();
         });
       }
       var recoveryBack = el.querySelector('#login-recovery-back');
@@ -204,7 +205,10 @@ define(
           if (busy) return;
           recoveryOpen = false;
           error = null;
-          render();
+          clearAuthError();
+          var codeInput = el.querySelector('#login-recovery-code');
+          if (codeInput) codeInput.value = '';
+          applyRecoveryVisibility();
         });
       }
       var recoveryForm = el.querySelector('#login-recovery-form');
@@ -266,6 +270,55 @@ define(
       if (!element) return;
       if (hidden) element.classList.add('d-none');
       else element.classList.remove('d-none');
+    }
+
+    function applyRecoveryVisibility() {
+      if (!el) return;
+      setHidden(el.querySelector('#login-form'), recoveryOpen);
+      setHidden(el.querySelector('#login-passkey-panel'), recoveryOpen);
+      setHidden(el.querySelector('#login-recovery-form'), !recoveryOpen);
+    }
+
+    function clearAuthError() {
+      if (!el) return;
+      var box = el.querySelector('#auth-error');
+      if (box && box.parentNode) box.parentNode.removeChild(box);
+    }
+
+    function renderErrorInPlace(message) {
+      error = message || null;
+      if (!el) return;
+      if (!message) {
+        clearAuthError();
+        return;
+      }
+      var box = el.querySelector('#auth-error');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'auth-error';
+        box.className = 'alert alert-danger';
+        box.setAttribute('role', 'alert');
+        var anchor =
+          el.querySelector('#login-form') ||
+          el.querySelector('#login-recovery-form') ||
+          el.querySelector('#vault-unlock-form');
+        if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
+        else el.appendChild(box);
+      }
+      box.textContent = message;
+    }
+
+    function setRecoveryBusy(isBusy) {
+      if (!el) return;
+      var submit = el.querySelector('#login-recovery-submit');
+      var back = el.querySelector('#login-recovery-back');
+      if (back) back.disabled = !!isBusy;
+      if (submit) {
+        submit.disabled = !!isBusy;
+        submit.innerHTML = isBusy
+          ? '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Sign in with recovery code'
+          : 'Sign in with recovery code';
+      }
     }
 
     function applyRememberedVisibility() {
@@ -626,12 +679,15 @@ define(
       var codeInput = el.querySelector('#login-recovery-code');
       var code = codeInput ? codeInput.value : '';
       if (String(code).trim() === '') {
-        fail('Recovery code is required');
+        busy = false;
+        setRecoveryBusy(false);
+        renderErrorInPlace('Recovery code is required');
         return;
       }
       error = null;
+      clearAuthError();
       busy = true;
-      render();
+      setRecoveryBusy(true);
       api.session
         .recoveryLogin({ code: code })
         .then(function (loginData) {
@@ -641,8 +697,8 @@ define(
         })
         .catch(function (err) {
           busy = false;
-          error = err && err.message ? err.message : 'Something went wrong';
-          render();
+          setRecoveryBusy(false);
+          renderErrorInPlace(err && err.message ? err.message : 'Something went wrong');
         });
     }
 
