@@ -166,6 +166,16 @@ describe('test job', () => {
     expect(testJob).not.toMatch(/vendor:sync|sync-vendor\.js|postinstall/);
   });
 
+  test('checks out the test job with lfs: true and leaves the deploy job LFS-free', () => {
+    expect(testJob).toMatch(
+      /^\s*-\s+uses:\s*actions\/checkout@[0-9a-f]{40}(?:\s+#.*)?\s*\n\s+with:\s*\n\s+lfs:\s*true\s*$/m,
+    );
+    expect(testJob).not.toMatch(/lfs:\s*"(?:true|yes)"/);
+    const deployJob = jobBlock(workflow, 'deploy');
+    expect(deployJob).not.toMatch(/\blfs\s*:/);
+    expect(deployJob).not.toMatch(/actions\/checkout@[^\n]*\n\s+with:/);
+  });
+
   test('does not run e2e, playwright install or bench in CI', () => {
     expect(workflow).not.toMatch(/bun run e2e\b/);
     expect(workflow).not.toMatch(/bun run e2e:install/);

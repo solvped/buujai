@@ -34,6 +34,15 @@
 > `flyctl` (jobs do not share files; the Dockerfile itself never installs).
 > All other workflow/Dependabot rules below (permissions, triggers, deploy
 > gate, concurrency, secrets, pins, e2e/bench exclusions) are unchanged.
+> Revised by: `034-readme-screenshots-git-lfs.md` — the `test` job's
+> `actions/checkout` gains `with: lfs: true` so the Git LFS–tracked README
+> screenshots (`docs/screenshots/*.png`, `031`/`034`) are smudged to real PNGs
+> before `bun test` (the README guard reads PNG bytes); the `deploy` job's
+> checkout stays plain (no LFS fetch — `docs/` is excluded from the Docker
+> context and an LFS outage must not block a deploy). The PNG objects must be
+> uploaded to GitHub LFS for the pointers in the pushed commit
+> (`git lfs push --all origin`) or the test job's checkout fails. Everything
+> else in this spec is unchanged.
 
 ## Summary & motivation
 
@@ -245,6 +254,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.x"
@@ -280,11 +291,14 @@ Rules:
   not by the trigger.
 - **Two jobs only:** `test` and `deploy`. `deploy` must have `needs: test`.
 - **Runner:** `ubuntu-latest` for both jobs; no self-hosted runners.
-- **Test job:** `actions/checkout` → `oven-sh/setup-bun` (`bun-version: "1.x"`,
+- **Test job:** `actions/checkout` (with `with: lfs: true`, `034` — fetches the
+  Git LFS–tracked `docs/screenshots/*.png` so `tests/readme.test.js` reads real
+  PNG bytes) → `oven-sh/setup-bun` (`bun-version: "1.x"`,
   matching the oven/bun 1.x major of the pinned image, `027`) →
   `bun install --frozen-lockfile` (browser libraries + dev dependencies; its
   root `postinstall` generates the git-ignored `src/client/vendor/` per `027`;
-  no browser install) → `bun test`. No explicit sync step. No `bun run e2e`,
+  no browser install) → `bun test`. No explicit sync step. No other checkout
+  options, no `with:`/`lfs: true` on the deploy job's checkout. No `bun run e2e`,
   `bun run e2e:install`, `bunx playwright install`, or `bun run bench`.
 - **Deploy job condition:** must require both the `main` ref
   (`github.ref == 'refs/heads/main'`) and an event of `push` or
@@ -553,6 +567,9 @@ no YAML dependency, no network). There are no `[api]`, `[browser]`, `[e2e]` or
 - [ ] `[unit]` Given the `test` job, then it uses `actions/checkout` and
       `oven-sh/setup-bun`, each pinned to a 40-character lowercase hex commit
       SHA (`@[0-9a-f]{40}`) and not a floating `@v*`/`@master`/`@main` ref.
+- [ ] `[unit]` Given the `test` job, then its `actions/checkout` step has
+      `with:` / `lfs: true` (`034`), and the `deploy` job block contains no
+      `lfs:` key.
 - [ ] `[unit]` Given the `test` job, then `setup-bun` sets `bun-version: "1.x"`
       and the job runs `bun install --frozen-lockfile` and `bun test`.
 - [ ] `[unit]` Given the workflow, then it does not run `bun run e2e`,

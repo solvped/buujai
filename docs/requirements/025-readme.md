@@ -19,6 +19,12 @@
 > tracking pixels stay out. The "no markdown images" guard in
 > `tests/readme.test.js` is replaced by the screenshots guard described in
 > `031`.
+> Revised by: `034-readme-screenshots-git-lfs.md` — the README quick-start /
+> test instructions mention Git LFS: the six `docs/screenshots/*.png` images
+> are tracked with Git LFS, so run `git lfs pull` after cloning (and before
+> `bun test`) to get real PNGs; the `tests/readme.test.js` guard fails with an
+> actionable pointer message if not, and asserts the `git lfs pull` note is
+> documented.
 
 ## Summary & motivation
 

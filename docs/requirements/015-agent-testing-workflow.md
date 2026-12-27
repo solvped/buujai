@@ -18,6 +18,15 @@
 > path with an image-capable file-read tool; they still never paste screenshots
 > or DOM snapshots into the conversation and never use an interactive browser
 > MCP.
+>
+> **Revised by `034-readme-screenshots-git-lfs.md`** — the six committed README
+> screenshots (`docs/screenshots/*.png`) are Git LFS–tracked. A fresh checkout
+> needs `git lfs install` once and `git lfs pull` before `bun test`; the CI
+> `test` job checks out with `with: lfs: true`. In an agent sandbox without LFS
+> objects/network, `tests/readme.test.js` fails with the actionable pointer
+> message (`git lfs pull`, naming the file) — agents run the rest of the suite,
+> report the readme guard as pending, and never overwrite, stage or commit
+> `docs/screenshots/*.png` or edit `.gitattributes`.
 
 > Status: implemented
 > Owner: javascript-architect

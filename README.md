@@ -58,7 +58,13 @@ Account settings
 
 Requires [Bun](https://bun.sh).
 
+The README screenshots under `docs/screenshots/*.png` are tracked with Git
+LFS. After cloning (and before `bun test`), run `git lfs install` once per
+machine if you have not already, then `git lfs pull` so the screenshots are
+real PNGs:
+
 ```sh
+git lfs pull     # fetch the Git LFS-tracked README screenshots
 bun install      # installs dev/test deps, fetches browser libraries and generates src/client/vendor/
 bun run dev      # start http://localhost:3000 with a throwaway database (tmp/dev.sqlite)
 ```
@@ -95,7 +101,7 @@ bun run e2e         # real-browser tests (run `bun run e2e:install` once first)
 bun run bench       # optional performance benchmarks
 ```
 
-`bun run shot -- --scene=all` regenerates the README screenshots (run `bun run e2e:install` once first); `bun run shot -- --route='#/reports/2026'` saves an ad-hoc screenshot to `tmp/shots/` for investigating UI issues.
+`bun run shot -- --scene=all` regenerates the README screenshots (run `bun run e2e:install` once first); `bun run shot -- --route='#/reports/2026'` saves an ad-hoc screenshot to `tmp/shots/` for investigating UI issues. Commit regenerated PNGs only on a machine with `git lfs install` done (the LFS clean filter stages pointers and the pre-push hook uploads the objects), and run `git lfs pull` before `bun test` so the screenshots are real images.
 
 ## License
 

@@ -15,6 +15,7 @@ const SCREENSHOT_IDS = [
 ];
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const LFS_POINTER_PREFIX = 'version https://git-lfs.github.com/spec/v1';
 
 function read(rel) {
   return readFileSync(join(ROOT, rel), 'utf8');
@@ -22,6 +23,11 @@ function read(rel) {
 
 function readBuffer(rel) {
   return readFileSync(join(ROOT, rel));
+}
+
+function isLfsPointer(buffer) {
+  const prefix = Buffer.from(LFS_POINTER_PREFIX, 'utf8');
+  return buffer.length >= prefix.length && buffer.subarray(0, prefix.length).equals(prefix);
 }
 
 describe('025 README', () => {
@@ -43,6 +49,7 @@ describe('025 README', () => {
       'bun run start',
       'bun test',
       'bun run e2e',
+      'git lfs pull',
     ];
     for (const cmd of commands) {
       expect(text, cmd).toContain(cmd);
@@ -96,6 +103,10 @@ describe('025 README', () => {
       const file = join(ROOT, src);
       expect(existsSync(file), src + ' exists').toBe(true);
       const buffer = readBuffer(src);
+      expect(
+        isLfsPointer(buffer),
+        src + ' is a Git LFS pointer, not a PNG — run `git lfs pull` before `bun test`',
+      ).toBe(false);
       for (let b = 0; b < PNG_SIGNATURE.length; b++) {
         expect(buffer[b], src + ' PNG signature byte ' + b).toBe(PNG_SIGNATURE[b]);
       }
@@ -138,6 +149,65 @@ describe('025 README', () => {
     expect(text).toContain('bun run accounts -- invite --email');
     expect(text).toContain('BUUJAI_PUBLIC_URL');
     expect(text).not.toMatch(/fly\s+ssh/);
+  });
+
+  test('README documents the Git LFS checkout note for the screenshots', () => {
+    const text = read('README.md');
+    expect(text).toContain('git lfs pull');
+    expect(text).toMatch(/Git LFS/i);
+    expect(text).toContain('docs/screenshots');
+  });
+});
+
+describe('034 Git LFS README screenshots', () => {
+  test('isLfsPointer detects a Git LFS pointer buffer and rejects a PNG signature buffer', () => {
+    const pointer = Buffer.from(
+      [
+        LFS_POINTER_PREFIX,
+        'oid sha256:9d0ca0f33f540af4c661dfebb1e540be0f5baf43c72d4c73f66d0a828bfb82c3',
+        'size 192417',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    expect(isLfsPointer(pointer)).toBe(true);
+
+    const png = Buffer.from([
+      ...PNG_SIGNATURE,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x04, 0xb0,
+    ]);
+    expect(isLfsPointer(png)).toBe(false);
+    expect(isLfsPointer(Buffer.from('version https://git-lfs.github.com/spec/v1\n'))).toBe(true);
+    expect(isLfsPointer(Buffer.from('version https://git-lfs.github.com/spec/v1'))).toBe(true);
+    expect(isLfsPointer(Buffer.alloc(0))).toBe(false);
+  });
+
+  test('.gitattributes keeps the *.png Git LFS rule', () => {
+    const text = read('.gitattributes');
+    const lines = text.split(/\r?\n/);
+    expect(lines).toContain('*.png filter=lfs diff=lfs merge=lfs -text');
+  });
+
+  test('AGENTS.md documents Git LFS screenshots, fresh-checkout pull, commit rules and CI checkout', () => {
+    const agents = read('AGENTS.md');
+
+    // App screenshots section: tracked with Git LFS and fresh-checkout pull before bun test.
+    expect(agents).toMatch(/tracked with Git LFS/i);
+    expect(agents).toContain('docs/screenshots/*.png');
+    expect(agents).toContain('*.png filter=lfs diff=lfs merge=lfs -text');
+    expect(agents).toContain('git lfs pull');
+    expect(agents).toMatch(/git lfs pull[^\n]*before `bun test`/);
+
+    // Commit-through-LFS rule and never removing the .gitattributes LFS rules.
+    expect(agents).toMatch(/commit the PNGs only on a machine with `git lfs install` done/);
+    expect(agents).toMatch(/Never\s+remove\/rewrite the `\.gitattributes` LFS rules/);
+    expect(agents).toMatch(/never commit raw PNG blobs/);
+    expect(agents).toMatch(/never commit `docs\/screenshots\/\*\.png` from a sandbox/);
+
+    // Deployment section: test job checkout has lfs: true and deploy job is LFS-free.
+    expect(agents).toMatch(/`test` job's `actions\/checkout` step sets\s+`with: lfs: true`/);
+    expect(agents).toMatch(/`deploy` job's checkout stays plain \(no LFS/);
   });
 });
 
