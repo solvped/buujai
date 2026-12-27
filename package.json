@@ -28,5 +28,6 @@
   "devDependencies": {
     "happy-dom": "^21.0.4",
     "playwright": "^1.66.1"
-  }
+  },
+  "trustedDependencies": []
 }
