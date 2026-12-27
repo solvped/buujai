@@ -235,7 +235,7 @@ shot yearly-report -> docs/screenshots/yearly-report.png (firefox, light, 1280x8
 shot #/reports/2026 -> tmp/shots/reports-2026.png (firefox, light, 1280x800)
 shot income-card:yearly -> tmp/shots/income-card-yearly.png (firefox, light, 1280x800)
 observed: console error: boom
-2 screenshots -> docs/screenshots
+2 screenshot(s) -> docs/screenshots
 ```
 
 - One `shot ...` line per PNG written, in creation order. Paths inside the repo
@@ -323,14 +323,17 @@ Deterministic, fictional, domestic-CAD demo data exported as pure data plus
   is a normal follow-up edit (regenerate scenes afterwards).
 - Account: `demo@example.com`, fixture password (never printed, never in docs).
   Seed `account_settings` via `seedRecord(db, 'account_settings', { currency:
-  'CAD', idleTimeoutMinutes: 30 })` so captures do not depend on defaults.
+  'CAD', idleTimeoutMinutes: 30, updatedAt: <ISO timestamp> })` (the record
+  codec requires `updatedAt`; a fixed demo timestamp keeps it deterministic) so
+  captures do not depend on defaults.
 - Tags (8): `Groceries`, `Dining`, `Transport`, `Utilities`, `Rent`,
   `Entertainment`, `Health`, `Subscriptions` — fixed names and fixed colours
   from the app's tag palette (or fixed hex strings); deterministic order.
 - Tag rules (7), stored with `priority` `100, 200, …` in order, covering every
-  match type and the case/flag variants:
+  match type and the case/flag variants (record `match` enum values; the UI
+  label for `starts_with` is "starts-with"):
   1. `contains` / `loblaws` (case-insensitive) → `Groceries`
-  2. `starts-with` / `TTC` (case-insensitive) → `Transport`
+  2. `starts_with` / `TTC` (case-insensitive) → `Transport`
   3. `regex` / `netflix|spotify` flags `i` → `Subscriptions`
   4. `contains` / `Pharmacy` (case-insensitive) → `Health`
   5. `contains` / `Cineplex` (case-insensitive) → `Entertainment`
@@ -365,7 +368,7 @@ like `015`: invalid module, duplicate id or bad id → `UsageError` exit 2).
 | --------- | ---- | ------------ | ------------------------------------ | -------- |
 | `login` / `docs/screenshots/login.png` | `none` (logged-out fresh context, no remembered hint) | `#/login` | `#login-form` visible; `#login-secret-key-group` visible (fresh browser shows the Secret Key field) | no |
 | `yearly-report` / `docs/screenshots/yearly-report.png` | `demo` | `#/reports/2026` | `#report-context` visible with text `Overview · 2026`; `#monthly-bar` and `#tag-doughnut` canvases have non-zero size and >100 non-transparent pixels (same predicate as `reports-charts`); `#report-month` present | yes |
-| `monthly-report` / `docs/screenshots/monthly-report.png` | `demo` | `#/reports/2026/03` | `#report-context` visible with text `Month 2026-03`; `#daily-line`, `#tag-doughnut` painted canvases; `#tag-total` non-empty | yes |
+| `monthly-report` / `docs/screenshots/monthly-report.png` | `demo` | `#/reports/2026/03` | `#report-context` visible with text `March 2026`; `#daily-line`, `#tag-doughnut` painted canvases; `#tag-total` non-empty | yes |
 | `import-mapping` / `docs/screenshots/import-mapping.png` | `empty` | `#/import`; `page.setInputFiles('#file-input', { name: 'demo-statement.csv', mimeType: 'text/csv', buffer })` with an inline JS string constant (header row 1: `Date,Description,Category,Amount`; ~12 fictional rows; extra `Category` column so the mapping cards show an unused column) | `#map-date`, `#map-title`, `#map-amount` visible with the suggested mapping selected; `#import-preview` has rendered content | yes |
 | `tagging-rules` / `docs/screenshots/tagging-rules.png` | `demo` | `#/rules` | `#rules-table` visible with the 7 demo rule rows | no |
 
@@ -509,7 +512,7 @@ export default {
       transactions }` counts and record sets; every transaction date is within
       `DEMO_YEAR` (`2026`), amounts are integer minor units, there is at least
       one positive income entry, one positive tagged refund, at least one
-      untagged entry, and the seven rules cover `contains`, `starts-with`,
+      untagged entry, and the seven rules cover `contains`, `starts_with`,
       `equals` and `regex`; `account_settings` is `CAD`/`30`.
       (covered by `tests/screens/shot.test.js`)
 - [ ] `[unit]` Given route/output helpers, when computing output paths, then
