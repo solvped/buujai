@@ -690,6 +690,29 @@ Rules:
   `src/client/js/util/upgrades.js`; the store upgrades and re-encrypts older
   records on load, and newer unsupported versions show
   `#vault-unsupported-card` (never delete/corrupt).
+- **Versioning, changelog & release notice (`032`).** `package.json.version` is
+  the single version number (`MAJOR.MINOR.PATCH`: MAJOR = user/operator action
+  or irreversible upgrade, MINOR = features, PATCH = fixes). Every
+  user-visible change bumps it and adds an entry in the same change to
+  `src/client/changelog.json` (newest first, unique strictly descending
+  versions, `date` `YYYY-MM-DD`, title ≤ 80, `added`/`changed`/`fixed`/
+  `security` arrays with at least one non-empty; guarded by a unit test).
+  `GET /api/session` returns `version` (read once from `package.json` at
+  startup, authenticated or not). Static responses carry
+  `Cache-Control: no-cache` (API stays `no-store`). Client side:
+  `util/release.js` (numeric semver compare + unread selection),
+  `components/whats-new.js`, `whats-new-modal.hbs`, `update-banner.hbs`;
+  `#whats-new-modal` opens after sign-in/vault-ready when releases are newer
+  than `localStorage['buujai.seenRelease.v1.<userId>']` (one per account;
+  no stored value = latest release only; `#/join` stores current version and
+  sees nothing; closing stores current version; never stacks over other
+  modals or a staged import; `#nav-whats-new` in the account menu opens all
+  releases and shows `v<version>`). `#update-banner` (`role="status"`) shows
+  when `session.version` differs from the loaded changelog version on the
+  60 s/focus refresh; `#update-reload` calls `location.reload()` only on
+  click, `#update-dismiss` hides until another version appears. Changelog
+  load/parse failure or blocked `localStorage` degrades silently (popup at
+  most once per page load). Rollback shows the banner only. See `032`.
 - **Sensitive data rules.** Never log request bodies, passwords, Secret Keys,
   DEKs, plaintext records or CSV content. Server tests may inspect
   `encrypted_records`/`data_vault` only to assert no plaintext is present.
