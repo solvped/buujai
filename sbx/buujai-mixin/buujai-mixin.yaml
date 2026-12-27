@@ -1,0 +1,30 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+displayName: Buujai project setup
+description: Installs the project's Bun dependencies when the sandbox is created.
+
+kind: mixin
+
+requires:
+  - bun
+  - com.docker.kit.cmd/bun
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      # Only open while the install hook runs. The bun-mixin already allows
+      # registry.npmjs.org during the runtime phase for agent-run installs.
+      install:
+        allow:
+          - registry.npmjs.org
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - command: |
+            set -eu
+            cd "$WORKSPACE_DIR"
+            bun install --frozen-lockfile
+          user: "1000"
+          env: [WORKSPACE_DIR]
+          description: Install project dependencies with Bun
