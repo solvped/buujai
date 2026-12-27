@@ -175,6 +175,7 @@ export function buildSummary(opts) {
 function escapeMarkdownCell(text) {
   return String(text == null ? '' : text)
     .replace(/\r?\n/g, ' ')
+    .replace(/\\/g, '\\\\')
     .replace(/\|/g, '\\|');
 }
 
