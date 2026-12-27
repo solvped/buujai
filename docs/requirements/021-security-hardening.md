@@ -323,8 +323,9 @@ static files, 404, 405, origin/auth failures, 500) before returning:
 | `Cross-Origin-Resource-Policy` | `same-origin` |
 | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` — **only** when `https` is true |
 
-`https` is `isHttpsRequest(request, { trustProxy })`. Existing `Cache-Control:
-no-store` on API responses is unchanged.
+`https` is `isHttpsRequest(request, { trustProxy })`. `Cache-Control:
+no-store` on API responses is unchanged; static responses add `Cache-Control:
+no-cache` (revised by `032`).
 
 Client `index.html` changes:
 - Move the inline theme bootstrap into `src/client/js/boot-theme.js` (plain
