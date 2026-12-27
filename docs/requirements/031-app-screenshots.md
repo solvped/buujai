@@ -547,6 +547,12 @@ export default {
   `version https://git-lfs.github.com/spec/v1` — fails with an actionable
   `git lfs pull` message naming the file; the `.gitattributes` `*.png` LFS
   rule is guarded; the PNG signature/IHDR checks stay for real PNG bytes.)
+  (*Status badges*: the README's two leading status badges — the GitHub Actions
+  `deploy.yml` CI badge and the SonarCloud quality gate badge for
+  `solvped_buujai` — are the only allowed markdown images; the guard asserts
+  both verbatim, strips them, and still rejects any other `![`, remote image
+  URL, `shields.io` or `badgen.net`. Everything else in this guard still
+  holds.)
 - `docs/requirements/025-readme.md`: add a "Revised by 031" note (README now
   has six local screenshots; remote image/badge ban stays) and mark the
   no-images non-goal superseded.
@@ -679,7 +685,11 @@ export default {
       (covered by `tests/screens/shot.test.js`)
 - [ ] `[unit]` Given `README.md`, `docs/screenshots/` and
       `package.json`, then `package.json.scripts.shot` exists; README
-      contains no markdown images and exactly the six
+      contains no markdown images other than the two leading status badges
+      (GitHub Actions `deploy.yml` CI badge and SonarCloud quality gate badge
+      for `solvped_buujai`, which are stripped before the remaining checks,
+      which still ban any other `![`, remote image URL, `shields.io` or
+      `badgen.net`), and exactly the six
       `docs/screenshots/<id>.png` `<img>` tags in a 3-column HTML table, in
       order (`login`, `yearly-report`, `monthly-report`, `import-mapping`,
       `tagging-rules`, `account-settings`), each with non-empty alt text and
