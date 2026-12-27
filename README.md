@@ -16,15 +16,33 @@ month across the year.
 
 ## Screenshots
 
-![Buujai login](docs/screenshots/login.png)
-
-![Yearly spending report](docs/screenshots/yearly-report.png)
-
-![Monthly spending report](docs/screenshots/monthly-report.png)
-
-![CSV import column mapping](docs/screenshots/import-mapping.png)
-
-![Tagging rules](docs/screenshots/tagging-rules.png)
+<table>
+<tr>
+<td align="center">
+<a href="docs/screenshots/login.png"><img src="docs/screenshots/login.png" alt="Buujai login" width="280"></a><br>
+Login
+</td>
+<td align="center">
+<a href="docs/screenshots/yearly-report.png"><img src="docs/screenshots/yearly-report.png" alt="Yearly spending report" width="280"></a><br>
+Yearly report
+</td>
+<td align="center">
+<a href="docs/screenshots/monthly-report.png"><img src="docs/screenshots/monthly-report.png" alt="Monthly spending report" width="280"></a><br>
+Monthly report
+</td>
+</tr>
+<tr>
+<td align="center">
+<a href="docs/screenshots/import-mapping.png"><img src="docs/screenshots/import-mapping.png" alt="CSV import column mapping" width="280"></a><br>
+CSV import mapping
+</td>
+<td align="center">
+<a href="docs/screenshots/tagging-rules.png"><img src="docs/screenshots/tagging-rules.png" alt="Tagging rules" width="280"></a><br>
+Tagging rules
+</td>
+<td></td>
+</tr>
+</table>
 
 ## Tech stack
 

@@ -48,18 +48,49 @@ describe('025 README', () => {
     }
   });
 
-  test('README.md embeds exactly the five local screenshots in order, with valid PNGs of width 1280', () => {
+  test('README.md embeds exactly the five local screenshots as a 3-column 280px table grid with valid PNGs of width 1280', () => {
     const text = read('README.md');
-    const matches = Array.from(text.matchAll(/!\[([^\]]*)\]\(([^)]+)\)/g));
-    expect(matches).toHaveLength(SCREENSHOT_IDS.length);
+    // No markdown images at all.
+    expect(text).not.toContain('![');
+
+    const imgTags = Array.from(text.matchAll(/<img\b[^>]*>/gi));
+    expect(imgTags, 'exactly five <img> tags').toHaveLength(SCREENSHOT_IDS.length);
+    expect(text.match(/<img\b/gi) || []).toHaveLength(SCREENSHOT_IDS.length);
+    const expectedAlts = [
+      'Buujai login',
+      'Yearly spending report',
+      'Monthly spending report',
+      'CSV import column mapping',
+      'Tagging rules',
+    ];
 
     for (let i = 0; i < SCREENSHOT_IDS.length; i++) {
       const id = SCREENSHOT_IDS[i];
-      const match = matches[i];
-      const alt = match[1].trim();
-      const src = match[2].trim();
+      const tag = imgTags[i][0];
+      const index = imgTags[i].index;
+      const expectedSrc = 'docs/screenshots/' + id + '.png';
+      const srcMatch = /\bsrc="([^"]+)"/.exec(tag);
+      const altMatch = /\balt="([^"]*)"/.exec(tag);
+      const widthMatch = /\bwidth="([^"]+)"/.exec(tag);
+      expect(srcMatch, 'src attribute for ' + id).toBeTruthy();
+      expect(altMatch, 'alt attribute for ' + id).toBeTruthy();
+      expect(widthMatch, 'width attribute for ' + id).toBeTruthy();
+      const src = srcMatch[1];
+      const alt = altMatch[1].trim();
+      expect(src, 'image source for ' + id).toBe(expectedSrc);
       expect(alt.length, 'alt text for ' + id).toBeGreaterThan(0);
-      expect(src, 'image source for ' + id).toBe('docs/screenshots/' + id + '.png');
+      expect(alt, 'alt text matches for ' + id).toBe(expectedAlts[i]);
+      expect(widthMatch[1], 'width attribute for ' + id).toBe('280');
+
+      // The image must be wrapped in a link to the same full-size PNG.
+      const before = text.slice(0, index);
+      const after = text.slice(index + tag.length);
+      const linkBefore = new RegExp(
+        '<a\\s+href="' + expectedSrc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"\\s*>\\s*$'
+      );
+      expect(linkBefore.test(before), 'image ' + id + ' is inside <a href="' + expectedSrc + '">').toBe(true);
+      expect(/^\s*<\/a>/.test(after), 'image ' + id + ' link is closed after the image').toBe(true);
+
       const file = join(ROOT, src);
       expect(existsSync(file), src + ' exists').toBe(true);
       const buffer = readBuffer(src);
@@ -70,15 +101,19 @@ describe('025 README', () => {
       expect(buffer.readUInt32BE(16), src + ' IHDR width').toBe(1280);
     }
 
+    // 3-column grid: two <tr> rows, five centred cells and one empty cell.
+    expect(text.match(/<tr\b/gi) || []).toHaveLength(2);
+    expect(text.match(/<td align="center">/g) || []).toHaveLength(SCREENSHOT_IDS.length);
+    expect(text).toContain('<td></td>');
+    expect(text).toContain('</table>');
+
     const dir = join(ROOT, 'docs', 'screenshots');
     expect(existsSync(dir)).toBe(true);
     const files = readdirSync(dir).sort();
     const expected = SCREENSHOT_IDS.map((id) => id + '.png').sort();
     expect(files).toEqual(expected);
 
-    // No other images, inline <img>, remote image URLs or badges.
-    expect(text.match(/!\[/g) || []).toHaveLength(SCREENSHOT_IDS.length);
-    expect(text).not.toMatch(/<img\b/i);
+    // No remote image URLs or badges.
     expect(text).not.toMatch(/https?:\/\/\S+\.(?:png|jpe?g|gif|svg|webp|ico)(?:\?\S*)?/i);
     expect(text).not.toMatch(/shields\.io|badgen\.net|badge/i);
     expect(text).toContain('bun run shot -- --scene=all');

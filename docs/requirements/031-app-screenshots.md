@@ -407,31 +407,56 @@ export default {
 
 ## README, docs & guard test changes
 
-- `README.md`: add a `## Screenshots` section with exactly these five
-  repo-relative markdown images (alt text as shown), after `## Features`:
-  ```markdown
+- `README.md`: add a `## Screenshots` section after `## Features` with a
+  **3-column grid** (revised: the original full-width markdown list made the
+  1280px screenshots hard to read). Use a small HTML table, one image per cell
+  rendered at `width="280"`, each wrapped in a link to its full-size PNG and
+  followed by a short caption; keep the alt text. Two rows: `login`,
+  `yearly-report`, `monthly-report`; then `import-mapping`, `tagging-rules`
+  and an empty third cell. Exact markup:
+  ```html
   ## Screenshots
 
-  ![Buujai login](docs/screenshots/login.png)
-
-  ![Yearly spending report](docs/screenshots/yearly-report.png)
-
-  ![Monthly spending report](docs/screenshots/monthly-report.png)
-
-  ![CSV import column mapping](docs/screenshots/import-mapping.png)
-
-  ![Tagging rules](docs/screenshots/tagging-rules.png)
+  <table>
+  <tr>
+  <td align="center">
+  <a href="docs/screenshots/login.png"><img src="docs/screenshots/login.png" alt="Buujai login" width="280"></a><br>
+  Login
+  </td>
+  <td align="center">
+  <a href="docs/screenshots/yearly-report.png"><img src="docs/screenshots/yearly-report.png" alt="Yearly spending report" width="280"></a><br>
+  Yearly report
+  </td>
+  <td align="center">
+  <a href="docs/screenshots/monthly-report.png"><img src="docs/screenshots/monthly-report.png" alt="Monthly spending report" width="280"></a><br>
+  Monthly report
+  </td>
+  </tr>
+  <tr>
+  <td align="center">
+  <a href="docs/screenshots/import-mapping.png"><img src="docs/screenshots/import-mapping.png" alt="CSV import column mapping" width="280"></a><br>
+  CSV import mapping
+  </td>
+  <td align="center">
+  <a href="docs/screenshots/tagging-rules.png"><img src="docs/screenshots/tagging-rules.png" alt="Tagging rules" width="280"></a><br>
+  Tagging rules
+  </td>
+  <td></td>
+  </tr>
+  </table>
   ```
   Under `## Tests`, after the command block, add one short line:
   `` `bun run shot -- --scene=all` regenerates the README screenshots (run `bun run e2e:install` once first); `bun run shot -- --route='#/reports/2026'` saves an ad-hoc screenshot to `tmp/shots/` for investigating UI issues. ``
-- `tests/readme.test.js`: replace the "no markdown images" test with a
-  screenshots guard: README contains exactly the five markdown images above
-  (in order, alt text non-empty, repo-relative `docs/screenshots/<name>.png`),
-  no other `![`, no `<img>`, no external image URLs or badges; every referenced
-  file exists at `docs/screenshots/<name>.png`, starts with the PNG signature
-  `89 50 4E 47 0D 0A 1A 0A`, and its IHDR width is `1280`; `docs/screenshots/`
-  contains exactly those five files. Add `shot` to the package.json scripts
-  check.
+- `tests/readme.test.js`: keep the screenshots guard but adapt it to the grid:
+  README contains **no** markdown images (`![`), and exactly five `<img>`
+  tags in the order `login`, `yearly-report`, `monthly-report`,
+  `import-mapping`, `tagging-rules`, each with `src` = the repo-relative
+  `docs/screenshots/<id>.png`, non-empty `alt`, and `width="280"`; each image
+  is wrapped in an `<a href>` pointing at the same `docs/screenshots/<id>.png`;
+  no other `<img>`, no external image URLs or badges; every referenced file
+  exists, starts with the PNG signature `89 50 4E 47 0D 0A 1A 0A`, and its IHDR
+  width is `1280`; `docs/screenshots/` contains exactly those five files.
+  Keep the `shot` package.json scripts check.
 - `docs/requirements/025-readme.md`: add a "Revised by 031" note (README now
   has five local screenshots; remote image/badge ban stays) and mark the
   no-images non-goal superseded.
@@ -531,11 +556,14 @@ export default {
       (covered by `tests/screens/shot.test.js`)
 - [ ] `[unit]` Given `README.md`, `docs/screenshots/` and
       `package.json`, then `package.json.scripts.shot` exists; README
-      references exactly the five `docs/screenshots/<id>.png` markdown images
-      in order with non-empty alt text, has no other `![`, no `<img>`, no
-      remote image URLs or badge references; every referenced file exists,
-      starts with the PNG signature and has IHDR width `1280`;
-      `docs/screenshots/` contains exactly those five files; README mentions
+      contains no markdown images and exactly the five
+      `docs/screenshots/<id>.png` `<img>` tags in a 3-column HTML table, in
+      order (`login`, `yearly-report`, `monthly-report`, `import-mapping`,
+      `tagging-rules`), each with non-empty alt text and `width="280"`, each
+      wrapped in a link to the same full-size PNG; no other `<img>`, no remote
+      image URLs or badge references; every referenced file exists, starts
+      with the PNG signature and has IHDR width `1280`; `docs/screenshots/`
+      contains exactly those five files; README mentions
       `bun run shot -- --scene=all`.
       (covered by `tests/readme.test.js`)
 - [ ] `[unit]` Given the shot CLI, when given `--db=...` or any unknown flag,
@@ -571,9 +599,11 @@ export default {
       unchanged and `docs/screenshots/` files are unchanged.
       (covered by scenario `screenshots`)
 - [ ] `[browser-manual]` Given the README rendered locally/GitHub, the human
-      confirms the five screenshots display in order and clearly show the
-      login form, yearly report (charts + month table), monthly report, CSV
-      import mapping, and tagging rules, with only fictional demo data.
+      confirms the five screenshots display as a readable 3-column grid
+      (280px thumbnails with captions, clicking opens the full-size PNG) and
+      clearly show the login form, yearly report (charts + month table),
+      monthly report, CSV import mapping, and tagging rules, with only
+      fictional demo data.
 - [ ] `[unit]` Full `bun test` passes.
 
 ## Browser acceptance tests
