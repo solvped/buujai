@@ -118,7 +118,7 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
 │   ├── workflows/deploy.yml  # CI (bun test) + Fly deploy on main (026, 027)
 │   └── dependabot.yml        # weekly bun/actions/docker updates (026)
 ├── Dockerfile           # single-stage Fly image, pinned oven/bun:X.Y.Z@sha256:... (019, 027)
-├── .dockerignore        # excludes dev-only/bench/tests/bun.lock/scripts; keeps src/client/vendor in context (019, 027)
+├── .dockerignore        # excludes dev-only/bench/tests/CI/.github/secrets/lockfile/scripts and nested **/*.sqlite*/**/*.csv; keeps src/client/vendor in context (019, 027)
 ├── fly.toml             # Fly.io app config: single Machine + /data volume (019)
 ├── src/
 │   ├── server/          # Bun backend (ESM)
@@ -921,7 +921,12 @@ auto stop/start, `GET /api/session` health check, daily volume snapshots kept
 14 days). No build step and no runtime dependencies in the image (`bun install`
 is not run). `.dockerignore` excludes dev-only benchmark assets
 (`src/client/bench.html`, `css/bench.css`, `js/bench/`) so `/bench.html` 404s
-in production while local dev/tests are unaffected.
+in production while local dev/tests are unaffected; it also excludes nested
+local databases/CSVs (`**/*.sqlite*`, `**/*.csv`), `.github`, the root
+docs/config files the image never copies, and defensive secret/artifact
+patterns (`.env*`, `*.pem`, `*.key`, `*.log`), while keeping
+`src/client/vendor`, `src/server/cli` and
+`src/client/js/util/password-policy.json` in the build context.
 
 - **Single Machine only** — the SQLite file lives on one Machine's volume; never
   `fly scale count` > 1, never add autoscaling/processes, deploy with

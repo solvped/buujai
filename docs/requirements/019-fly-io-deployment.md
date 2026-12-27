@@ -48,6 +48,15 @@
 > build context (restoring the `bun.lock` exclusion and adding `scripts`).
 > Manual `fly deploy` runs require `bun install` first so vendor files exist in
 > the context. All other single-Machine/volume/cost rules below are unchanged.
+> Revised (build-context hardening, no image change): `.dockerignore` now
+> excludes nested local databases/CSVs (`**/*.sqlite*`, `**/*.csv` — `*` does
+> not cross `/`, so the old root-only patterns missed e.g.
+> `data/statement.csv`), `.github`, `bun.lockb`, and defensive
+> secret/artifact patterns (`.env*`, `*.pem`, `*.key`, `*.log`, `.DS_Store`,
+> `Thumbs.db`), plus the root docs/config files the `Dockerfile` never copies
+> (`README.md`, `CONTRIBUTING.md`, `LICENSE`, `fly.toml`, `.gitattributes`,
+> `.gitignore`). `src/client/vendor`, `src/server/cli` and
+> `src/client/js/util/password-policy.json` stay in the build context.
 
 ## Summary & motivation
 
@@ -265,18 +274,32 @@ CMD ["bun", "src/server/index.js"]
 
 ```
 .git
+.github
 .opencode
 .idea
 .playwright-mcp
+.env*
 node_modules
 tmp
 tests
 docs
 AGENTS.md
+README.md
+CONTRIBUTING.md
+LICENSE
+fly.toml
+.gitattributes
+.gitignore
 bun.lock
+bun.lockb
 scripts
-*.sqlite*
-*.csv
+**/*.sqlite*
+**/*.csv
+*.pem
+*.key
+*.log
+.DS_Store
+Thumbs.db
 opencode.jsonc
 src/client/bench.html
 src/client/css/bench.css
@@ -289,20 +312,28 @@ puts the browser files into the image (`027`). It must exist before
 `flyctl deploy` — the deploy workflow runs `bun install --frozen-lockfile
 --production` (root `postinstall` generates vendor) on the runner first, and
 manual deploys must run `bun install` (or `bun scripts/sync-vendor.js`) first.
-`bun.lock` and `scripts` are excluded because the Dockerfile never runs `bun
-install` or the sync script; `node_modules` is excluded so local
-dependencies are never uploaded.
+`bun.lock` (and the legacy `bun.lockb`) and `scripts` are excluded because the
+Dockerfile never runs `bun install` or the sync script; `node_modules` is
+excluded so local dependencies are never uploaded. `src/server/cli` (operator
+CLI shipped in the image, `028`) and `src/client/js/util/password-policy.json`
+(shared by server and client) must also stay in the context.
 
 Rationale: `fly deploy` uploads the **entire build context** (filtered by
 `.dockerignore`) to Fly's remote builder, even though the `Dockerfile` only
-`COPY`s `package.json` and `src`. Excluding `*.sqlite*` and `*.csv` keeps local
-databases and personal CSV statements (e.g. git-ignored `statement.csv`) off
-the builder; `.opencode`, `.idea`, `.playwright-mcp`, `docs/`, `tests/`, and
-`AGENTS.md` are local editor/agent state and project docs with no reason to be
-uploaded (they remain tracked in git). The list also keeps the context small
-and removes the dev-only benchmark page (which writes synthetic records into
-the signed-in account's vault) from production. Local `bun run dev`/`bun
-test`/bench/e2e still serve/load these files from the repo.
+`COPY`s `package.json` and `src`. `**/*.sqlite*` and `**/*.csv` (with `**`,
+because in `.dockerignore` a leading `*` does not cross `/`) keep local
+databases and personal CSV statements — e.g. git-ignored `statement.csv` or a
+nested `data/statement.csv` — off the builder. `.env*`, `*.pem`, `*.key` and
+`*.log` are defensive: no such files exist in the repo today, but a stray local
+secret must never leave the machine. `.opencode`, `.idea`, `.playwright-mcp`,
+`.github/`, `docs/`, `tests/`, `AGENTS.md` and the root docs/config files
+(`README.md`, `CONTRIBUTING.md`, `LICENSE`, `fly.toml`, `.gitattributes`,
+`.gitignore`) are local editor/agent state, CI config and project docs with no
+reason to be uploaded (they remain tracked in git and are never `COPY`ed). The
+list also keeps the context small and removes the dev-only benchmark page
+(which writes synthetic records into the signed-in account's vault) from
+production. Local `bun run dev`/`bun test`/bench/e2e still serve/load these
+files from the repo.
 
 ### `fly.toml`
 
@@ -503,11 +534,17 @@ Tag every criterion with its verification tier.
       `CMD ["bun", "src/server/index.js"]`, and contains no package-install
       command, no vendor stage and no `node_modules`.
 - [ ] `[unit]` `.dockerignore` contains `.opencode`, `.idea`,
-      `.playwright-mcp`, `node_modules`, `tests`, `docs`, `AGENTS.md`, `tmp`,
-      `*.sqlite*`, `*.csv`, `bun.lock`, `scripts`, `src/client/bench.html`,
-      `src/client/css/bench.css` and `src/client/js/bench`, and does **not**
-      exclude `src/client/vendor` (it must be uploaded in the build context,
-      `027`).
+      `.playwright-mcp`, `.github`, `.env*`, `node_modules`, `tests`, `docs`,
+      `AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `LICENSE`, `fly.toml`,
+      `.gitattributes`, `.gitignore`, `tmp`, `**/*.sqlite*`, `**/*.csv`,
+      `*.pem`, `*.key`, `*.log`, `.DS_Store`, `Thumbs.db`, `bun.lock`,
+      `bun.lockb`, `scripts`, `src/client/bench.html`, `src/client/css/bench.css`
+      and `src/client/js/bench`, and does **not** exclude `src/client/vendor`
+      (it must be uploaded in the build context, `027`), `src/server/cli` or
+      `src/client/js/util/password-policy.json`.
+- [ ] `[unit]` `.dockerignore` uses `**/*.sqlite*` and `**/*.csv` (not only the
+      root-level `*.sqlite*`/`*.csv` forms), so a nested local database or CSV
+      is excluded from the build context.
 - [ ] `[unit]` `fly.toml` sets `BUUJAI_DB = "/data/buujai.sqlite"`,
       `PORT = "3000"`, `BUUJAI_REQUIRE_DATA_VOLUME = "1"`, `internal_port =
       3000`, `force_https = true`, `auto_stop_machines = "stop"`,
