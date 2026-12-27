@@ -74,6 +74,9 @@ whose `email` is the deleted account's. This applies to self-delete and CLI
   Redaction (`011`); do not reuse it.**
 - View `views/legal.js`; templates `legal-privacy.hbs`, `legal-terms.hbs`.
 - `#auth-legal-links` under login and join; `#legal-card` in Settings.
+- Once the About modal exists (`035`), fill its `#about-legal-links` container
+  with `#about-privacy-link` (`#/legal/privacy`) and `#about-terms-link`
+  (`#/legal/terms`); until then it stays empty.
 - Join (`#/join`): unchecked `#setup-accept-policy`, `I am the age of majority where I live
   and I agree to the Terms of use and Privacy policy.` Links open in a new tab.
   The legal routes are allowed by `guardTarget` for both states.

@@ -649,13 +649,6 @@ code {
 /* Release notes & update banner (032)                                       */
 /* ------------------------------------------------------------------------- */
 
-.app-menu-version {
-  margin-left: 0.5rem;
-  color: var(--buu-muted);
-  font-size: 0.82em;
-  font-weight: 500;
-}
-
 .app-whats-new-release + .app-whats-new-release {
   margin-top: 1.25rem;
   padding-top: 1.25rem;
@@ -727,6 +720,92 @@ code {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+/* ------------------------------------------------------------------------- */
+/* About modal (035)                                                         */
+/* ------------------------------------------------------------------------- */
+
+.app-about-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.app-about-name {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.app-about-version {
+  color: var(--buu-muted);
+  font-size: 0.82rem;
+  margin: 0.35rem 0 0.6rem;
+}
+
+.app-about-description,
+.app-about-zk {
+  color: var(--buu-ink-soft);
+  margin-bottom: 0.75rem;
+}
+
+.app-about-zk {
+  background-color: var(--buu-info-soft);
+  border-radius: var(--buu-radius-field);
+  padding: 0.65rem 0.8rem;
+  font-size: 0.88rem;
+}
+
+.app-about-software-heading {
+  color: var(--buu-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin: 1rem 0 0.4rem;
+}
+
+.app-about-software-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.app-about-software-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.65rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--buu-border);
+}
+
+.app-about-software-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.app-about-software-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+  flex: 1 1 12rem;
+}
+
+.app-about-software-name {
+  font-weight: 600;
+}
+
+.app-about-software-role,
+.app-about-software-version {
+  color: var(--buu-muted);
+  font-size: 0.78rem;
+}
+
+.app-about-software-license {
+  font-size: 0.82rem;
+  white-space: nowrap;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1100,33 +1179,46 @@ code {
   box-shadow: 0 8px 18px rgba(242, 100, 34, 0.28);
 }
 
+.app-footer-links {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.app-footer-icon,
 .app-source-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 36px;
   height: 36px;
+  border: 0;
   border-radius: 10px;
+  padding: 0;
   color: var(--buu-muted);
   text-decoration: none;
   background-color: transparent;
+  cursor: pointer;
   transition: color 0.15s ease, background-color 0.15s ease;
 }
 
+.app-footer-icon:hover,
+.app-footer-icon:focus-visible,
 .app-source-link:hover,
 .app-source-link:focus-visible {
   color: var(--buu-accent-strong);
   background-color: var(--buu-accent-soft);
 }
 
+.app-footer-icon .app-icon,
 .app-source-link .app-icon {
   width: 20px;
   height: 20px;
   color: currentColor;
 }
 
-.app-sidebar-host > .app-source-link,
-#nav-source-link {
+.app-sidebar-host > .app-footer-links,
+#nav-footer-links {
   margin-top: auto;
   margin-bottom: 0.25rem;
   margin-right: 0.9rem;
@@ -1293,8 +1385,8 @@ code {
   padding-bottom: 3.5rem;
 }
 
-.auth-panel > .app-source-link,
-#auth-source-link {
+.auth-panel > .app-footer-links,
+#auth-footer-links {
   position: absolute;
   right: 1rem;
   bottom: 1rem;
@@ -1876,8 +1968,8 @@ ul.app-stepper .nav-link.active .badge {
     margin-inline: auto;
   }
 
-  .app-sidebar-host > .app-source-link,
-  #nav-source-link {
+  .app-sidebar-host > .app-footer-links,
+  #nav-footer-links {
     margin-right: 0.35rem;
   }
 

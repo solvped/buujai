@@ -27,8 +27,10 @@ define(
     './components/vault-reset-modal',
     './components/step-up',
     './components/whats-new',
+    './components/about',
     './api',
     'hbs!templates/partials/source-link',
+    'hbs!templates/partials/footer-links',
     'hbs!templates/partials/app-nav',
     'hbs!templates/partials/app-topbar',
     'hbs!templates/vault-corrupt',
@@ -53,8 +55,10 @@ define(
     vaultResetModal,
     stepUp,
     whatsNew,
+    about,
     api,
     sourceLinkTpl,
+    footerLinksTpl,
     appNavTpl,
     appTopbarTpl,
     corruptTpl,
@@ -96,7 +100,6 @@ define(
     /** @type {{mount: Function, unmount?: Function}|null} */
     var current = null;
     var lastRendered = null;
-    var lastChromeVersion = null;
     var renderSeq = 0;
     var handlingUnauthenticated = false;
     var mountElRef = null;
@@ -223,15 +226,12 @@ define(
       if (topbarEl) {
         var user = state.user || {};
         var email = user.email ? String(user.email) : '';
-        var displayVersion = state.version || whatsNew.getLatestVersion() || '';
         topbarEl.innerHTML = appTopbarTpl({
           title: meta.title,
           authenticated: state.authenticated,
           user: user,
           avatarInitial: email ? email.charAt(0).toUpperCase() : 'B',
-          version: displayVersion,
         });
-        lastChromeVersion = state.version || null;
         var logout = topbarEl.querySelector('#logout-button');
         if (logout) logout.addEventListener('click', handleLogout);
         function closeAccountMenu() {
@@ -239,14 +239,6 @@ define(
           if (menuButton) menuButton.setAttribute('aria-expanded', 'false');
           var menu = topbarEl.querySelector('.dropdown-menu');
           if (menu) menu.classList.remove('show');
-        }
-        var whatsNewLink = topbarEl.querySelector('#nav-whats-new');
-        if (whatsNewLink) {
-          whatsNewLink.addEventListener('click', function (event) {
-            if (event) event.preventDefault();
-            closeAccountMenu();
-            whatsNew.openAll();
-          });
         }
         var settingsLink = topbarEl.querySelector('#nav-settings-link');
         if (settingsLink) {
@@ -670,16 +662,10 @@ define(
           return isImportHash(hash) && importView.hasStagedBatch();
         },
       });
+      about.init();
       session.subscribe(function (state) {
         if (state.authenticated && idle.getState().active) {
           idle.setTimeoutMinutes(state.idleTimeoutMinutes);
-        }
-        if (
-          lastRendered &&
-          !isAuthPath(normalizeHash()) &&
-          (state.version || null) !== lastChromeVersion
-        ) {
-          renderChrome(normalizeHash());
         }
       });
       window.addEventListener('hashchange', function () {

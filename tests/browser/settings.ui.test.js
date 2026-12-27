@@ -26,9 +26,10 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     const env = await createEnv({ hash: '#/transactions' });
     await env.waitFor(() => env.$('#nav-user-menu'), { label: 'account menu' });
     const items = env.$$('#app-topbar .dropdown-menu .dropdown-item').map((el) => el.id);
-    expect(items).toEqual(['nav-whats-new', 'nav-settings-link', 'logout-button']);
-    expect(env.$('#nav-whats-new').textContent).toContain("What's new");
-    expect(env.$('#nav-whats-new').textContent).toContain('v0.2.0');
+    expect(items).toEqual(['nav-settings-link', 'logout-button']);
+    expect(env.$('#app-topbar #nav-whats-new')).toBeNull();
+    expect(env.$('#app-topbar #nav-whats-new-version')).toBeNull();
+    expect(env.$('#nav-whats-new').closest('#nav-footer-links')).toBeTruthy();
     expect(env.$('#nav-settings-link').textContent.trim()).toBe('Settings');
     expect(env.$$('#app-nav a.app-nav-link').length).toBe(6);
     env.click(env.$('#nav-settings-link'));

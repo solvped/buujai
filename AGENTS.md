@@ -99,10 +99,17 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
 - Every deployment must give network users a way to get the source:
   `partials/source-link.hbs` is the single place the repository URL lives — an
   icon-only link using the `#icon-github` sprite mark (`aria-label`/`title`
-  "Source code on GitHub"), rendered right-aligned: `#auth-source-link` at the
-  bottom-right of `.auth-panel` (login/setup) and `#nav-source-link` pinned to
-  the bottom-right of the sidebar. Do not duplicate the URL elsewhere, add an
-  `img/` logo file, or fetch anything from it at runtime.
+  "Source code on GitHub"). Since `035` it is the last icon in
+  `partials/footer-links.hbs`, a bottom-right footer group of three icon
+  buttons — What's new, About, GitHub source — rendered at the bottom-right
+  of `.auth-panel` on login/join (`#auth-whats-new`, `#auth-about`,
+  `#auth-source-link`) and pinned to the bottom-right of the sidebar
+  (`#nav-whats-new`, `#nav-about`, `#nav-source-link`). Do not duplicate the
+  URL elsewhere, add an `img/` logo file, or fetch anything from it at
+  runtime. Full license texts for the app and every library/runtime listed in
+  `src/client/licenses/manifest.json` are committed under
+  `src/client/licenses/` and served at `/licenses/<file>`; the About modal
+  links to them and must not add another repository URL.
 - Vendored libraries under `src/client/vendor/` and the dev dependencies keep
   their own MIT / Apache-2.0 licenses; do not strip those notices. Vendor files
   are generated from the exact-pinned MIT npm packages in `package.json`
@@ -714,14 +721,35 @@ Rules:
   `localStorage['buujai.seenRelease.v1.<userId>']` (one per account; no stored
   value = latest release only; `#/join` stores current version and sees
   nothing; closing stores current version; never stacks over other modals or a
-  staged import; `#nav-whats-new` in the account menu opens all releases and
-  shows `v<version>`). `#update-banner` (`role="status"`) shows when
+  staged import; since `035` the What's new trigger is the bottom-right footer
+  icon `#nav-whats-new`/`#auth-whats-new`, which opens all releases signed in
+  or out — no account-menu item, no version badge). `#update-banner`
+  (`role="status"`) shows when
   `session.version` differs from the loaded changelog version on the
   60 s/focus refresh; `#update-reload` calls `location.reload()` only on
   click, `#update-dismiss` hides until another version appears. Changelog
   load/parse failure or blocked `localStorage` degrades silently (popup at
   most once per page load). Rollback shows the banner only. No JSON changelog
   or second changelog copy (they would drift). See `032`.
+- **About panel, footer links & bundled licenses (`035`).** The bottom-right
+  footer group (`partials/footer-links.hbs`, order What's new, About, GitHub
+  source; see §License) is public: usable signed in (sidebar) or out (login
+  and join auth panel). `components/about.js` + `templates/about-modal.hbs`
+  render `#about-modal` from `src/client/licenses/manifest.json` (loaded via
+  the `text` plugin): app name, `v<version>` from `session.version`
+  (fallback: changelog latest), description, zero-knowledge/offline note, and
+  a **Software used** list (Buujai AGPL-3.0-or-later, the five vendored frontend
+  libraries MIT with their pinned package.json versions, Bun MIT, SQLite
+  public domain) where each license label links to the bundled full text at
+  `/licenses/<file>` (`target="_blank" rel="noopener noreferrer"`). License
+  files are committed under `src/client/licenses/` (root `LICENSE` byte-copy,
+  upstream package license files verbatim, Bun/SQLite texts) and guarded
+  against `package.json`/`node_modules`; updating a pinned browser library
+  requires refreshing its manifest version + license file. About and What's
+  new are separate modals, never stacked; both are no-ops while any other
+  modal is open. No repository URL in About; no new API endpoint or storage
+  key. `033` adds `#about-legal-links` (Privacy/Terms) when it lands. See
+  `035`.
 - **Sensitive data rules.** Never log request bodies, passwords, Secret Keys,
   DEKs, plaintext records or CSV content. Server tests may inspect
   `encrypted_records`/`data_vault` only to assert no plaintext is present.

@@ -46,6 +46,56 @@ function expectSourceLink(env, link) {
   expectIconMark(env, link);
 }
 
+function expectFooterIcon(env, button, id, action, label, iconHref) {
+  expect(button, id).toBeTruthy();
+  expect(button.tagName).toBe('BUTTON');
+  expect(button.id).toBe(id);
+  expect(button.classList.contains('app-footer-icon')).toBe(true);
+  expect(button.getAttribute('data-footer-action')).toBe(action);
+  expect(button.getAttribute('aria-label')).toBe(label);
+  expect(button.getAttribute('title')).toBe(label);
+  expect(button.textContent.trim()).toBe('');
+  const svg = button.querySelector('svg.app-icon');
+  expect(svg).toBeTruthy();
+  expect(svg.getAttribute('width')).toBe('20');
+  expect(svg.getAttribute('height')).toBe('20');
+  expect(svg.getAttribute('aria-hidden')).toBe('true');
+  expect(svg.getAttribute('focusable')).toBe('false');
+  const use = svg.querySelector('use');
+  expect(use).toBeTruthy();
+  expect(use.getAttribute('href')).toBe(iconHref);
+  expect(env.document.querySelector('#app-icon-sprite ' + iconHref)).toBeTruthy();
+}
+
+function expectFooterGroup(env, group, prefix) {
+  expect(group, prefix + ' footer group').toBeTruthy();
+  expect(group.id).toBe(prefix + '-footer-links');
+  expect(group.classList.contains('app-footer-links')).toBe(true);
+  const children = Array.prototype.slice.call(group.children);
+  expect(children.map((el) => el.id)).toEqual([
+    prefix + '-whats-new',
+    prefix + '-about',
+    prefix + '-source-link',
+  ]);
+  expectFooterIcon(
+    env,
+    group.querySelector('#' + prefix + '-whats-new'),
+    prefix + '-whats-new',
+    'whats-new',
+    "What's new",
+    '#icon-whats-new'
+  );
+  expectFooterIcon(
+    env,
+    group.querySelector('#' + prefix + '-about'),
+    prefix + '-about',
+    'about',
+    'About Buujai',
+    '#icon-info'
+  );
+  expectSourceLink(env, group.querySelector('#' + prefix + '-source-link'));
+}
+
 function expectNoGithubFetchOrImg(env) {
   expect(env.fetchLog.some((call) => /github\.com/i.test(call.url))).toBe(false);
   const imgs = Array.from(env.document.querySelectorAll('img'));
@@ -53,52 +103,52 @@ function expectNoGithubFetchOrImg(env) {
   expect(env.document.querySelectorAll('svg use[href="#icon-github"]').length).toBeGreaterThan(0);
 }
 
-describe('024 license — Source code links UI acceptance', () => {
-  test('#/login renders #auth-source-link as the last child of .auth-panel', async () => {
+describe('024/035 license — footer links and Source code UI acceptance', () => {
+  test('#/login renders #auth-footer-links as the last child of .auth-panel', async () => {
     const env = await createEnv({ hash: '#/login', db: await accountDb(), auth: false });
     await env.waitFor(() => env.$('#login-form'), { label: 'login form' });
 
     const panel = env.$('.auth-panel');
     expect(panel).toBeTruthy();
-    const link = panel.querySelector('#auth-source-link');
-    expect(link).toBeTruthy();
-    expect(panel.lastElementChild).toBe(link);
-    expect(panel.querySelector('.auth-hero #auth-source-link')).toBeNull();
+    const group = panel.querySelector('#auth-footer-links');
+    expect(group).toBeTruthy();
+    expect(panel.lastElementChild).toBe(group);
+    expect(panel.querySelector('.auth-hero #auth-footer-links')).toBeNull();
     expect(env.$('.auth-hero')?.querySelector('#auth-source-link') ?? null).toBeNull();
-    expectSourceLink(env, link);
+    expectFooterGroup(env, group, 'auth');
     await sleep(30);
     expectNoGithubFetchOrImg(env);
   });
 
-  test('#/setup renders #auth-source-link as the last child of .auth-panel', async () => {
+  test('#/setup redirects to #/join and renders #auth-footer-links as the last child of .auth-panel', async () => {
     const env = await createEnv({ hash: '#/setup', auth: false });
     await env.waitFor(() => env.$('#setup-form'), { label: 'setup form' });
 
     const panel = env.$('.auth-panel');
     expect(panel).toBeTruthy();
-    const link = panel.querySelector('#auth-source-link');
-    expect(link).toBeTruthy();
-    expect(panel.lastElementChild).toBe(link);
+    const group = panel.querySelector('#auth-footer-links');
+    expect(group).toBeTruthy();
+    expect(panel.lastElementChild).toBe(group);
     expect(env.$('.auth-hero')?.querySelector('#auth-source-link') ?? null).toBeNull();
-    expectSourceLink(env, link);
+    expectFooterGroup(env, group, 'auth');
     await sleep(30);
     expectNoGithubFetchOrImg(env);
   });
 
-  test('authenticated shell renders #nav-source-link as the last child of #app-nav across route changes', async () => {
+  test('authenticated shell renders #nav-footer-links at the end of #app-nav across route changes', async () => {
     const env = await createEnv({ hash: '#/reports' });
     await env.waitFor(() => env.$('#report-year'), { label: 'reports view' });
-    const link = await env.waitFor(() => env.$('#app-nav #nav-source-link'), {
-      label: 'nav source link',
+    const group = await env.waitFor(() => env.$('#app-nav #nav-footer-links'), {
+      label: 'nav footer links',
     });
-    expectSourceLink(env, link);
+    expectFooterGroup(env, group, 'nav');
 
     const nav = env.$('#app-nav');
     const navEl = nav.querySelector('nav.app-nav');
     expect(navEl).toBeTruthy();
-    expect(nav.lastElementChild).toBe(link);
+    expect(nav.lastElementChild).toBe(group);
     const children = Array.prototype.slice.call(nav.children);
-    expect(children.indexOf(link)).toBeGreaterThan(children.indexOf(navEl));
+    expect(children.indexOf(group)).toBeGreaterThan(children.indexOf(navEl));
 
     await env.goto('#/transactions');
     await env.waitFor(
@@ -107,11 +157,11 @@ describe('024 license — Source code links UI acceptance', () => {
         env.$('#app-topbar-title').textContent.trim() === 'Transactions',
       { label: 'transactions route rendered' }
     );
-    const afterNav = await env.waitFor(() => env.$('#app-nav #nav-source-link'), {
-      label: 'nav source link after route change',
+    const afterGroup = await env.waitFor(() => env.$('#app-nav #nav-footer-links'), {
+      label: 'nav footer links after route change',
     });
-    expectSourceLink(env, afterNav);
-    expect(env.$('#app-nav').lastElementChild).toBe(afterNav);
+    expectFooterGroup(env, afterGroup, 'nav');
+    expect(env.$('#app-nav').lastElementChild).toBe(afterGroup);
     await sleep(30);
     expectNoGithubFetchOrImg(env);
   });

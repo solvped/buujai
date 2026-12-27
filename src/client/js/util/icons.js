@@ -26,6 +26,8 @@ define(function () {
     'logout',
     'inbox',
     'calendar',
+    'info',
+    'whats-new',
     'github',
   ];
 
@@ -131,6 +133,22 @@ define(function () {
       '>' +
       '<rect x="3" y="5" width="18" height="16" rx="2"/>' +
       '<path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/>' +
+      '</symbol>',
+    info:
+      '<symbol id="icon-info" viewBox="0 0 24 24" ' +
+      STROKE_ATTRS +
+      '>' +
+      '<circle cx="12" cy="12" r="9"/>' +
+      '<path d="M12 11v5"/>' +
+      '<path d="M12 7.5v.01"/>' +
+      '</symbol>',
+    'whats-new':
+      '<symbol id="icon-whats-new" viewBox="0 0 24 24" ' +
+      STROKE_ATTRS +
+      '>' +
+      '<path d="M4 10v4a1 1 0 0 0 1 1h2l7 4V5L7 9H5a1 1 0 0 0-1 1z"/>' +
+      '<path d="M17 9a4 4 0 0 1 0 6"/>' +
+      '<path d="M19.5 6.5a8 8 0 0 1 0 11"/>' +
       '</symbol>',
     github:
       '<symbol id="icon-github" viewBox="0 0 98 96">' +

@@ -13,6 +13,11 @@
 > flex-end`) and bottom-right of `.auth-panel` (`right: 1rem`, no horizontal
 > centering). The mobile-rail centering override is removed (right-aligned at
 > all widths).
+> Revised by: `035-about-panel-and-footer-links.md` — the icon-only Source link
+> remains the single URL location and keeps its ids, but now sits last in the
+> bottom-right `partials/footer-links.hbs` icon group (What's new, About,
+> GitHub) on login/join and the sidebar, and full license texts are bundled
+> under `src/client/licenses/` for the About modal.
 > Revised by: `027-vendor-and-base-image-updates.md` — the vendored files under
 > `src/client/vendor/` are now **generated** (git-ignored) by
 > `scripts/sync-vendor.js` from the MIT-licensed npm packages declared as exact

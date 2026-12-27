@@ -1,0 +1,40 @@
+<div class="modal fade" id="about-modal" tabindex="-1" role="dialog" aria-labelledby="about-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="about-title">About Buujai</h5>
+        <button type="button" class="btn-close" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="about-app" class="app-about-app">
+          <div class="app-about-brand">
+            <span class="app-brand-mark" aria-hidden="true">B</span>
+            <span class="app-about-name">Buujai</span>
+          </div>
+          {{#if version}}<p id="about-version" class="app-about-version">v{{version}}</p>{{/if}}
+          <p class="app-about-description">Buujai is a personal budgeting web app. Import transactions from a CSV statement, tag them automatically with rules, and see your spending month by month across the year.</p>
+        </div>
+        <p class="app-about-zk">Your data is encrypted in your browser before it is sent to the server. Buujai works offline with no external fonts, CDNs or trackers.</p>
+        <section id="about-software" class="app-about-software">
+          <h6 class="app-about-software-heading">Software used</h6>
+          <div class="app-about-software-list">
+            {{#each software}}
+              <div class="app-about-software-row">
+                <div class="app-about-software-main">
+                  <span class="app-about-software-name">{{name}}</span>
+                  <span class="app-about-software-role">{{role}}</span>
+                </div>
+                {{#if versionText}}<span class="app-about-software-version">{{versionText}}</span>{{/if}}
+                <a class="app-about-software-license" href="/licenses/{{licenseFile}}" target="_blank" rel="noopener noreferrer">{{license}}</a>
+              </div>
+            {{/each}}
+          </div>
+        </section>
+        <div id="about-legal-links"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="about-close">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

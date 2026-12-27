@@ -1,7 +1,7 @@
 /**
  * Release notices (spec 032): loads the constrained-Markdown `CHANGELOG.md`
  * with the RequireJS text plugin, shows the "What's new" modal after sign-in/reload when unseen
- * releases exist, opens the full history from the account menu, and shows the
+ * releases exist, opens the full history from the footer icon, and shows the
  * reload banner when the server reports a different version.
  */
 define(
@@ -37,6 +37,8 @@ define(
       dismissedVersion: null,
       modalListenerDoc: null,
       hiddenHandler: null,
+      clickListenerDoc: null,
+      clickHandler: null,
       unsubscribeSession: null,
       canAutoOpen: null,
       suppressAutoOpen: null,
@@ -231,8 +233,34 @@ define(
       var doc = getDocument();
       if (!doc) return false;
       if (doc.getElementById('recovery-kit-modal')) return true;
+      if (doc.getElementById('about-modal')) return true;
+      if (doc.getElementById('whats-new-modal')) return true;
       if (doc.querySelector('.modal.show')) return true;
       return false;
+    }
+
+    function findFooterTrigger(node, action) {
+      var current = node;
+      while (current) {
+        if (typeof current.getAttribute === 'function') {
+          if (current.getAttribute('data-footer-action') === action) return current;
+        }
+        current = current.parentNode || current.parentElement || null;
+      }
+      return null;
+    }
+
+    function ensureClickListener() {
+      var doc = getDocument();
+      if (!doc || state.clickListenerDoc === doc) return;
+      state.clickListenerDoc = doc;
+      state.clickHandler = function (event) {
+        var trigger = findFooterTrigger(event && event.target, 'whats-new');
+        if (!trigger) return;
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        openAll();
+      };
+      doc.addEventListener('click', state.clickHandler);
     }
 
     function ensureHiddenListener() {
@@ -336,9 +364,7 @@ define(
       }
       if (!state.changelogVersion || state.releases.length === 0) return null;
       if (state.modalEl || hasOpenModal()) return null;
-      var userId = currentUserId();
-      if (!userId) return null;
-      return openModal(release.selectAllReleases(state.releases), userId);
+      return openModal(release.selectAllReleases(state.releases), currentUserId());
     }
 
     /**
@@ -352,6 +378,7 @@ define(
       state.suppressAutoOpen =
         typeof opts.suppressAutoOpen === 'function' ? opts.suppressAutoOpen : null;
       ensureHiddenListener();
+      ensureClickListener();
       if (state.initialized) return;
       state.initialized = true;
       state.lastSession = session.getState();
@@ -384,6 +411,15 @@ define(
       }
       state.modalListenerDoc = null;
       state.hiddenHandler = null;
+      if (state.clickListenerDoc && state.clickHandler) {
+        try {
+          state.clickListenerDoc.removeEventListener('click', state.clickHandler);
+        } catch (err) {
+          /* ignore */
+        }
+      }
+      state.clickListenerDoc = null;
+      state.clickHandler = null;
       if (typeof state.unsubscribeSession === 'function') {
         state.unsubscribeSession();
       }
