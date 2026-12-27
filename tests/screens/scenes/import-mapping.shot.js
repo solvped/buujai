@@ -3,6 +3,8 @@
  * showing the column mapping step (with an unused `Category` column) and the
  * preview.
  */
+import { DEMO_NOW } from '../lib/demo-data.js';
+
 const IMPORT_CSV = [
   'Date,Description,Category,Amount',
   '2026-03-01,Loblaws Supermarket,Groceries,-84.50',
@@ -24,6 +26,7 @@ export default {
   id: 'import-mapping',
   title: 'CSV import column mapping',
   seed: 'empty',
+  fixedNow: DEMO_NOW,
 
   /** @param {any} ctx */
   async run(ctx) {

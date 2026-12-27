@@ -1,6 +1,8 @@
 /**
  * README scene `monthly-report`: deterministic demo data, March 2026.
  */
+import { DEMO_NOW } from '../lib/demo-data.js';
+
 async function waitForCanvasPainted(ctx, selector, description) {
   await ctx.waitFor(ctx.page.locator(selector), description + ' canvas visible', {
     timeout: ctx.timeout,
@@ -30,6 +32,7 @@ export default {
   id: 'monthly-report',
   title: 'Monthly spending report',
   seed: 'demo',
+  fixedNow: DEMO_NOW,
 
   /** @param {any} ctx */
   async run(ctx) {

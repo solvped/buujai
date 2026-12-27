@@ -1,10 +1,13 @@
 /**
  * README scene `login`: fresh logged-out sign-in page (Secret Key field shown).
  */
+import { DEMO_NOW } from '../lib/demo-data.js';
+
 export default {
   id: 'login',
   title: 'Sign-in page',
   seed: 'none',
+  fixedNow: DEMO_NOW,
 
   /** @param {any} ctx */
   async run(ctx) {

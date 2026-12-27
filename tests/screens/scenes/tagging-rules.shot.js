@@ -1,10 +1,13 @@
 /**
  * README scene `tagging-rules`: deterministic demo data, 7 tagging rules.
  */
+import { DEMO_NOW } from '../lib/demo-data.js';
+
 export default {
   id: 'tagging-rules',
   title: 'Tagging rules',
   seed: 'demo',
+  fixedNow: DEMO_NOW,
 
   /** @param {any} ctx */
   async run(ctx) {

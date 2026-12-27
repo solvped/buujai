@@ -28,6 +28,16 @@ export const DEMO_EMAIL = 'demo@example.com';
 /** Fixed timestamp used where fixture helpers allow it (keeps records stable). */
 export const DEMO_CREATED_AT = '2026-01-01T00:00:00.000Z';
 
+/** Frozen process/browser clock for README scene captures (`last_seen_at`). */
+export const DEMO_NOW = '2026-03-15T09:30:00.000Z';
+
+/** Demo session `created_at` (two days before `DEMO_NOW`). */
+export const DEMO_SESSION_SIGNED_IN = '2026-03-13T09:30:00.000Z';
+
+/** Valid Firefox-on-Linux user agent stored on the README demo session. */
+export const DEMO_USER_AGENT =
+  'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0';
+
 /** Fixed tag palette (first 8 colors of the app palette). */
 export const DEMO_TAGS = [
   { name: 'Groceries', color: '#198754' },
