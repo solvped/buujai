@@ -179,7 +179,7 @@ describe('028 multi-account auth helpers', () => {
     expect(getAccountIdleTimeout(db, b.userId)).toBeNull();
     expect(getAccountIdleTimeout(db, 99999)).toBe(30);
 
-    const old = new Date(Date.now() - 120000).toISOString();
+    const old = new Date(Date.now() - 90_000).toISOString();
     db.query('UPDATE users SET last_active_at = ? WHERE id = ?').run(old, a.userId);
     db.query('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(old, a.sessionId);
     const seen = findSession(db, a.token);
