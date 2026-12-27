@@ -1,6 +1,6 @@
 /**
- * Release notices (spec 032): loads `changelog.json` with the RequireJS text
- * plugin, shows the "What's new" modal after sign-in/reload when unseen
+ * Release notices (spec 032): loads the constrained-Markdown `CHANGELOG.md`
+ * with the RequireJS text plugin, shows the "What's new" modal after sign-in/reload when unseen
  * releases exist, opens the full history from the account menu, and shows the
  * reload banner when the server reports a different version.
  */
@@ -143,7 +143,7 @@ define(
       };
       try {
         require(
-          ['text!../../changelog.json'],
+          ['text!../../CHANGELOG.md'],
           function (text) {
             settle(text);
           },

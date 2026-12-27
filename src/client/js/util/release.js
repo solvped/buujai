@@ -11,6 +11,13 @@ define(function () {
   var VERSION_RE = /^\d+\.\d+\.\d+$/;
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   var SECTIONS = ['added', 'changed', 'fixed', 'security'];
+  var RELEASE_HEADING_RE = /^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2}) — (.+)$/;
+  var SECTION_HEADINGS = {
+    '### Added': 'added',
+    '### Changed': 'changed',
+    '### Fixed': 'fixed',
+    '### Security': 'security',
+  };
   var MAX_AUTO_RELEASES = 5;
 
   /**
@@ -66,81 +73,92 @@ define(function () {
   }
 
   /**
-   * @param {unknown} value
-   * @returns {boolean}
-   */
-  function isStringArray(value) {
-    if (!Array.isArray(value)) return false;
-    for (var i = 0; i < value.length; i++) {
-      if (typeof value[i] !== 'string' || value[i].trim() === '') return false;
-    }
-    return true;
-  }
-
-  /**
-   * Validate and sanitize one changelog release entry.
-   * @param {unknown} entry
-   * @returns {{version: string, date: string, title: string, added: string[], changed: string[], fixed: string[], security: string[]}|null}
-   */
-  function normalizeRelease(entry) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
-    if (!isValidVersion(entry.version)) return null;
-    if (!isValidDate(entry.date)) return null;
-    if (
-      typeof entry.title !== 'string' ||
-      entry.title.trim() === '' ||
-      entry.title.length > 80
-    ) {
-      return null;
-    }
-    /** @type {Record<string, string[]>} */
-    var sections = {};
-    var nonEmpty = 0;
-    for (var i = 0; i < SECTIONS.length; i++) {
-      var name = SECTIONS[i];
-      if (!isStringArray(entry[name])) return null;
-      sections[name] = entry[name].slice();
-      if (sections[name].length > 0) nonEmpty++;
-    }
-    if (nonEmpty === 0) return null;
-    return {
-      version: entry.version,
-      date: entry.date,
-      title: entry.title,
-      added: sections.added,
-      changed: sections.changed,
-      fixed: sections.fixed,
-      security: sections.security,
-    };
-  }
-
-  /**
-   * Parse a changelog JSON string (or already-parsed object). Returns `null`
-   * for invalid JSON or an invalid document so callers can silently skip the
-   * release UI.
+   * Parse the constrained-Markdown `src/client/CHANGELOG.md` dialect. Returns
+   * `null` on any format violation so callers can silently skip the release UI.
    * @param {unknown} raw
    * @returns {{releases: Array<object>}|null}
    */
   function parseChangelog(raw) {
-    var parsed = raw;
-    if (typeof raw === 'string') {
-      try {
-        parsed = JSON.parse(raw);
-      } catch (err) {
-        return null;
-      }
-    }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    if (!Array.isArray(parsed.releases)) return null;
+    if (typeof raw !== 'string') return null;
+    var text = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    var lines = text.split('\n');
     var releases = [];
-    var seen = {};
-    for (var i = 0; i < parsed.releases.length; i++) {
-      var entry = normalizeRelease(parsed.releases[i]);
-      if (!entry) return null;
-      if (Object.prototype.hasOwnProperty.call(seen, entry.version)) return null;
-      seen[entry.version] = true;
-      releases.push(entry);
+    var seenVersions = {};
+    /** @type {object|null} */
+    var current = null;
+    /** @type {Record<string, boolean>} */
+    var currentSections = {};
+    /** @type {string|null} */
+    var currentSection = null;
+
+    function finishRelease() {
+      if (!current) return true;
+      var bullets = 0;
+      for (var i = 0; i < SECTIONS.length; i++) {
+        bullets += current[SECTIONS[i]].length;
+      }
+      if (bullets === 0) return false;
+      releases.push(current);
+      current = null;
+      currentSections = {};
+      currentSection = null;
+      return true;
     }
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (line.trim() === '') continue;
+
+      var heading = RELEASE_HEADING_RE.exec(line);
+      if (heading) {
+        if (!finishRelease()) return null;
+        var version = heading[1];
+        var date = heading[2];
+        var title = heading[3].trim();
+        if (!isValidVersion(version) || !isValidDate(date)) return null;
+        if (!title || title.length > 80) return null;
+        if (Object.prototype.hasOwnProperty.call(seenVersions, version)) return null;
+        seenVersions[version] = true;
+        current = {
+          version: version,
+          date: date,
+          title: title,
+          added: [],
+          changed: [],
+          fixed: [],
+          security: [],
+        };
+        currentSections = {};
+        currentSection = null;
+        continue;
+      }
+
+      // Everything before the first release heading is free-form and ignored.
+      if (!current) continue;
+
+      if (Object.prototype.hasOwnProperty.call(SECTION_HEADINGS, line)) {
+        var section = SECTION_HEADINGS[line];
+        if (currentSections[section]) return null;
+        currentSections[section] = true;
+        currentSection = section;
+        continue;
+      }
+
+      if (line.indexOf('- ') === 0) {
+        if (!currentSection) return null;
+        var bullet = line.slice(2).trim();
+        if (!bullet) return null;
+        current[currentSection].push(bullet);
+        continue;
+      }
+
+      // Any other line inside a release (wrapped continuation, unknown
+      // heading, stray text, nested list item) invalidates the document.
+      return null;
+    }
+
+    if (!finishRelease()) return null;
+    if (releases.length === 0) return null;
     releases.sort(function (a, b) {
       return compareVersions(b.version, a.version);
     });
