@@ -1,0 +1,20 @@
+{
+  "software": [
+    { "name": "Buujai", "role": "Application", "appVersion": true,
+      "license": "AGPL-3.0-or-later", "licenseFile": "agpl-3.0-or-later.txt" },
+    { "name": "Bootstrap", "role": "Frontend", "version": "5.3.9",
+      "license": "MIT", "licenseFile": "bootstrap.txt" },
+    { "name": "Chart.js", "role": "Frontend", "version": "4.6.3",
+      "license": "MIT", "licenseFile": "chart.js.txt" },
+    { "name": "Handlebars", "role": "Frontend", "version": "4.7.10",
+      "license": "MIT", "licenseFile": "handlebars.txt" },
+    { "name": "RequireJS", "role": "Frontend", "version": "2.3.8",
+      "license": "MIT", "licenseFile": "requirejs.txt" },
+    { "name": "RequireJS text plugin", "role": "Frontend", "version": "2.0.16",
+      "license": "MIT", "licenseFile": "requirejs-text.txt" },
+    { "name": "Bun", "role": "Runtime",
+      "license": "MIT", "licenseFile": "bun.txt" },
+    { "name": "SQLite", "role": "Storage",
+      "license": "Public domain", "licenseFile": "sqlite.txt" }
+  ]
+}

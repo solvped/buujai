@@ -155,8 +155,9 @@ templates `whats-new-modal.hbs`, `update-banner.hbs`. All text is escaped
 - Closing it any way stores the current version.
 - Never stacks: waits until the recovery-kit and any other modal is closed. Not
   shown over `#/import` while a batch is staged.
-- `#nav-whats-new` in the account menu opens it at any time (all releases) and
-  shows `v<version>`.
+- `#nav-whats-new` (revised by `035`: bottom-right footer icon on the sidebar,
+  plus `#auth-whats-new` on login/join) opens it at any time (all releases),
+  signed in or out; the separate About modal shows `v<version>`.
 
 **Update banner** (`#update-banner`, `role="status"`, not a modal)
 
@@ -198,7 +199,8 @@ templates `whats-new-modal.hbs`, `update-banner.hbs`. All text is escaped
 - [ ] `[browser]` Modal does not open while the recovery-kit modal is open.
 - [ ] `[browser]` Different `session.version` → `#update-banner`; dismiss hides
   it; no reload without a click.
-- [ ] `[browser]` `#nav-whats-new` opens the full list.
+- [ ] `[browser]` `#nav-whats-new` (and `#auth-whats-new` signed out, `035`)
+  opens the full list.
 
 ## Browser acceptance tests
 

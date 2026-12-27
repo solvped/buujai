@@ -80,8 +80,29 @@ describe('024 license files', () => {
     }
   });
 
-  test('source link is placed at the bottom of the auth panel and the sidebar nav', () => {
+  test('footer-links partial renders What\'s new, About and source link in order inside login, setup and nav', () => {
+    const footer = read('src/client/templates/partials/footer-links.hbs');
+    expect(footer).toContain('id="{{prefix}}-footer-links"');
+    expect(footer).toContain('class="app-footer-links"');
+    const whatsNewIndex = footer.indexOf('id="{{prefix}}-whats-new"');
+    const aboutIndex = footer.indexOf('id="{{prefix}}-about"');
+    const sourceIndex = footer.indexOf('{{> source-link id=sourceId}}');
+    expect(whatsNewIndex).toBeGreaterThan(-1);
+    expect(aboutIndex).toBeGreaterThan(whatsNewIndex);
+    expect(sourceIndex).toBeGreaterThan(aboutIndex);
+    expect(footer).toContain('data-footer-action="whats-new"');
+    expect(footer).toContain('data-footer-action="about"');
+    expect(footer).toContain('aria-label="What\'s new"');
+    expect(footer).toContain('title="What\'s new"');
+    expect(footer).toContain('aria-label="About Buujai"');
+    expect(footer).toContain('title="About Buujai"');
+    expect(footer).toContain('href="#icon-whats-new"');
+    expect(footer).toContain('href="#icon-info"');
+    expect(footer).toMatch(/<button[^>]*id="\{\{prefix\}\}-whats-new"[\s\S]*?<\/button>/);
+    expect(footer).toMatch(/<button[^>]*id="\{\{prefix\}\}-about"[\s\S]*?<\/button>/);
+
     const hero = read('src/client/templates/partials/auth-hero.hbs');
+    expect(hero).not.toContain('footer-links');
     expect(hero).not.toContain('source-link');
     expect(hero).not.toContain('#auth-source-link');
 
@@ -90,22 +111,33 @@ describe('024 license files', () => {
       const panel = /<section class="auth-panel">([\s\S]*?)<\/section>/.exec(source);
       expect(panel, rel).toBeTruthy();
       const body = panel[1].trim();
-      expect(body, rel).toMatch(/\{\{>\s*source-link id="auth-source-link"\}\}$/);
-      // The partial include follows the auth card and is the last child.
+      expect(body, rel).toMatch(
+        /\{\{>\s*footer-links\s+prefix="auth"\s+sourceId="auth-source-link"\}\}$/
+      );
       expect(body.indexOf('class="auth-card"')).toBeGreaterThan(-1);
-      expect(body.lastIndexOf('{{> source-link')).toBeGreaterThan(body.indexOf('class="auth-card"'));
+      expect(body.lastIndexOf('{{> footer-links')).toBeGreaterThan(body.indexOf('class="auth-card"'));
+      expect(body).not.toContain('{{> source-link');
     }
 
     const nav = read('src/client/templates/partials/app-nav.hbs').trim();
-    expect(nav).toMatch(/<\/nav>\s*\{\{>\s*source-link id="nav-source-link"\}\}$/);
+    expect(nav).toMatch(
+      /<\/nav>\s*\{\{>\s*footer-links\s+prefix="nav"\s+sourceId="nav-source-link"\}\}$/
+    );
+    expect(nav).not.toContain('{{> source-link');
+
+    const topbar = read('src/client/templates/partials/app-topbar.hbs');
+    expect(topbar).not.toContain('nav-whats-new');
+    expect(topbar).not.toContain('nav-whats-new-version');
   });
 
-  test('icons.js defines the icon-github sprite symbol and old img SVGs are removed', () => {
+  test('icons.js defines the github, info and whats-new sprite symbols and old img SVGs are removed', () => {
     const icons = read('src/client/js/util/icons.js');
-    expect(icons).toMatch(/ICON_NAMES\s*=\s*\[[\s\S]*?'github'[\s\S]*?\]/);
+    expect(icons).toMatch(/ICON_NAMES\s*=\s*\[[\s\S]*?'info'[\s\S]*?'whats-new'[\s\S]*?'github'[\s\S]*?\]/);
     expect(icons).toContain('<symbol id="icon-github" viewBox="0 0 98 96">');
     expect(icons).toMatch(/SYMBOLS\s*=\s*\{[\s\S]*?github:\s*[\s\S]*?fill="currentColor"/);
     expect(icons).toContain('M41.4395 69.3848C28.8066');
+    expect(icons).toContain('<symbol id="icon-info" viewBox="0 0 24 24"');
+    expect(icons).toContain('<symbol id="icon-whats-new" viewBox="0 0 24 24"');
     expect(icons).not.toContain('<clipPath');
     expect(icons).not.toContain('clip-path');
 
@@ -118,60 +150,77 @@ describe('024 license files', () => {
     expect(svgs).toEqual([]);
   });
 
-  test('app.css pins the sidebar link to the bottom-right and right-aligns the auth-panel footer', () => {
+  test('app.css pins the footer group to the bottom-right and styles footer icons like the source link', () => {
     const css = read('src/client/css/app.css');
 
     const sidebar = rule(css, '\\.app-sidebar-host');
     expect(sidebar).toMatch(/display\s*:\s*flex/);
     expect(sidebar).toMatch(/flex-direction\s*:\s*column/);
 
-    const sidebarLink = rule(css, '\\.app-sidebar-host\\s*>\\s*\\.app-source-link,\\s*#nav-source-link');
-    expect(sidebarLink).toMatch(/margin-top\s*:\s*auto/);
-    expect(sidebarLink).toMatch(/align-self\s*:\s*flex-end/);
-    expect(sidebarLink).toMatch(/margin-right\s*:\s*0\.9rem/);
-    expect(sidebarLink).not.toMatch(/margin-left\s*:/);
+    const sidebarGroup = rule(
+      css,
+      '\\.app-sidebar-host\\s*>\\s*\\.app-footer-links,\\s*#nav-footer-links'
+    );
+    expect(sidebarGroup).toMatch(/margin-top\s*:\s*auto/);
+    expect(sidebarGroup).toMatch(/align-self\s*:\s*flex-end/);
+    expect(sidebarGroup).toMatch(/margin-right\s*:\s*0\.9rem/);
+    expect(sidebarGroup).not.toMatch(/margin-left\s*:/);
 
-    const sidebarLinkBlocks = Array.from(
+    const sidebarGroupBlocks = Array.from(
       css.matchAll(
-        /\.app-sidebar-host\s*>\s*\.app-source-link,\s*#nav-source-link\s*\{([^}]*)\}/g
+        /\.app-sidebar-host\s*>\s*\.app-footer-links,\s*#nav-footer-links\s*\{([^}]*)\}/g
       ),
       (match) => match[1]
     );
-    expect(sidebarLinkBlocks.length).toBeGreaterThanOrEqual(2);
-    for (const block of sidebarLinkBlocks) {
+    expect(sidebarGroupBlocks.length).toBeGreaterThanOrEqual(2);
+    for (const block of sidebarGroupBlocks) {
       expect(block).not.toMatch(/align-self\s*:\s*center/);
       expect(block).not.toMatch(/align-self\s*:\s*flex-start/);
       expect(block).not.toMatch(/margin-left\s*:/);
     }
-    const railBlock = sidebarLinkBlocks[sidebarLinkBlocks.length - 1];
+    const railBlock = sidebarGroupBlocks[sidebarGroupBlocks.length - 1];
     expect(railBlock).toMatch(/margin-right\s*:\s*0\.35rem/);
 
     const panel = rule(css, '\\.auth-panel');
     expect(panel).toMatch(/position\s*:\s*relative/);
     expect(panel).toMatch(/padding-bottom\s*:\s*3\.5rem/);
 
-    const panelLink = rule(css, '\\.auth-panel\\s*>\\s*\\.app-source-link,\\s*#auth-source-link');
-    expect(panelLink).toMatch(/position\s*:\s*absolute/);
-    expect(panelLink).toMatch(/bottom\s*:\s*1rem/);
-    expect(panelLink).toMatch(/right\s*:\s*1rem/);
-    expect(panelLink).not.toMatch(/left\s*:/);
-    expect(panelLink).not.toMatch(/translateX/);
+    const panelGroup = rule(
+      css,
+      '\\.auth-panel\\s*>\\s*\\.app-footer-links,\\s*#auth-footer-links'
+    );
+    expect(panelGroup).toMatch(/position\s*:\s*absolute/);
+    expect(panelGroup).toMatch(/bottom\s*:\s*1rem/);
+    expect(panelGroup).toMatch(/right\s*:\s*1rem/);
+    expect(panelGroup).not.toMatch(/left\s*:/);
+    expect(panelGroup).not.toMatch(/translateX/);
 
-    const link = rule(css, '\\.app-source-link');
-    expect(link).toMatch(/display\s*:\s*inline-flex/);
-    expect(link).toMatch(/align-items\s*:\s*center/);
-    expect(link).toMatch(/justify-content\s*:\s*center/);
-    expect(link).toMatch(/width\s*:\s*36px/);
-    expect(link).toMatch(/height\s*:\s*36px/);
-    expect(link).toMatch(/border-radius\s*:\s*10px/);
-    expect(link).toMatch(/color\s*:\s*var\(--buu-muted\)/);
+    const footerGroup = rule(css, '\\.app-footer-links');
+    expect(footerGroup).toMatch(/display\s*:\s*flex/);
+    expect(footerGroup).toMatch(/gap\s*:\s*0\.15rem/);
 
-    expect(css).toMatch(/\.app-source-link:hover[^{]*\{[^}]*var\(--buu-accent-strong\)/);
-    expect(css).toMatch(/\.app-source-link:hover[^{]*\{[^}]*var\(--buu-accent-soft\)/);
+    const icon = rule(css, '\\.app-footer-icon,\\s*\\.app-source-link');
+    expect(icon).toMatch(/display\s*:\s*inline-flex/);
+    expect(icon).toMatch(/align-items\s*:\s*center/);
+    expect(icon).toMatch(/justify-content\s*:\s*center/);
+    expect(icon).toMatch(/width\s*:\s*36px/);
+    expect(icon).toMatch(/height\s*:\s*36px/);
+    expect(icon).toMatch(/border\s*:\s*0/);
+    expect(icon).toMatch(/border-radius\s*:\s*10px/);
+    expect(icon).toMatch(/padding\s*:\s*0/);
+    expect(icon).toMatch(/color\s*:\s*var\(--buu-muted\)/);
+    expect(icon).toMatch(/background-color\s*:\s*transparent/);
+
+    const hover = rule(
+      css,
+      '\\.app-footer-icon:hover,\\s*\\.app-footer-icon:focus-visible,\\s*\\.app-source-link:hover,\\s*\\.app-source-link:focus-visible'
+    );
+    expect(hover).toMatch(/color\s*:\s*var\(--buu-accent-strong\)/);
+    expect(hover).toMatch(/background-color\s*:\s*var\(--buu-accent-soft\)/);
     expect(css).not.toMatch(/\.auth-hero\s+\.app-source-link/);
   });
 
-  test('AGENTS.md has a License section with the AGPL-3.0-or-later and source-link convention', () => {
+  test('AGENTS.md has a License section with the AGPL-3.0-or-later and footer source-link convention', () => {
     const lines = read('AGENTS.md').split(/\r?\n/);
     const start = lines.findIndex((line) => line.trim() === '## License');
     expect(start).toBeGreaterThan(-1);
@@ -182,6 +231,8 @@ describe('024 license files', () => {
     expect(section).toContain('LICENSE');
     expect(section).toContain('§13');
     expect(section).toContain('partials/source-link.hbs');
+    expect(section).toContain('partials/footer-links.hbs');
+    expect(section).toContain('src/client/licenses/manifest.json');
     expect(section).toContain('#auth-source-link');
     expect(section).toContain('#nav-source-link');
     expect(section).toContain('icon-only');
