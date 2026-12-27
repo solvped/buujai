@@ -14,6 +14,18 @@ month across the year.
   it reaches the server.
 - Works offline — no external fonts, CDNs or trackers.
 
+## Screenshots
+
+![Buujai login](docs/screenshots/login.png)
+
+![Yearly spending report](docs/screenshots/yearly-report.png)
+
+![Monthly spending report](docs/screenshots/monthly-report.png)
+
+![CSV import column mapping](docs/screenshots/import-mapping.png)
+
+![Tagging rules](docs/screenshots/tagging-rules.png)
+
 ## Tech stack
 
 - Backend: Bun + `bun:sqlite`, REST API.
@@ -61,6 +73,8 @@ bun test            # unit, API and browser (happy-dom) tests
 bun run e2e         # real-browser tests (run `bun run e2e:install` once first)
 bun run bench       # optional performance benchmarks
 ```
+
+`bun run shot -- --scene=all` regenerates the README screenshots (run `bun run e2e:install` once first); `bun run shot -- --route='#/reports/2026'` saves an ad-hoc screenshot to `tmp/shots/` for investigating UI issues.
 
 ## License
 

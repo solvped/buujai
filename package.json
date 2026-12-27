@@ -15,7 +15,8 @@
     "bench": "bun tests/bench/run.bench.js",
     "accounts": "bun src/server/cli/accounts.js",
     "e2e": "PLAYWRIGHT_BROWSERS_PATH=tmp/pw-browsers bun tests/e2e/run.e2e.js",
-    "e2e:install": "PLAYWRIGHT_BROWSERS_PATH=tmp/pw-browsers bunx playwright install firefox chromium"
+    "e2e:install": "PLAYWRIGHT_BROWSERS_PATH=tmp/pw-browsers bunx playwright install firefox chromium",
+    "shot": "PLAYWRIGHT_BROWSERS_PATH=tmp/pw-browsers bun tests/screens/run.shot.js"
   },
   "dependencies": {
     "bootstrap": "5.3.9",

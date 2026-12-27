@@ -39,6 +39,7 @@ const VALID_IDS = [
   'passkey-recovery-step-up',
   'reports-charts',
   'reports-live-updates',
+  'screenshots',
   'security-headers',
   'theme-dark-mode',
   'trusted-device-key-storage',
