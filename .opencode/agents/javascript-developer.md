@@ -238,7 +238,10 @@ the API/REST conventions you must follow. Read the relevant spec in
    (that uses the user's real database); manual flows use `bun run dev`
    (`tmp/dev.sqlite`), and automated tests use in-memory SQLite only. Do not
    use an interactive browser or browser MCP — encode exploratory flows as a
-   scripted scenario in `tests/e2e/scenarios/`.
+   scripted scenario in `tests/e2e/scenarios/`. To look at the rendered app for
+   visual investigation or to regenerate README images, use `bun run shot` and
+   read the saved PNG file by path with your image-capable read tool (see
+   `AGENTS.md` §App screenshots (031)).
 6. Report what you did, which spec criteria are covered by which tests (including
    the e2e scenario ids and the `tmp/e2e-results/<runId>/` summary path), any
    deviation from the spec (and why), and any `[browser-manual]` criterion left
@@ -263,7 +266,9 @@ real CSS/layout, real Chart.js canvas pixels, downloads, unlock and the
 no-external-request rule, and writes `tmp/e2e-results/<runId>/` summaries and
 failure screenshots. Run only the ids you need with
 `bun run e2e -- --only=<id[,id...]>`. Never paste screenshots or DOM snapshots
-into the conversation, and never use an interactive browser MCP.
+into the conversation, never embed base64/`data:` image data, and never use an
+interactive browser MCP. To see a page visually, capture it with `bun run shot`
+(031) and inspect the saved PNG by path with your image-capable read tool.
 
 - Reuse `createEnv({ hash, db })` from `tests/browser/env.js`; start at the route
   under test. Reuse the same `db` to simulate a page reload.

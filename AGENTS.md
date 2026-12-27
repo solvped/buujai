@@ -92,14 +92,15 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
   to the browser and neither needing a build step. `happy-dom` backs the
   browser acceptance harness in `tests/browser/`; `playwright` (the library,
   not `@playwright/test`) backs the project-local real-browser e2e suite in
-  `tests/e2e/` — justification: `[e2e]` criteria (real CSS layout, real
-  Chart.js canvas pixels, real browser downloads, real WebCrypto unlock) cannot
-  be verified in happy-dom, and a scripted in-repo suite replaces the removed
-  Playwright MCP. Browser binaries live in `tmp/pw-browsers/` via
+  `tests/e2e/` and the screenshot CLI (`tests/screens/`, 031) — justification:
+  `[e2e]` criteria (real CSS layout, real Chart.js canvas pixels, real browser
+  downloads, real WebCrypto unlock) and visual inspection/README screenshots
+  cannot be done in happy-dom, and scripted in-repo tooling replaces the
+  removed Playwright MCP. Browser binaries live in `tmp/pw-browsers/` via
   `bun run e2e:install`. See §Browser acceptance testing, §Real-browser e2e
-  (015) and `docs/requirements/015`. `bun install` is required after a fresh
-  checkout (it generates `src/client/vendor/`) before `bun test`, `dev`,
-  `start`, e2e or bench.
+  (015), §App screenshots (031) and `docs/requirements/015`, `031`.
+  `bun install` is required after a fresh checkout (it generates
+  `src/client/vendor/`) before `bun test`, `dev`, `start`, e2e, shot or bench.
 
 ## Repository layout
 
@@ -137,12 +138,14 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
 │       └── vendor/      # GENERATED from node_modules by scripts/sync-vendor.js, git-ignored (027)
 ├── docs/
 │   ├── licenses/        # canonical license text copied to root LICENSE (024)
-│   └── requirements/    # architect specs
+│   ├── requirements/    # architect specs
+│   └── screenshots/     # committed README PNGs, exactly five (031)
 ├── tests/               # bun test files (*.test.js), incl. vendor.test.js (027)
 │   ├── bench/           # benchmark runner (*.bench.js) + lib helpers (013)
-│   └── e2e/             # real-browser runner (run.e2e.js) + scenarios (*.e2e.js) (015)
-└── tmp/                 # git-ignored ephemeral artifacts (013, 015):
-                         #   bench-results/, e2e-results/, pw-browsers/, dev.sqlite
+│   ├── e2e/             # real-browser runner (run.e2e.js) + scenarios (*.e2e.js) (015)
+│   └── screens/         # screenshot CLI (run.shot.js), lib/, scenes/*.shot.js (031)
+└── tmp/                 # git-ignored ephemeral artifacts (013, 015, 031):
+                         #   bench-results/, e2e-results/, shots/, pw-browsers/, dev.sqlite
 ```
 
 ## The single API surface (frontend <-> backend contract)
@@ -763,6 +766,47 @@ config file or HTML reporter — same pattern as the `013` bench runner.
 - **Changing scenarios/lib is a spec change** (`docs/requirements/015`); adding
   an `[e2e]` scenario in a feature spec is the normal way to extend the suite.
 
+## App screenshots (031)
+
+A dev-only screenshot CLI, `bun run shot` (`tests/screens/run.shot.js`), for
+investigating visual issues and for the README images (`031`). It is **not** a
+verification tier and not a replacement for `bun test`/`bun run e2e`.
+
+- **Self-contained & safe:** its own loopback `Bun.serve` + fresh **in-memory**
+  SQLite per capture (`tests/e2e/lib/server.js`), real client crypto fixture +
+  seeded demo account/trusted device (`tests/e2e/lib/seed.js`), headless
+  Playwright from `tmp/pw-browsers/` (Firefox default, `--browser=chromium`
+  optional). It never reads `BUUJAI_DB`, never opens a file database, has no
+  `--db` flag, and makes no external requests. Demo data is fictional
+  (`DEMO_YEAR = 2026`, CAD, ~35 transactions, 8 tags, 7 rules).
+- **Modes:** `--scene=<id[,id...]>|all` runs the five named README scenes
+  (`login`, `yearly-report`, `monthly-report`, `import-mapping`,
+  `tagging-rules`; `tests/screens/scenes/*.shot.js`) writing
+  `docs/screenshots/<id>.png` by default; `--route='#/reports/2026'` captures
+  one route to `tmp/shots/<slug>.png`; `--script=<file.js>` runs a scratch step
+  module with the e2e-style `ctx` (`page`, `open`, `waitFor`,
+  `screenshot(name)`, `seedTag/seedRule/seedTransaction/assignTag/seedRecord`,
+  `state.db`, `assert`) writing `<out-dir>/<scriptId>-<name>.png`. Common
+  flags: `--seed=demo|empty`, `--logged-out`, `--theme=light|dark`,
+  `--viewport=WxH` (default `1280x800`), `--full-page`, `--out=`,
+  `--out-dir=`, `--wait-for=`, `--wait-ms=`, `--timeout=`, `--list`.
+- **Output is paths only:** one `shot <id> -> <path> (...)` line per PNG, a
+  final `N screenshot(s) -> <dir>` line, exit `0` (even when `observed:`
+  sanitized page/console/API problem lines are printed), `1` capture failure,
+  `2` usage/missing browser. Sanitized with `sanitizeMessage`; never HTML, DOM
+  snapshots, base64 or `data:` URLs; never prints Secret Keys or passwords.
+- **README images:** `README.md` embeds exactly the five
+  `docs/screenshots/*.png` files; regenerate with
+  `bun run shot -- --scene=all` (after `bun run e2e:install` once) and commit
+  the PNGs. `tests/readme.test.js` guards the references, PNG signatures and
+  IHDR width `1280`; `tests/screens/shot.test.js` covers the CLI helpers
+  without launching a browser; the `screenshots` e2e scenario covers real
+  capture.
+- **Agent rule:** use `bun run shot` when you need to *see* the app, then read
+  the saved PNG file **by path** with an image-capable file-read tool. Do not
+  paste, embed or base64 images into messages/stdout, and do not use an
+  interactive browser or MCP.
+
 ## Agent testing workflow (015)
 
 - **Default loop is `bun test` with the narrowest scope:** run the test file
@@ -788,9 +832,12 @@ config file or HTML reporter — same pattern as the `013` bench runner.
 - **No interactive browser / no browser MCP.** Agents do not click around in a
   live browser and no Playwright MCP is configured. If an exploratory browser
   flow is needed, encode it as a scenario in `tests/e2e/scenarios/` (or a
-  happy-dom test when happy-dom suffices) and run it scripted. Never paste
-  screenshots or full DOM snapshots into the conversation; rely on assertion
-  messages and inspect saved artifacts only when needed.
+  happy-dom test when happy-dom suffices) and run it scripted. To **look at the
+  rendered app** for a visual investigation, use `bun run shot` (031:
+  `--route=...`, `--script=...`, scenes) and inspect the saved PNG file by path
+  with an image-capable file-read tool. Never paste screenshots or full DOM
+  snapshots into the conversation, and never embed base64/`data:` image data;
+  rely on assertion messages and inspect saved artifacts only when needed.
 - **Never use the user's database for testing.** `bun run start` (and bare
   `bun src/server/index.js`, default `BUUJAI_DB=buujai.sqlite`) is the user's
   real data and must not be used by agents for testing. Manual server checks
@@ -1012,6 +1059,17 @@ safe policy (last matching rule wins):
   `tmp/e2e-results/<runId>/`; see `015`/`023`). `bun run e2e:install` downloads
   Firefox and Chromium into `tmp/pw-browsers/` once; Chromium is required for
   the passkey scenarios (others run on Firefox default).
+- `bun run shot` — dev-only screenshot CLI (`031`): `-- --route='#/reports/2026'`
+  (`--seed=demo|empty`, `--logged-out`, `--wait-for=<selector>`, `--wait-ms=<n>`,
+  `--out=<file>`, `--out-dir=<dir>`, `--theme=light|dark`, `--viewport=WxH`,
+  `--full-page`, `--browser=firefox|chromium`, `--timeout=<ms>`),
+  `-- --script=<file.js>` (e2e-style ctx step module; shots to
+  `<out-dir>/<scriptId>-<name>.png`), `-- --scene=<id[,id...]>|all` (the five
+  README scenes, default out dir `docs/screenshots`), `-- --list`. Default
+  investigation output `tmp/shots/` (git-ignored). Self-contained loopback
+  server + in-memory SQLite + fictional demo data; never the real database;
+  browsers via `bun run e2e:install`. Prints PNG paths only (no image data); a
+  page error is reported as an `observed:` line, not a failure. See `031`.
 - `bun run bench` — run encryption performance benchmarks (default all
   profiles; `bun run bench -- --profile=year|heavy|extreme|scaling|smoke`,
   `--only=<ids>`, `--list`, `--no-gate`, `--budget-scale=<n>`; see `013`).

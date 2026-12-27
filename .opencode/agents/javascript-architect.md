@@ -255,7 +255,10 @@ redesign it to be DOM-testable or make it an `[e2e]` assertion; reserve
 `[browser-manual]` as a last resort.
 
 Agents do not use interactive browsers or browser MCP; test strategy and token
-discipline are defined in `AGENTS.md` §Agent testing workflow (015). Database
+discipline are defined in `AGENTS.md` §Agent testing workflow (015). To look at
+the rendered app (investigating issues or checking README images), use
+`bun run shot` (031) and read the saved PNG file by path with your
+image-capable read tool; never paste or base64-embed screenshots. Database
 separation (`start` = real `buujai.sqlite`, `dev` = `tmp/dev.sqlite`, tests =
 in-memory) is binding; specs must never require an agent or test to run against
 the user's real database.

@@ -9,6 +9,15 @@
 > authenticator (`tests/browser/webauthn-fixtures.js`) on
 > `navigator.credentials`; `auth-setup-recovery-kit` stays on password setup and
 > Firefox. & project-local browser e2e
+>
+> **Revised by `031-app-screenshots.md`** — the `bun run shot` screenshot CLI
+> lives in `tests/screens/` and reuses `tests/e2e/lib/*` helpers (server,
+> `launchBrowser`, `attachInvariants`, `seedSession`, polling, sanitization)
+> without changing the e2e runner, its flags, scenarios or artifacts. Agents may
+> capture screenshots with `bun run shot` and inspect the saved PNG files by
+> path with an image-capable file-read tool; they still never paste screenshots
+> or DOM snapshots into the conversation and never use an interactive browser
+> MCP.
 
 > Status: implemented
 > Owner: javascript-architect

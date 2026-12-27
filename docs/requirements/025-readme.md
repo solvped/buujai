@@ -13,6 +13,12 @@
 > comment in the quick-start no longer says "dev/test dependencies only":
 > install also fetches the browser libraries and generates the git-ignored
 > `src/client/vendor/` files (root `postinstall` + `scripts/sync-vendor.js`).
+> Revised by: `031-app-screenshots.md` — the README now embeds five local
+> screenshots under `docs/screenshots/` with a `## Screenshots` section and a
+> `bun run shot -- --scene=all` regeneration note. Badges, external images and
+> tracking pixels stay out. The "no markdown images" guard in
+> `tests/readme.test.js` is replaced by the screenshots guard described in
+> `031`.
 
 ## Summary & motivation
 
@@ -36,6 +42,9 @@ changed.
 ## Non-goals
 
 - No screenshots, badges, CI status, external images or tracking pixels.
+  *(Superseded in part by `031-app-screenshots.md`: five local screenshots
+  under `docs/screenshots/` are now embedded; badges, external images, remote
+  image URLs and tracking pixels remain excluded.)*
 - No architecture deep dive, API reference, data-model explanation or
   contribution guide duplication (link `CONTRIBUTING.md` / `AGENTS.md`).
 - No emojis, no marketing copy.
@@ -116,6 +125,10 @@ More details: [CONTRIBUTING.md](CONTRIBUTING.md), `AGENTS.md` and
       (covered by `tests/readme.test.js`)
 - [ ] `[unit]` Given `README.md`, it contains no markdown images (`![`) and no
       remote/badge image URLs. (covered by `tests/readme.test.js`)
+      *(Revised by `031-app-screenshots.md`: replaced by the guard that allows
+      exactly the five `docs/screenshots/<id>.png` local images, validates
+      their PNG signature/width, and still forbids any other image or remote/
+      badge image URL.)*
 - [ ] `[unit]` Full `bun test` passes.
 
 ## Browser acceptance tests
