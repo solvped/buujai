@@ -1,6 +1,6 @@
 # 034 — Empty report series states
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Branch: `investigate/no-income-reports` (reproduced with `bun run shot`, 031)
 > Depends on: `003-reporting.md` (report data/aggregation unchanged),
