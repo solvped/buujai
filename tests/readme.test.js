@@ -11,6 +11,7 @@ const SCREENSHOT_IDS = [
   'monthly-report',
   'import-mapping',
   'tagging-rules',
+  'account-settings',
 ];
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -48,13 +49,13 @@ describe('025 README', () => {
     }
   });
 
-  test('README.md embeds exactly the five local screenshots as a 3-column 280px table grid with valid PNGs of width 1280', () => {
+  test('README.md embeds exactly the six local screenshots as a 3-column 280px table grid with valid 1280x1200 PNGs', () => {
     const text = read('README.md');
     // No markdown images at all.
     expect(text).not.toContain('![');
 
     const imgTags = Array.from(text.matchAll(/<img\b[^>]*>/gi));
-    expect(imgTags, 'exactly five <img> tags').toHaveLength(SCREENSHOT_IDS.length);
+    expect(imgTags, 'exactly six <img> tags').toHaveLength(SCREENSHOT_IDS.length);
     expect(text.match(/<img\b/gi) || []).toHaveLength(SCREENSHOT_IDS.length);
     const expectedAlts = [
       'Buujai login',
@@ -62,6 +63,7 @@ describe('025 README', () => {
       'Monthly spending report',
       'CSV import column mapping',
       'Tagging rules',
+      'Account settings',
     ];
 
     for (let i = 0; i < SCREENSHOT_IDS.length; i++) {
@@ -102,10 +104,10 @@ describe('025 README', () => {
       expect(buffer.readUInt32BE(20), src + ' IHDR height').toBe(1200);
     }
 
-    // 3-column grid: two <tr> rows, five centred cells and one empty cell.
+    // 3-column, 2-row grid: six centred cells and no empty cell.
     expect(text.match(/<tr\b/gi) || []).toHaveLength(2);
     expect(text.match(/<td align="center">/g) || []).toHaveLength(SCREENSHOT_IDS.length);
-    expect(text).toContain('<td></td>');
+    expect(text).not.toContain('<td></td>');
     expect(text).toContain('</table>');
 
     const dir = join(ROOT, 'docs', 'screenshots');

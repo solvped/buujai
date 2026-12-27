@@ -38,11 +38,12 @@ import { ROOT } from '../e2e/lib/artifacts.js';
 
 const TMP_BASE = fs.existsSync('/tmp/opencode') ? '/tmp/opencode' : os.tmpdir();
 const VALID_SCENE_IDS = [
-  'login',
-  'yearly-report',
-  'monthly-report',
+  'account-settings',
   'import-mapping',
+  'login',
+  'monthly-report',
   'tagging-rules',
+  'yearly-report',
 ];
 
 function expectUsage(fn, pattern) {
@@ -328,7 +329,7 @@ describe('shot CLI argument parsing', () => {
 });
 
 describe('shot CLI --list and usage paths (no browser)', () => {
-  test('--list prints the five scene id — title lines in sorted order without launching a browser', async () => {
+  test('--list prints the six scene id — title lines in sorted order without launching a browser', async () => {
     const before = buujaiDbSnapshot();
     const output = [];
     const errors = [];
@@ -345,9 +346,10 @@ describe('shot CLI --list and usage paths (no browser)', () => {
     expect(errors).toEqual([]);
     expect(launchCalled).toBe(false);
     const lines = output.join('').trim().split('\n');
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(6);
     const ids = lines.map((line) => line.split(' — ')[0]);
     expect(ids).toEqual([
+      'account-settings',
       'import-mapping',
       'login',
       'monthly-report',
@@ -449,9 +451,10 @@ describe('shot CLI --list and usage paths (no browser)', () => {
 });
 
 describe('shot scene discovery', () => {
-  test('discovers the five README scenes with non-empty titles and run functions', async () => {
+  test('discovers the six README scenes with non-empty titles and run functions', async () => {
     const scenes = await discoverScenes();
     expect(scenes.map((scene) => scene.id)).toEqual([
+      'account-settings',
       'import-mapping',
       'login',
       'monthly-report',
@@ -469,6 +472,8 @@ describe('shot scene discovery', () => {
     expect(login.seed).toBe('none');
     const yearly = scenes.find((scene) => scene.id === 'yearly-report');
     expect(yearly.seed).toBe('demo');
+    const settings = scenes.find((scene) => scene.id === 'account-settings');
+    expect(settings.seed).toBe('demo');
   });
 
   test('invalid modules, non-kebab ids and duplicate ids raise UsageError', async () => {

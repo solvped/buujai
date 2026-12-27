@@ -139,7 +139,7 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
 ├── docs/
 │   ├── licenses/        # canonical license text copied to root LICENSE (024)
 │   ├── requirements/    # architect specs
-│   └── screenshots/     # committed README PNGs, exactly five (031)
+│   └── screenshots/     # committed README PNGs, exactly six (031)
 ├── tests/               # bun test files (*.test.js), incl. vendor.test.js (027)
 │   ├── bench/           # benchmark runner (*.bench.js) + lib helpers (013)
 │   ├── e2e/             # real-browser runner (run.e2e.js) + scenarios (*.e2e.js) (015)
@@ -779,9 +779,9 @@ verification tier and not a replacement for `bun test`/`bun run e2e`.
   optional). It never reads `BUUJAI_DB`, never opens a file database, has no
   `--db` flag, and makes no external requests. Demo data is fictional
   (`DEMO_YEAR = 2026`, CAD, ~35 transactions, 8 tags, 7 rules).
-- **Modes:** `--scene=<id[,id...]>|all` runs the five named README scenes
+- **Modes:** `--scene=<id[,id...]>|all` runs the six named README scenes
   (`login`, `yearly-report`, `monthly-report`, `import-mapping`,
-  `tagging-rules`; `tests/screens/scenes/*.shot.js`) writing
+  `tagging-rules`, `account-settings`; `tests/screens/scenes/*.shot.js`) writing
   `docs/screenshots/<id>.png` by default; `--route='#/reports/2026'` captures
   one route to `tmp/shots/<slug>.png`; `--script=<file.js>` runs a scratch step
   module with the e2e-style `ctx` (`page`, `open`, `waitFor`,
@@ -790,18 +790,18 @@ verification tier and not a replacement for `bun test`/`bun run e2e`.
   flags: `--seed=demo|empty`, `--logged-out`, `--theme=light|dark`,
   `--viewport=WxH` (default `1280x800` for route/script, `1280x1200` for
   scenes), `--full-page` (route/script only; rejected with `--scene`), `--out=`,
-  `--out-dir=`, `--wait-for=`, `--wait-ms=`, `--timeout=`, `--list`. All five
-  README scenes are viewport-only `1280x1200` captures (uniform grid).
+  `--out-dir=`, `--wait-for=`, `--wait-ms=`, `--timeout=`, `--list`. All six
+  README scenes are viewport-only `1280x1200` captures (uniform 3×2 grid).
 - **Output is paths only:** one `shot <id> -> <path> (...)` line per PNG, a
   final `N screenshot(s) -> <dir>` line, exit `0` (even when `observed:`
   sanitized page/console/API problem lines are printed), `1` capture failure,
   `2` usage/missing browser. Sanitized with `sanitizeMessage`; never HTML, DOM
   snapshots, base64 or `data:` URLs; never prints Secret Keys or passwords.
-- **README images:** `README.md` embeds exactly the five
+- **README images:** `README.md` embeds exactly the six
   `docs/screenshots/*.png` files; regenerate with
   `bun run shot -- --scene=all` (after `bun run e2e:install` once) and commit
   the PNGs. `tests/readme.test.js` guards the references, PNG signatures and
-  IHDR `1280x1200` (identical for all five); `tests/screens/shot.test.js` covers the CLI helpers
+  IHDR `1280x1200` (identical for all six); `tests/screens/shot.test.js` covers the CLI helpers
   without launching a browser; the `screenshots` e2e scenario covers real
   capture.
 - **Agent rule:** use `bun run shot` when you need to *see* the app, then read
@@ -1067,7 +1067,7 @@ safe policy (last matching rule wins):
   `--full-page` (route/script only), `--browser=firefox|chromium`,
   `--timeout=<ms>`), `-- --script=<file.js>` (e2e-style ctx step module; shots
   to `<out-dir>/<scriptId>-<name>.png`), `-- --scene=<id[,id...]>|all` (the
-  five README scenes, default out dir `docs/screenshots`, uniform `1280x1200`
+  six README scenes, default out dir `docs/screenshots`, uniform `1280x1200`
   viewport captures), `-- --list`. Default
   investigation output `tmp/shots/` (git-ignored). Self-contained loopback
   server + in-memory SQLite + fictional demo data; never the real database;

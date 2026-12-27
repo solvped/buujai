@@ -13,8 +13,8 @@
 >
 > This spec adds **no product behaviour**, **no API change**, **no schema or
 > storage change**, **no UI change** and **no dependency**. It adds a dev-only
-> screenshot CLI (`bun run shot`), a deterministic demo dataset, five README
-> scenes, five committed PNGs under `docs/screenshots/`, and updates the README
+> screenshot CLI (`bun run shot`), a deterministic demo dataset, six README
+> scenes, six committed PNGs under `docs/screenshots/`, and updates the README
 > and its guard test.
 
 ## Summary & motivation
@@ -38,7 +38,7 @@ the real client crypto fixture, a seeded demo account, headless Playwright from
   shape as an e2e scenario) to seed a specific dataset, click/type, and take
   one or more screenshots — e.g. seed expenses only and capture the reports
   view with no income.
-- **README scenes:** five named scenes rendered deterministically into
+- **README scenes:** six named scenes rendered deterministically into
   `docs/screenshots/` and embedded in `README.md`.
 
 It never opens `buujai.sqlite`, never reads `BUUJAI_DB`, never prints HTML,
@@ -52,7 +52,7 @@ printed as sanitized `observed:` lines.
   captures and the named README scenes.
 - Deterministic, **uniform** README images: fixed demo dataset
   (`DEMO_YEAR = 2026`), light theme, viewport-only `1280x1200` captures for all
-  five scenes (so the README grid has equal cell sizes), `en-US`/UTC, reduced
+  six scenes (so the README grid has equal cell sizes), `en-US`/UTC, reduced
   motion, fixed browser default (headless Firefox). Route/script ad-hoc
   captures still default to `1280x800`.
 - First-class investigation workflow: output under git-ignored `tmp/shots/`,
@@ -60,7 +60,7 @@ printed as sanitized `observed:` lines.
   problems.
 - Shared deterministic fictional demo dataset (`--seed=demo`) and an empty
   account seed (`--seed=empty`) for empty states.
-- README embeds exactly five local PNGs from `docs/screenshots/` and documents
+- README embeds exactly six local PNGs from `docs/screenshots/` and documents
   how to regenerate them; `025` and `tests/readme.test.js` are updated
   accordingly.
 - Zero knowledge preserved: in-memory DB only, fictional demo data only,
@@ -155,15 +155,16 @@ tests/screens/
 │   ├── capture.js              # server/browser/context/seed/ctx/observer helpers
 │   └── scenes.js               # scene discovery (scenes/*.shot.js), same rules as 015
 ├── scenes/
+│   ├── account-settings.shot.js
 │   ├── login.shot.js
 │   ├── yearly-report.shot.js
 │   ├── monthly-report.shot.js
 │   ├── import-mapping.shot.js
 │   └── tagging-rules.shot.js
 └── shot.test.js                # unit/harness tests (no browser launched)
-docs/screenshots/               # committed README PNGs (exactly the five files)
+docs/screenshots/               # committed README PNGs (exactly the six files)
   login.png  yearly-report.png  monthly-report.png
-  import-mapping.png  tagging-rules.png
+  import-mapping.png  tagging-rules.png  account-settings.png
 ```
 
 `package.json` scripts: add
@@ -312,7 +313,7 @@ Implemented in `tests/screens/lib/capture.js`, reusing `tests/e2e/lib`:
    viewport `1280x1200`, viewport-only capture); `run(ctx)` performs its waits
    (and any extra `ctx.screenshot(name)` calls); after `run` resolves the
    runner takes the canonical viewport screenshot to `<out-dir>/<id>.png`. All
-   five scene PNGs therefore have identical `1280x1200` dimensions.
+   six scene PNGs therefore have identical `1280x1200` dimensions.
 
 ## Demo dataset (`tests/screens/lib/demo-data.js`)
 
@@ -376,10 +377,11 @@ grid has equal rows/columns).
 | `monthly-report` / `docs/screenshots/monthly-report.png` | `demo` | `#/reports/2026/03` | `#report-context` visible with text `March 2026`; `#daily-line`, `#tag-doughnut` painted canvases; `#tag-total` non-empty |
 | `import-mapping` / `docs/screenshots/import-mapping.png` | `empty` | `#/import`; `page.setInputFiles('#file-input', { name: 'demo-statement.csv', mimeType: 'text/csv', buffer })` with an inline JS string constant (header row 1: `Date,Description,Category,Amount`; ~12 fictional rows; extra `Category` column so the mapping cards show an unused column) | `#map-date`, `#map-title`, `#map-amount` visible with the suggested mapping selected; `#import-preview` has rendered content |
 | `tagging-rules` / `docs/screenshots/tagging-rules.png` | `demo` | `#/rules` | `#rules-table` visible with the 7 demo rule rows |
+| `account-settings` / `docs/screenshots/account-settings.png` | `demo` | `#/settings` | `#settings-view` visible; `#sessions-card`, `#account-settings-card` and `#appearance-card` visible; `#currency-select` selected value is `CAD` |
 
 Notes:
 
-- All five scenes render light theme, viewport-only, in the same `1280x1200`
+- All six scenes render light theme, viewport-only, in the same `1280x1200`
   viewport, so every committed PNG has identical dimensions (the README grid
   displays them all at 280px wide = equal cell heights). Scene declarations
   supply defaults; CLI flags (`--seed`, `--theme`, `--viewport`, `--browser`)
@@ -388,7 +390,7 @@ Notes:
 - The import scene's CSV is a JS string constant (never a `.csv` file:
   `.gitignore` ignores `*.csv`).
 - Scene captures must not write outside `--out-dir`; `--scene=all` with the
-  default out dir writes exactly the five `docs/screenshots/<id>.png` files.
+  default out dir writes exactly the six `docs/screenshots/<id>.png` files.
 
 ## Script mode contract
 
@@ -419,9 +421,9 @@ export default {
   **3-column grid** (revised: the original full-width markdown list made the
   1280px screenshots hard to read). Use a small HTML table, one image per cell
   rendered at `width="280"`, each wrapped in a link to its full-size PNG and
-  followed by a short caption; keep the alt text. Two rows: `login`,
-  `yearly-report`, `monthly-report`; then `import-mapping`, `tagging-rules`
-  and an empty third cell. Exact markup:
+  followed by a short caption; keep the alt text. Two full rows (3×2):
+  `login`, `yearly-report`, `monthly-report`; then `import-mapping`,
+  `tagging-rules`, `account-settings`. Exact markup:
   ```html
   ## Screenshots
 
@@ -449,25 +451,28 @@ export default {
   <a href="docs/screenshots/tagging-rules.png"><img src="docs/screenshots/tagging-rules.png" alt="Tagging rules" width="280"></a><br>
   Tagging rules
   </td>
-  <td></td>
+  <td align="center">
+  <a href="docs/screenshots/account-settings.png"><img src="docs/screenshots/account-settings.png" alt="Account settings" width="280"></a><br>
+  Account settings
+  </td>
   </tr>
   </table>
   ```
   Under `## Tests`, after the command block, add one short line:
   `` `bun run shot -- --scene=all` regenerates the README screenshots (run `bun run e2e:install` once first); `bun run shot -- --route='#/reports/2026'` saves an ad-hoc screenshot to `tmp/shots/` for investigating UI issues. ``
 - `tests/readme.test.js`: keep the screenshots guard but adapt it to the grid:
-  README contains **no** markdown images (`![`), and exactly five `<img>`
+  README contains **no** markdown images (`![`), and exactly six `<img>`
   tags in the order `login`, `yearly-report`, `monthly-report`,
-  `import-mapping`, `tagging-rules`, each with `src` = the repo-relative
-  `docs/screenshots/<id>.png`, non-empty `alt`, and `width="280"`; each image
-  is wrapped in an `<a href>` pointing at the same `docs/screenshots/<id>.png`;
-  no other `<img>`, no external image URLs or badges; every referenced file
-  exists, starts with the PNG signature `89 50 4E 47 0D 0A 1A 0A`, and its IHDR
-  is `1280x1200` (identical dimensions for all five — the grid relies on
-  uniform aspect ratios); `docs/screenshots/` contains exactly those five
-  files. Keep the `shot` package.json scripts check.
+  `import-mapping`, `tagging-rules`, `account-settings`, each with `src` = the
+  repo-relative `docs/screenshots/<id>.png`, non-empty `alt`, and
+  `width="280"`; each image is wrapped in an `<a href>` pointing at the same
+  `docs/screenshots/<id>.png`; no other `<img>`, no external image URLs or
+  badges; every referenced file exists, starts with the PNG signature
+  `89 50 4E 47 0D 0A 1A 0A`, and its IHDR is `1280x1200` (identical dimensions
+  for all six — the grid relies on uniform aspect ratios); `docs/screenshots/`
+  contains exactly those six files. Keep the `shot` package.json scripts check.
 - `docs/requirements/025-readme.md`: add a "Revised by 031" note (README now
-  has five local screenshots; remote image/badge ban stays) and mark the
+  has six local screenshots; remote image/badge ban stays) and mark the
   no-images non-goal superseded.
 - `docs/requirements/015-agent-testing-workflow.md`: add a "Revised by 031"
   note (the `bun run shot` tool lives in `tests/screens/` and reuses
@@ -493,7 +498,7 @@ export default {
   PNGs must still exist for `bun test` to pass.
 - **Page errors / failed API calls / console errors:** capture still succeeds
   and writes the PNG; each is a sanitized `observed:` line; exit 0.
-- **Uniform README grid:** all five README scenes capture the viewport at
+- **Uniform README grid:** all six README scenes capture the viewport at
   `1280x1200` (no `fullPage`), so the committed PNGs share one resolution and
   the 280px grid cells have equal heights; ad-hoc route/script captures remain
   `1280x800` by default and may opt into `--full-page`.
@@ -537,12 +542,13 @@ export default {
       1280x1200 for scenes, seed demo, timeout 30000).
       (covered by `tests/screens/shot.test.js`)
 - [ ] `[unit]` Given `main(['--list'], { stdout })`, when called, then it
-      returns `0`, prints the five scene `id — title` lines in sorted order,
+      returns `0`, prints the six scene `id — title` lines in sorted order,
       and never imports/launches Playwright or starts a server.
       (covered by `tests/screens/shot.test.js`)
 - [ ] `[unit]` Given `tests/screens/scenes/`, when discovering scenes, then it
-      returns the five ids `login`, `yearly-report`, `monthly-report`,
-      `import-mapping`, `tagging-rules` with non-empty titles and `run`
+      returns the six ids `account-settings`, `import-mapping`, `login`,
+      `monthly-report`, `tagging-rules`, `yearly-report` (sorted by file name)
+      with non-empty titles and `run`
       functions; invalid modules, duplicate ids or non-kebab ids raise a usage
       error.
       (covered by `tests/screens/shot.test.js`)
@@ -570,15 +576,16 @@ export default {
       (covered by `tests/screens/shot.test.js`)
 - [ ] `[unit]` Given `README.md`, `docs/screenshots/` and
       `package.json`, then `package.json.scripts.shot` exists; README
-      contains no markdown images and exactly the five
+      contains no markdown images and exactly the six
       `docs/screenshots/<id>.png` `<img>` tags in a 3-column HTML table, in
       order (`login`, `yearly-report`, `monthly-report`, `import-mapping`,
-      `tagging-rules`), each with non-empty alt text and `width="280"`, each
+      `tagging-rules`, `account-settings`), each with non-empty alt text and
+      `width="280"`, each
       wrapped in a link to the same full-size PNG; no other `<img>`, no remote
       image URLs or badge references; every referenced file exists, starts
       with the PNG signature and has IHDR `1280x1200` (identical dimensions for
-      all five — the grid relies on uniform aspect ratios); `docs/screenshots/`
-      contains exactly those five files; README mentions
+      all six — the grid relies on uniform aspect ratios); `docs/screenshots/`
+      contains exactly those six files; README mentions
       `bun run shot -- --scene=all`.
       (covered by `tests/readme.test.js`)
 - [ ] `[unit]` Given the shot CLI, when given `--db=...` or any unknown flag,
@@ -614,11 +621,11 @@ export default {
       unchanged and `docs/screenshots/` files are unchanged.
       (covered by scenario `screenshots`)
 - [ ] `[browser-manual]` Given the README rendered locally/GitHub, the human
-      confirms the five screenshots display as a readable, evenly aligned
-      3-column grid (280px-wide thumbnails of identical 1280x1200 images, with
-      captions; clicking opens the full-size PNG) and clearly show the login
-      form, yearly report (charts + month table), monthly report, CSV import
-      mapping, and tagging rules, with only fictional demo data.
+      confirms the six screenshots display as a readable, evenly aligned 3×2
+      grid (280px-wide thumbnails of identical 1280x1200 images, with captions;
+      clicking opens the full-size PNG) and clearly show the login form, yearly
+      report (charts + month table), monthly report, CSV import mapping,
+      tagging rules, and account settings, with only fictional demo data.
 - [ ] `[unit]` Full `bun test` passes.
 
 ## Browser acceptance tests
@@ -636,8 +643,8 @@ export default {
   and `buujai.sqlite` untouched. Assertions must not read the PNG pixels —
   the scenario is about the capture pipeline, not image content.
 - **Manual checklist (`[browser-manual]`):** open `README.md` rendered and
-  confirm the five images appear in order with the captions/alt text and show
-  the expected screens with fictional data only.
+  confirm the six images appear as an even 3×2 grid with the captions/alt text
+  and show the expected screens with fictional data only.
 
 ## Task breakdown
 
@@ -658,10 +665,10 @@ export default {
      without modifying `015` runner behaviour.
    - Add `package.json` script `shot`.
 2. **Scenes & README images**
-   - Add the five `tests/screens/scenes/*.shot.js` modules (waits per §README
+   - Add the six `tests/screens/scenes/*.shot.js` modules (waits per §README
      scenes, inline CSV string for `import-mapping`).
    - Run `bun run shot -- --scene=all` (browsers via `bun run e2e:install` if
-     needed) and commit the five PNGs under `docs/screenshots/`.
+     needed) and commit the six PNGs under `docs/screenshots/`.
 3. **Docs & guards**
    - Update `README.md` (`## Screenshots`, Tests note), `tests/readme.test.js`
      (screenshots guard, `shot` script check), `docs/requirements/025-readme.md`
@@ -679,6 +686,6 @@ export default {
 ## Open questions
 
 - None. (Decisions confirmed with the user: `bun run shot` CLI with route +
-  optional script; five README shots committed under `docs/screenshots/`;
+  optional script; six README shots committed under `docs/screenshots/`;
   deterministic fictional demo dataset; script mode for interactive
   investigation.)
