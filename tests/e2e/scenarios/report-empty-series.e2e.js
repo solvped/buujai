@@ -5,8 +5,9 @@
  */
 
 /**
- * Assert a `.report-empty-message` is horizontally and vertically centered in
- * its `.report-empty` area (within ±20px) and sits inside its card body.
+ * Assert a `.report-empty-message` is centered in its `.report-empty` body box
+ * (within ±2px), the empty box does not overflow the card content box, and the
+ * message sits inside the card.
  * @param {any} ctx
  * @param {string} cardSelector
  * @param {string} messageSelector
@@ -20,11 +21,18 @@ async function assertCenteredMessage(ctx, cardSelector, messageSelector, label) 
       const message = document.querySelector(messageSelector);
       const empty = message && message.closest('.report-empty');
       if (!card || !message || !empty) return null;
+      const cs = getComputedStyle(card);
+      const paddingTop = parseFloat(cs.paddingTop) || 0;
+      const paddingBottom = parseFloat(cs.paddingBottom) || 0;
+      const borderTop = parseFloat(cs.borderTopWidth) || 0;
+      const borderBottom = parseFloat(cs.borderBottomWidth) || 0;
       const cr = card.getBoundingClientRect();
       const mr = message.getBoundingClientRect();
       const er = empty.getBoundingClientRect();
       return {
         card: { left: cr.left, right: cr.right, top: cr.top, bottom: cr.bottom },
+        contentTop: cr.top + paddingTop + borderTop,
+        contentBottom: cr.bottom - paddingBottom - borderBottom,
         message: { left: mr.left, right: mr.right, top: mr.top, bottom: mr.bottom },
         empty: { left: er.left, right: er.right, top: er.top, bottom: er.bottom },
       };
@@ -42,11 +50,11 @@ async function assertCenteredMessage(ctx, cardSelector, messageSelector, label) 
     label + ' message has a non-zero bounding box'
   );
   ctx.assert.ok(
-    Math.abs(msgCenterX - emptyCenterX) <= 20,
+    Math.abs(msgCenterX - emptyCenterX) <= 2,
     label + ' message is horizontally centered (delta ' + Math.abs(msgCenterX - emptyCenterX) + 'px)'
   );
   ctx.assert.ok(
-    Math.abs(msgCenterY - emptyCenterY) <= 20,
+    Math.abs(msgCenterY - emptyCenterY) <= 2,
     label + ' message is vertically centered (delta ' + Math.abs(msgCenterY - emptyCenterY) + 'px)'
   );
   ctx.assert.ok(
@@ -55,6 +63,19 @@ async function assertCenteredMessage(ctx, cardSelector, messageSelector, label) 
       metrics.message.top >= metrics.card.top - 1 &&
       metrics.message.bottom <= metrics.card.bottom + 1,
     label + ' message is inside the card'
+  );
+  ctx.assert.ok(
+    metrics.empty.top >= metrics.contentTop - 0.5,
+    label + ' empty box starts inside the card content box (' + metrics.empty.top + ' vs ' + metrics.contentTop + ')'
+  );
+  ctx.assert.ok(
+    metrics.empty.bottom <= metrics.contentBottom + 0.5,
+    label +
+      ' empty box does not overflow the card content box (' +
+      metrics.empty.bottom +
+      ' > ' +
+      metrics.contentBottom +
+      ')'
   );
 }
 
