@@ -152,7 +152,7 @@ describe('017 theme — browser acceptance', () => {
 
   test('reports charts update palette colors in place on theme change and auth pages follow theme', async () => {
     const db = openDatabase(':memory:');
-    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Shop', amountMinor: -4210 });
+    await seedTransaction(db, { occurredOn: YEAR + '-10-05', title: 'Shop', amountMinor: -4210 });
     const env = await createEnv({ hash: '#/reports/' + YEAR, db });
     await env.waitFor(() => env.$('#monthly-bar') && env.$('#tag-doughnut'), { label: 'report charts' });
     const bar = env.Chart.instances.find((c) => c.type === 'bar');
@@ -240,7 +240,7 @@ describe('017 currency & account settings — browser acceptance', () => {
   test('account without account_settings shows CAD/30 and ignores stored transaction currency', async () => {
     const db = openDatabase(':memory:');
     await seedTransaction(db, {
-      occurredOn: YEAR + '-03-05',
+      occurredOn: YEAR + '-10-05',
       title: 'Legacy Euro',
       amountMinor: -123456,
       currency: 'EUR',
@@ -266,7 +266,7 @@ describe('017 currency & account settings — browser acceptance', () => {
 
   test('changing currency persists one encrypted record, sends no plaintext currency, toasts and reformats views', async () => {
     const db = openDatabase(':memory:');
-    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Pay', amountMinor: -123456, currency: 'EUR' });
+    await seedTransaction(db, { occurredOn: YEAR + '-10-05', title: 'Pay', amountMinor: -123456, currency: 'EUR' });
     const env = await createEnv({ hash: '#/settings', db });
     await env.waitFor(() => env.$('#currency-select'), { label: 'currency select' });
     const callsBefore = env.fetchLog.length;

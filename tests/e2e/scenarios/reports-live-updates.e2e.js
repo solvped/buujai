@@ -44,13 +44,13 @@ export default {
     await ctx.seedSession();
     const groceries = await ctx.seedTag(db, 'groceries');
     const taggedExpense = await ctx.seedTransaction(db, {
-      occurredOn: '2026-03-05',
+      occurredOn: '2026-10-05',
       title: 'Supermarket run',
       amountMinor: -4210,
     });
     await ctx.assignTag(db, taggedExpense, groceries, 'manual');
     const taggedIncome = await ctx.seedTransaction(db, {
-      occurredOn: '2026-03-10',
+      occurredOn: '2026-10-10',
       title: 'Salary payment',
       amountMinor: 500000,
     });

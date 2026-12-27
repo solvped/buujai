@@ -37,6 +37,7 @@ const VALID_IDS = [
   'modal-autofocus',
   'passkey-passwordless-login',
   'passkey-recovery-step-up',
+  'report-empty-series',
   'reports-charts',
   'reports-live-updates',
   'screenshots',

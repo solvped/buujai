@@ -54,8 +54,8 @@ export default {
       amountMinor: -1250,
     });
     await ctx.seedTransaction(db, {
-      occurredOn: '2026-04-02',
-      title: 'April bill',
+      occurredOn: '2026-10-02',
+      title: 'October bill',
       amountMinor: -100000,
     });
     await ctx.assignTag(db, marchGroceries, tag, 'manual');

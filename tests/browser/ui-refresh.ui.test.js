@@ -29,9 +29,9 @@ function activeDoughnut(env) {
 async function reportDb() {
   const db = openDatabase(':memory:');
   const tag = await seedTag(db, 'groceries', '#198754');
-  const tx = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -4210 });
+  const tx = await seedTransaction(db, { occurredOn: YEAR + '-10-05', title: 'REWE', amountMinor: -4210 });
   await assignTag(db, tx, tag, 'manual');
-  await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Salary', amountMinor: 500000 });
+  await seedTransaction(db, { occurredOn: YEAR + '-10-06', title: 'Salary', amountMinor: 500000 });
   return { db, tag, tx };
 }
 
