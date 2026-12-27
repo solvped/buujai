@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,6 +74,58 @@ function runLines(text) {
     .map((match) => match[1]);
 }
 
+function runBodies(text) {
+  const lines = text.split(/\r?\n/);
+  const bodies = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i].match(/^(\s*)(?:-\s*)?run:\s*(.*)$/);
+    if (!match) continue;
+    const indent = match[1].length;
+    const first = match[2].trim();
+    const body = [];
+    if (first && !/^[|>][+-]?$/.test(first)) {
+      bodies.push(first);
+      continue;
+    }
+    for (let j = i + 1; j < lines.length; j += 1) {
+      if (lines[j].trim() === '') {
+        body.push('');
+        continue;
+      }
+      const ind = (lines[j].match(/^(\s*)/) || [''])[0].length;
+      if (ind <= indent) break;
+      body.push(lines[j].trim());
+      i = j;
+    }
+    bodies.push(body.join('\n'));
+  }
+  return bodies;
+}
+
+function stepBlocks(job) {
+  const lines = job.split(/\r?\n/);
+  const starts = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (/^      -\s/.test(lines[i])) starts.push(i);
+  }
+  return starts.map((start, idx) => {
+    const end = idx + 1 < starts.length ? starts[idx + 1] : lines.length;
+    return lines.slice(start, end).join('\n');
+  });
+}
+
+function properties(text) {
+  const map = new Map();
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq === -1) continue;
+    map.set(trimmed.slice(0, eq).trim(), trimmed.slice(eq + 1).trim());
+  }
+  return map;
+}
+
 function dependabotEntries(text) {
   const parts = text.split(/(?=^[ \t]*-[ \t]*package-ecosystem:)/m);
   return parts.slice(1).map((part) => {
@@ -105,11 +158,13 @@ describe('workflow file & triggers', () => {
     expect(onBlock).not.toMatch(/schedule:/);
   });
 
-  test('defines exactly two jobs, test and deploy, on ubuntu-latest with read-only permissions', () => {
-    expect(jobNames(workflow)).toEqual(['test', 'deploy']);
+  test('defines exactly three jobs, test, sonar and deploy, on ubuntu-latest with read-only permissions', () => {
+    expect(jobNames(workflow)).toEqual(['test', 'sonar', 'deploy']);
     const testJob = jobBlock(workflow, 'test');
+    const sonarJob = jobBlock(workflow, 'sonar');
     const deployJob = jobBlock(workflow, 'deploy');
     expect(testJob).toMatch(/^    runs-on: ubuntu-latest\s*$/m);
+    expect(sonarJob).toMatch(/^    runs-on: ubuntu-latest\s*$/m);
     expect(deployJob).toMatch(/^    runs-on: ubuntu-latest\s*$/m);
     expect(workflow).not.toMatch(/runs-on:.*self-hosted/);
     const permissions = topLevelBlock(workflow, 'permissions');
@@ -134,7 +189,10 @@ describe('workflow file & triggers', () => {
 
   test('pins every uses: to a 40-char lowercase hex SHA with a same-line version comment', () => {
     const uses = usesLines(workflow);
-    expect(uses.length).toBeGreaterThanOrEqual(3);
+    expect(uses.length).toBeGreaterThanOrEqual(5);
+    expect(uses.some((ref) => ref.startsWith('actions/upload-artifact@'))).toBe(true);
+    expect(uses.some((ref) => ref.startsWith('actions/download-artifact@'))).toBe(true);
+    expect(uses.some((ref) => ref.startsWith('SonarSource/sonarqube-scan-action@'))).toBe(true);
     for (const ref of uses) {
       expect(ref).toMatch(/^[^@\s]+@[0-9a-f]{40}\s+#\s+v?\d[\w.-]*$/);
       const [refPart] = ref.split(/\s+/);
@@ -142,6 +200,14 @@ describe('workflow file & triggers', () => {
       expect(refPart).not.toMatch(/@master$/);
       expect(refPart).not.toMatch(/@main$/);
     }
+  });
+
+  test('contains no CI e2e, playwright install or bench commands', () => {
+    expect(workflow).not.toMatch(/bun run e2e\b/);
+    expect(workflow).not.toMatch(/bun run e2e:install/);
+    expect(workflow).not.toMatch(/playwright install/);
+    expect(workflow).not.toMatch(/bunx playwright/);
+    expect(workflow).not.toMatch(/bun run bench\b/);
   });
 });
 
@@ -159,11 +225,47 @@ describe('test job', () => {
     }
   });
 
-  test('sets bun-version 1.x and runs bun install --frozen-lockfile then bun test only', () => {
+  test('sets bun-version 1.x and runs bun install --frozen-lockfile then coverage test only', () => {
     expect(testJob).toMatch(/^\s+bun-version:\s*"1\.x"\s*$/m);
     const runs = runLines(testJob);
-    expect(runs).toEqual(['bun install --frozen-lockfile', 'bun test']);
+    expect(runs).toEqual([
+      'bun install --frozen-lockfile',
+      'bun test --coverage --coverage-reporter=text --coverage-reporter=lcov',
+    ]);
     expect(testJob).not.toMatch(/vendor:sync|sync-vendor\.js|postinstall/);
+    expect(testJob).not.toMatch(/concurrency:/);
+  });
+
+  test('ends with a SHA-pinned upload-artifact step for the coverage report', () => {
+    const steps = stepBlocks(testJob);
+    const last = steps[steps.length - 1];
+    expect(last).toBeDefined();
+    expect(last).toMatch(/uses:\s*actions\/upload-artifact@[0-9a-f]{40}\s+#\s+v?\d[\w.-]*/);
+    expect(last).toMatch(/^\s+name:\s*coverage\s*$/m);
+    expect(last).toMatch(/^\s+path:\s*coverage\/lcov\.info\s*$/m);
+    expect(last).toMatch(/^\s+if-no-files-found:\s*error\s*$/m);
+    expect(last).toMatch(/^\s+retention-days:\s*1\s*$/m);
+  });
+
+  test('has no bunfig.toml and no coverage threshold or coverage script configured in package.json', () => {
+    expect(existsSync(join(ROOT, 'bunfig.toml'))).toBe(false);
+    const pkg = JSON.parse(read('package.json'));
+    expect(pkg.scripts.test).toBe('bun test');
+    expect(pkg.scripts['test:browser']).toBe('bun test tests/browser');
+    expect(pkg.scripts.bench).toBe('bun tests/bench/run.bench.js');
+    expect(pkg.scripts.e2e).toBe('PLAYWRIGHT_BROWSERS_PATH=tmp/pw-browsers bun tests/e2e/run.e2e.js');
+    expect(pkg.scripts['e2e:install']).toBe(
+      'PLAYWRIGHT_BROWSERS_PATH=tmp/pw-browsers bunx playwright install firefox chromium',
+    );
+    expect(pkg.scripts.shot).toBe('PLAYWRIGHT_BROWSERS_PATH=tmp/pw-browsers bun tests/screens/run.shot.js');
+    expect(pkg.scripts.accounts).toBe('bun src/server/cli/accounts.js');
+    expect(pkg.scripts.dev).toBe('BUUJAI_DB=tmp/dev.sqlite bun src/server/index.js');
+    expect(pkg.scripts.start).toBe('bun src/server/index.js');
+    expect(pkg.scripts['dev:reset']).toBe('rm -f tmp/dev.sqlite');
+    expect(pkg.scripts.postinstall).toBe('bun scripts/sync-vendor.js');
+    expect(Object.values(pkg.scripts).join(' ')).not.toContain('--coverage');
+    expect(pkg).not.toHaveProperty('coverageThreshold');
+    expect(JSON.stringify(pkg)).not.toMatch(/coverageThreshold/);
   });
 
   test('checks out the test job with lfs: true and leaves the deploy job LFS-free', () => {
@@ -189,8 +291,9 @@ describe('deploy job', () => {
   const workflow = read('.github/workflows/deploy.yml');
   const deployJob = jobBlock(workflow, 'deploy');
 
-  test('needs test and deploys only on main for push or workflow_dispatch', () => {
-    expect(deployJob).toMatch(/^    needs:\s*test\s*$/m);
+  test('needs [test, sonar] and deploys only on main for push or workflow_dispatch', () => {
+    expect(deployJob).toMatch(/^    needs:\s*\[test,\s*sonar\]\s*$/m);
+    expect(deployJob).not.toMatch(/^    needs:\s*test\s*$/m);
     const ifLine = (deployJob.match(/^\s+if:\s*(.+)$/m) || [])[1] || '';
     expect(ifLine).toContain("github.ref == 'refs/heads/main'");
     expect(ifLine).toContain("github.event_name == 'push'");
@@ -204,6 +307,7 @@ describe('deploy job', () => {
     expect(deployJob).toMatch(/^\s+cancel-in-progress:\s*false\s*$/m);
     expect(workflow).not.toMatch(/cancel-in-progress:\s*true/);
     expect(jobBlock(workflow, 'test')).not.toMatch(/concurrency:/);
+    expect(jobBlock(workflow, 'sonar')).not.toMatch(/concurrency:/);
     expect((workflow.match(/^\s*concurrency:\s*$/gm) || []).length).toBe(1);
     expect(workflow.slice(0, workflow.indexOf('\njobs:'))).not.toMatch(/concurrency:/);
   });
@@ -235,6 +339,7 @@ describe('deploy job', () => {
     const runs = runLines(deployJob);
     expect(runs).toEqual(['bun install --frozen-lockfile --production', 'flyctl deploy --remote-only --ha=false']);
     expect(deployJob).not.toMatch(/vendor:sync|sync-vendor\.js|postinstall|bun run\b/);
+    expect(deployJob).not.toMatch(/sonarqube|upload-artifact|download-artifact|--coverage|bun test/);
 
     const order = [
       'actions/checkout@',
@@ -252,21 +357,30 @@ describe('deploy job', () => {
     }
   });
 
-  test('passes FLY_API_TOKEN only via step env and references no other secret', () => {
+  test('passes FLY_API_TOKEN and SONAR_TOKEN only via env and references no other secret', () => {
     expect(deployJob).toMatch(
       /^\s+FLY_API_TOKEN:\s*\$\{\{\s*secrets\.FLY_API_TOKEN\s*\}\}\s*$/m,
     );
+    const sonarJob = jobBlock(workflow, 'sonar');
+    expect(sonarJob).toMatch(
+      /^\s+SONAR_TOKEN:\s*\$\{\{\s*secrets\.SONAR_TOKEN\s*\}\}\s*$/m,
+    );
     const secretRefs = [...workflow.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1]);
     expect(secretRefs.length).toBeGreaterThan(0);
-    expect(new Set(secretRefs)).toEqual(new Set(['FLY_API_TOKEN']));
+    expect(new Set(secretRefs)).toEqual(new Set(['FLY_API_TOKEN', 'SONAR_TOKEN']));
     expect(workflow).toMatch(/^\s+env:\s*$/m);
     for (const run of runLines(workflow)) {
-      expect(run).not.toMatch(/FLY_API_TOKEN|secrets\./);
+      expect(run).not.toMatch(/FLY_API_TOKEN|SONAR_TOKEN|secrets\.|\$\{\{/);
     }
-    // Every secrets.* reference sits on an env: line, never in a run: or with: line.
+    for (const body of runBodies(workflow)) {
+      expect(body).not.toMatch(/FLY_API_TOKEN|SONAR_TOKEN|secrets\.|\$\{\{/);
+    }
+    // Every secrets.* reference sits on an env: line matching its own key, never in a run: or with: line.
     for (const line of workflow.split(/\r?\n/)) {
       if (line.includes('secrets.')) {
-        expect(line).toMatch(/^\s+[A-Z0-9_]+:\s*\$\{\{\s*secrets\.FLY_API_TOKEN\s*\}\}\s*$/);
+        expect(line).toMatch(
+          /^\s+(FLY_API_TOKEN|SONAR_TOKEN):\s*\$\{\{\s*secrets\.\1\s*\}\}\s*$/,
+        );
       }
     }
   });
@@ -278,7 +392,176 @@ describe('deploy job', () => {
     expect(workflow).not.toMatch(/--access-token\b/);
     expect(workflow).not.toMatch(/\s-t\s/);
     expect(workflow).not.toMatch(/FlyV1\s/);
-    expect(workflow).not.toMatch(/\b(?:fo1_|ghp_|ghs_|github_pat_)[A-Za-z0-9_]{8,}/);
+    expect(workflow).not.toMatch(/\b(?:fo1_|ghp_|ghs_|github_pat_|sqa_)[A-Za-z0-9_]{8,}/);
+    // The guard message is constant text and names neither token.
+    expect(workflow).toContain('SonarCloud secret is not configured; analysis is required before deploy.');
+  });
+});
+
+describe('sonar job', () => {
+  const workflow = read('.github/workflows/deploy.yml');
+  const sonarJob = jobBlock(workflow, 'sonar');
+
+  test('declares needs test, runs-on ubuntu-latest, timeout 15, no concurrency and job-level SONAR_TOKEN env', () => {
+    expect(sonarJob).toMatch(/^    name:\s*SonarCloud\s*$/m);
+    expect(sonarJob).toMatch(/^    needs:\s*test\s*$/m);
+    expect(sonarJob).toMatch(/^    runs-on:\s*ubuntu-latest\s*$/m);
+    expect(sonarJob).toMatch(/^    timeout-minutes:\s*15\s*$/m);
+    expect(sonarJob).not.toMatch(/concurrency:/);
+    expect(sonarJob).toMatch(/^    env:\s*$/m);
+    expect(sonarJob).toMatch(/^      SONAR_TOKEN:\s*\$\{\{\s*secrets\.SONAR_TOKEN\s*\}\}\s*$/m);
+  });
+
+  test('first step is the missing-secret guard outside pull requests', () => {
+    const steps = stepBlocks(sonarJob);
+    expect(steps.length).toBe(4);
+    const guard = steps[0];
+    expect(guard).toMatch(/^\s*-\s*name:\s*Require SonarCloud secret outside pull requests\s*$/m);
+    expect(guard).toMatch(
+      /^\s+if:\s*env\.SONAR_TOKEN == '' && github\.event_name != 'pull_request'\s*$/m,
+    );
+    const bodies = runBodies(guard);
+    expect(bodies.length).toBe(1);
+    expect(bodies[0]).toContain(
+      'SonarCloud secret is not configured; analysis is required before deploy.',
+    );
+    expect(bodies[0]).toMatch(/>&2/);
+    expect(bodies[0]).toMatch(/^exit 1$/m);
+  });
+
+  test('runs guard, checkout fetch-depth 0 (no LFS), download-artifact, then the scan action', () => {
+    const steps = stepBlocks(sonarJob);
+    expect(steps.length).toBe(4);
+
+    const checkout = steps[1];
+    expect(checkout).toMatch(
+      /uses:\s*actions\/checkout@[0-9a-f]{40}\s+#\s+v?\d[\w.-]*/,
+    );
+    expect(checkout).toMatch(/^\s+if:\s*env\.SONAR_TOKEN != ''\s*$/m);
+    expect(checkout).toMatch(/^\s+fetch-depth:\s*0\s*$/m);
+    expect(checkout).not.toMatch(/\blfs\s*:/);
+
+    const download = steps[2];
+    expect(download).toMatch(
+      /uses:\s*actions\/download-artifact@[0-9a-f]{40}\s+#\s+v?\d[\w.-]*/,
+    );
+    expect(download).toMatch(/^\s+if:\s*env\.SONAR_TOKEN != ''\s*$/m);
+    expect(download).toMatch(/^\s+name:\s*coverage\s*$/m);
+    expect(download).toMatch(/^\s+path:\s*coverage\s*$/m);
+
+    const scan = steps[3];
+    expect(scan).toMatch(/^\s*-\s*name:\s*SonarCloud scan\s*$/m);
+    expect(scan).toMatch(/^\s+if:\s*env\.SONAR_TOKEN != ''\s*$/m);
+    expect(scan).toMatch(
+      /uses:\s*SonarSource\/sonarqube-scan-action@[0-9a-f]{40}\s+#\s+v?\d[\w.-]*/,
+    );
+    expect(scan).toMatch(/^\s+SONAR_TOKEN:\s*\$\{\{\s*secrets\.SONAR_TOKEN\s*\}\}\s*$/m);
+  });
+
+  test('has no setup-bun, bun commands, SONAR_HOST_URL, setup-java or scan inputs', () => {
+    expect(sonarJob).not.toMatch(/oven-sh\/setup-bun/);
+    expect(sonarJob).not.toMatch(/bun install/);
+    expect(sonarJob).not.toMatch(/bun test/);
+    expect(sonarJob).not.toMatch(/SONAR_HOST_URL/);
+    expect(sonarJob).not.toMatch(/setup-java/);
+    const steps = stepBlocks(sonarJob);
+    const scan = steps[steps.length - 1];
+    expect(scan).not.toMatch(/^\s+args:\s*/m);
+    expect(scan).not.toMatch(/^\s+projectBaseDir:\s*/m);
+    expect(scan).not.toMatch(/^\s+scannerVersion:\s*/m);
+  });
+
+  test('workflow has exactly one concurrency block, inside deploy only', () => {
+    expect((workflow.match(/^\s*concurrency:\s*$/gm) || []).length).toBe(1);
+    expect(jobBlock(workflow, 'deploy')).toMatch(/^    concurrency:\s*$/m);
+    expect(jobBlock(workflow, 'test')).not.toMatch(/concurrency:/);
+    expect(sonarJob).not.toMatch(/concurrency:/);
+    expect(workflow).not.toMatch(/cancel-in-progress:\s*true/);
+  });
+});
+
+describe('sonar config', () => {
+  const configPath = join(ROOT, 'sonar-project.properties');
+  const text = read('sonar-project.properties');
+  const props = properties(text);
+
+  test('exists, is non-empty UTF-8 key=value properties with org solvped and project solvped_buujai', () => {
+    expect(existsSync(configPath)).toBe(true);
+    expect(text.trim().length).toBeGreaterThan(0);
+    expect(text.includes('\uFFFD')).toBe(false);
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      expect(trimmed).toMatch(/^[A-Za-z0-9_.-]+=.*$/);
+    }
+    expect(text).toMatch(/^sonar\.organization=solvped$/m);
+    expect(text).toMatch(/^sonar\.projectKey=solvped_buujai$/m);
+    expect(props.get('sonar.organization')).toBe('solvped');
+    expect(props.get('sonar.projectKey')).toBe('solvped_buujai');
+    expect(props.has('sonar.host.url')).toBe(false);
+    expect(text).not.toMatch(/sonar\.host\.url/);
+  });
+
+  test('declares JS analysis scope, tests and lcov coverage path', () => {
+    expect(text).toMatch(/^sonar\.sources=src,scripts$/m);
+    expect(text).toMatch(/^sonar\.inclusions=\*\*\/\*\.js$/m);
+    expect(text).toMatch(/^sonar\.exclusions=src\/client\/vendor\/\*\*$/m);
+    expect(text).toMatch(/^sonar\.tests=tests$/m);
+    expect(text).toMatch(/^sonar\.test\.inclusions=tests\/\*\*\/\*\.js$/m);
+    expect(text).toMatch(/^sonar\.javascript\.lcov\.reportPaths=coverage\/lcov\.info$/m);
+    expect(props.get('sonar.sources')).toBe('src,scripts');
+    expect(props.get('sonar.inclusions')).toBe('**/*.js');
+    expect(props.get('sonar.exclusions')).toBe('src/client/vendor/**');
+    expect(props.get('sonar.tests')).toBe('tests');
+    expect(props.get('sonar.test.inclusions')).toBe('tests/**/*.js');
+    expect(props.get('sonar.javascript.lcov.reportPaths')).toBe('coverage/lcov.info');
+  });
+
+  test('coverage exclusions exclude client, tests and scripts but not server', () => {
+    const exclusions = props.get('sonar.coverage.exclusions') || '';
+    expect(exclusions.split(',').map((part) => part.trim())).toEqual([
+      'src/client/**',
+      'tests/**',
+      'scripts/**',
+    ]);
+    expect(exclusions).not.toContain('src/server');
+  });
+
+  test('waits for the quality gate with a 300 second timeout', () => {
+    expect(text).toMatch(/^sonar\.qualitygate\.wait=true$/m);
+    expect(text).toMatch(/^sonar\.qualitygate\.timeout=300$/m);
+    expect(props.get('sonar.qualitygate.wait')).toBe('true');
+    expect(props.get('sonar.qualitygate.timeout')).toBe('300');
+  });
+
+  test('contains no credentials, token properties or template expressions', () => {
+    expect(text).not.toMatch(/sonar\.login/);
+    expect(text).not.toMatch(/sonar\.token/);
+    expect(text).not.toContain('${{');
+    expect(text).not.toMatch(/\b(?:fo1_|ghp_|ghs_|github_pat_|sqa_)[A-Za-z0-9_]{8,}/);
+  });
+});
+
+describe('repository hygiene', () => {
+  test('.gitignore ignores coverage/ and .dockerignore excludes coverage', () => {
+    const gitignore = read('.gitignore');
+    const dockerignore = read('.dockerignore');
+    expect(gitignore.split(/\r?\n/).map((line) => line.trim())).toContain('coverage/');
+    expect(dockerignore.split(/\r?\n/).map((line) => line.trim())).toContain('coverage');
+    expect(dockerignore).not.toMatch(/^coverage\/$/m);
+  });
+
+  test('no coverage/lcov.info is tracked in git', () => {
+    let tracked = '';
+    try {
+      tracked = execFileSync('git', ['ls-files', '--', 'coverage', 'coverage/lcov.info'], {
+        cwd: ROOT,
+        encoding: 'utf8',
+      });
+    } catch {
+      tracked = '';
+    }
+    expect(tracked.trim()).toBe('');
   });
 });
 
@@ -375,13 +658,33 @@ describe('dependabot config', () => {
 });
 
 describe('documentation', () => {
-  test('AGENTS.md documents workflow, dependabot and 026 while forbidding agents from deploying', () => {
+  test('AGENTS.md documents workflow, dependabot, 026 and 035 while forbidding agents from deploying', () => {
     const agents = read('AGENTS.md');
     expect(agents).toContain('.github/workflows/deploy.yml');
     expect(agents).toContain('.github/dependabot.yml');
     expect(agents).toContain('026');
-    expect(agents).toMatch(/Agents never deploy|never run `flyctl`|never run `flyctl`/);
+    expect(agents).toContain('sonar-project.properties');
+    expect(agents).toContain('SONAR_TOKEN');
+    expect(agents).toContain('SonarCloud');
+    expect(agents).toContain('035');
+    expect(agents).toContain(
+      'bun test --coverage --coverage-reporter=text --coverage-reporter=lcov',
+    );
     expect(agents).toMatch(/never run `flyctl`/);
+    expect(agents).toMatch(/trigger the workflow, or manage secrets|manage GitHub secrets/);
+    expect(agents).toMatch(/agents never create tokens, set secrets or trigger workflows/);
+  });
+
+  test('026 is revised by 035 and reflects the sonar job, coverage and deploy needs', () => {
+    const spec026 = read('docs/requirements/026-github-actions-deploy.md');
+    expect(spec026).toMatch(/Revised by: `035-sonarcloud-ci-analysis\.md`/);
+    expect(spec026).toContain('sonar-project.properties');
+    expect(spec026).toContain('SONAR_TOKEN');
+    expect(spec026).toContain(
+      'bun test --coverage --coverage-reporter=text --coverage-reporter=lcov',
+    );
+    expect(spec026).toContain('needs: [test, sonar]');
+    expect(spec026).toMatch(/Three jobs/);
   });
 
   test('019 non-goals no longer exclude GitHub Actions/CI-CD unconditionally and reference 026', () => {
