@@ -1,0 +1,50 @@
+<div class="modal fade" id="whats-new-modal" tabindex="-1" role="dialog" aria-labelledby="whats-new-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="whats-new-title">What's new</h5>
+        <button type="button" class="btn-close" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="whats-new-releases" class="app-whats-new-releases">
+          {{#each releases}}
+            <section class="app-whats-new-release" data-release-version="{{version}}">
+              <div class="app-whats-new-release-head">
+                <span class="app-whats-new-version">v{{version}}</span>
+                <span class="app-whats-new-date">{{date}}</span>
+              </div>
+              <h6 class="app-whats-new-title">{{title}}</h6>
+              {{#if added}}
+                <h6 class="app-whats-new-section-title">Added</h6>
+                <ul class="app-whats-new-list">
+                  {{#each added}}<li>{{this}}</li>{{/each}}
+                </ul>
+              {{/if}}
+              {{#if changed}}
+                <h6 class="app-whats-new-section-title">Changed</h6>
+                <ul class="app-whats-new-list">
+                  {{#each changed}}<li>{{this}}</li>{{/each}}
+                </ul>
+              {{/if}}
+              {{#if fixed}}
+                <h6 class="app-whats-new-section-title">Fixed</h6>
+                <ul class="app-whats-new-list">
+                  {{#each fixed}}<li>{{this}}</li>{{/each}}
+                </ul>
+              {{/if}}
+              {{#if security}}
+                <h6 class="app-whats-new-section-title">Security</h6>
+                <ul class="app-whats-new-list">
+                  {{#each security}}<li>{{this}}</li>{{/each}}
+                </ul>
+              {{/if}}
+            </section>
+          {{/each}}
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="whats-new-close">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

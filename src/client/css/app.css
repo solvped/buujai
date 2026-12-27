@@ -646,6 +646,90 @@ code {
 }
 
 /* ------------------------------------------------------------------------- */
+/* Release notes & update banner (032)                                       */
+/* ------------------------------------------------------------------------- */
+
+.app-menu-version {
+  margin-left: 0.5rem;
+  color: var(--buu-muted);
+  font-size: 0.82em;
+  font-weight: 500;
+}
+
+.app-whats-new-release + .app-whats-new-release {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--buu-border);
+}
+
+.app-whats-new-release-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.app-whats-new-version {
+  color: var(--buu-accent-strong);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.app-whats-new-date {
+  color: var(--buu-muted);
+  font-size: 0.78rem;
+}
+
+.app-whats-new-title {
+  font-size: 1rem;
+  font-weight: 700;
+  margin: 0.2rem 0 0.6rem;
+}
+
+.app-whats-new-section-title {
+  color: var(--buu-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin: 0.75rem 0 0.25rem;
+}
+
+.app-whats-new-list {
+  padding-left: 1.15rem;
+  margin: 0;
+  color: var(--buu-ink-soft);
+}
+
+.app-whats-new-list li + li {
+  margin-top: 0.25rem;
+}
+
+.app-update-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 1rem;
+  border-radius: var(--buu-radius-card);
+  background-color: var(--buu-warning-soft);
+  color: var(--buu-ink);
+  border: 1px solid var(--buu-border);
+}
+
+.app-update-banner-text {
+  flex: 1 1 18rem;
+  font-weight: 500;
+}
+
+.app-update-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* ------------------------------------------------------------------------- */
 /* Tables                                                                    */
 /* ------------------------------------------------------------------------- */
 

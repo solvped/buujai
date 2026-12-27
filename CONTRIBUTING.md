@@ -17,6 +17,13 @@ there is **no CLA** and no copyright assignment.
 - Keep the frontend network surface limited to the `api` AMD module; do not
   call `fetch` directly from UI code.
 - Do not commit secrets, temporary files, database files or CSV data.
+- **Versioning and release notes:** every user-visible change bumps
+  `package.json.version` (`MAJOR.MINOR.PATCH` per semantic versioning: MAJOR for
+  a required user/operator action or irreversible upgrade, MINOR for features,
+  PATCH for fixes) and adds a matching entry at the top of
+  `src/client/changelog.json` (newest first) in the same change. Docs, tests and
+  CI-only changes do not bump the version. A user-visible change without both
+  updates is incomplete.
 
 ## Tests
 

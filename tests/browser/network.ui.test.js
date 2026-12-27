@@ -160,6 +160,7 @@ describe('010 frontend zero-knowledge network surface — UI acceptance', () => 
     const allowedStorageKeys = [
       clientCrypto.TRUSTED_DEVICE_STORAGE_KEY,
       clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY,
+      'buujai.seenRelease.v1.' + env.auth.userId,
       'buujai.activity.v1',
       'buujai.theme.v1',
     ];
