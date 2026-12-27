@@ -361,7 +361,9 @@ function fmt(value, digits = 2) {
 
 /** @param {string} text @returns {string} */
 function escapeCell(text) {
-  return String(text == null ? '' : text).replace(/\|/g, '\\|');
+  return String(text == null ? '' : text)
+      .replace(/\\/g, '\\\\')
+      .replace(/\|/g, '\\|');
 }
 
 /** @param {object} scenario @returns {string} */
