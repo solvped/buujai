@@ -196,7 +196,9 @@ built-in crypto.
    (`#login-passkey-panel`) containing:
    - `#login-passkey-button` (`Sign in with passkey`);
    - `#login-recovery-link` (`Use a recovery code`);
-   - no email/password/secret-key fields.
+   - no email/password/secret-key fields. (Under `028` multi-account the
+     always-rendered `#login-form` is also hidden whenever the recovery state
+     is open, so only the recovery form is visible.)
    Clicking `#login-recovery-link` switches the panel to the **recovery state**:
    `#login-passkey-panel` is hidden (`d-none`), `#login-recovery-form` is shown
    with hint `Enter one of your one-time recovery codes.`

@@ -462,11 +462,13 @@ describe('023 passkey login and vault states', () => {
     );
     expect(env.$('#login-recovery-form').classList.contains('d-none')).toBe(false);
     expect(env.$('#login-passkey-panel').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-form').classList.contains('d-none')).toBe(true);
 
     env.click(env.$('#login-recovery-back'));
     await env.waitFor(
       () =>
         !env.$('#login-passkey-panel').classList.contains('d-none') &&
+        !env.$('#login-form').classList.contains('d-none') &&
         env.$('#login-recovery-form').classList.contains('d-none'),
       { label: 'back returns to passkey panel' }
     );
@@ -508,7 +510,62 @@ describe('023 passkey login and vault states', () => {
     );
     expect(env.$('#login-recovery-form').classList.contains('d-none')).toBe(false);
     expect(env.$('#login-passkey-panel').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-form').classList.contains('d-none')).toBe(true);
   }, 40000);
+
+  test('recovery toggle hides password form and passkey panel, preserves typed values, and back restores them', async () => {
+    const { db } = await seededPasskeyDb();
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    await seedVault(env, { trustedDevice: false });
+    await env.waitFor(() => env.$('#login-passkey-button'), { label: 'passkey panel' });
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
+    env.type(env.$('#login-email'), EMAIL);
+    env.type(env.$('#login-password'), PASSWORD);
+    env.type(env.$('#login-secret-key'), SECRET_FORMATTED);
+    const remember = env.$('#login-remember-device');
+    expect(remember).toBeTruthy();
+
+    env.click(env.$('#login-recovery-link'));
+    await env.waitFor(
+      () =>
+        env.$('#login-recovery-form') &&
+        !env.$('#login-recovery-form').classList.contains('d-none') &&
+        env.$('#login-form').classList.contains('d-none') &&
+        env.$('#login-passkey-panel').classList.contains('d-none'),
+      { label: 'only recovery form visible' }
+    );
+    expect(env.$('#login-email').value).toBe(EMAIL);
+    expect(env.$('#login-password').value).toBe(PASSWORD);
+    expect(env.$('#login-secret-key').value).toBe(SECRET_FORMATTED);
+
+    env.click(env.$('#login-recovery-submit'));
+    await env.waitFor(
+      () =>
+        env.$('#auth-error') &&
+        env.$('#auth-error').textContent.includes('Recovery code is required'),
+      { label: 'recovery validation error' }
+    );
+    expect(env.$('#login-form').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-passkey-panel').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-recovery-form').classList.contains('d-none')).toBe(false);
+    expect(env.$('#login-password').value).toBe(PASSWORD);
+    expect(env.$('#login-secret-key').value).toBe(SECRET_FORMATTED);
+
+    env.type(env.$('#login-recovery-code'), 'not-a-real-code');
+    env.click(env.$('#login-recovery-back'));
+    await env.waitFor(
+      () =>
+        !env.$('#login-form').classList.contains('d-none') &&
+        !env.$('#login-passkey-panel').classList.contains('d-none') &&
+        env.$('#login-recovery-form').classList.contains('d-none'),
+      { label: 'back restores password form and passkey panel' }
+    );
+    expect(env.$('#auth-error')).toBeNull();
+    expect(env.$('#login-recovery-code').value).toBe('');
+    expect(env.$('#login-email').value).toBe(EMAIL);
+    expect(env.$('#login-password').value).toBe(PASSWORD);
+    expect(env.$('#login-secret-key').value).toBe(SECRET_FORMATTED);
+  }, 30000);
 
   test('passkey login waiting overlay hides after cancel, verify error and unsupported browser', async () => {
     const { db } = await seededPasskeyDb();

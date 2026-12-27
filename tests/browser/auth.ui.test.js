@@ -441,6 +441,7 @@ describe('004/010/028 auth — UI acceptance', () => {
       label: 'recovery form visible',
     });
     expect(env.$('#login-passkey-panel').classList.contains('d-none')).toBe(true);
+    expect(env.$('#login-form').classList.contains('d-none')).toBe(true);
     env.type(env.$('#login-recovery-code'), seeded.recoveryCodes[0]);
     env.click(env.$('#login-recovery-submit'));
     await env.waitFor(() => env.$('#nav-user-email'), { label: 'recovery login completes', timeout: 15000 });

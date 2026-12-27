@@ -56,7 +56,7 @@
           </button>
         </form>
       {{else}}
-        <form id="login-form" novalidate>
+        <form id="login-form" class="{{#if recoveryOpen}}d-none{{/if}}" novalidate>
           <div class="mb-3">
             <label class="form-label" for="login-email">Email</label>
             <input type="email" class="form-control" id="login-email" autocomplete="username" value="{{email}}" />
