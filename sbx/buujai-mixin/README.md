@@ -5,30 +5,34 @@ created. It composes with `bun-mixin`, which supplies Bun itself.
 
 ## Usage
 
-From this repository root, pass both mixins:
+From this repository root, pass both mixins and `--display` for OpenCode
+clipboard support:
 
 ```console
-sbx run opencode --kit ./sbx/bun-mixin --kit ./sbx/buujai-mixin .
+sbx run --display opencode --kit ./sbx/bun-mixin --kit ./sbx/buujai-mixin .
 ```
 
-At sandbox creation, before the agent starts, an install hook runs:
+At sandbox creation, before the agent starts, install hooks:
 
-```console
-cd "$WORKSPACE_DIR"
-bun install --frozen-lockfile
-```
-
-That installs `node_modules/` and runs the root `postinstall`
-(`scripts/sync-vendor.js`), which generates `src/client/vendor/`. The hook runs
-as uid `1000` so it does not create root-owned files in the workspace.
+- install `libwayland-client0` so OpenCode's native clipboard library can talk
+  to the display socket;
+- install `/usr/local/bin/opencode` as a wrapper that restarts
+  `clipboard-bridge` with the interactive session's `SBX_HOST_SESSION_ID`
+  (the bridge needs it to read host clipboard images);
+- run `cd "$WORKSPACE_DIR" && bun install --frozen-lockfile` as uid `1000`.
+  That installs `node_modules/` and runs the root `postinstall`
+  (`scripts/sync-vendor.js`), which generates `src/client/vendor/` without
+  creating root-owned files in the workspace.
 
 ## What it does
 
 - Requires the `bun` command provided by `bun-mixin`.
-- Allows install-phase egress to `registry.npmjs.org` only; the network grant
-  closes before the agent launches.
-- Runs `bun install --frozen-lockfile` once per sandbox creation via the
-  `com.docker.sandbox/lifecycle@1` install hook.
+- Allows install-phase egress to `registry.npmjs.org`, `dhi.io` and
+  `deb.debian.org`; the network grant closes before the agent launches.
+- Installs `libwayland-client0`, the OpenCode clipboard wrapper, and runs
+  `bun install --frozen-lockfile` once per sandbox creation via the
+  `com.docker.sandbox/lifecycle@1` install hooks.
+- Clipboard image paste requires the sandbox to be created with `--display`.
 
 If you change `package.json` or `bun.lock` inside a running sandbox, run
 `bun install` (without `--frozen-lockfile` if the lockfile needs updating)

@@ -17,10 +17,40 @@ capabilities:
       install:
         allow:
           - registry.npmjs.org
+          - dhi.io
+          - deb.debian.org
 
   - type: com.docker.sandbox/lifecycle@1
     config:
       install:
+        - command: |
+            set -eu
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y --no-install-recommends libwayland-client0
+            rm -rf /var/lib/apt/lists/*
+          user: "0"
+          description: Install libwayland-client for native clipboard support
+
+        - command: |
+            set -eu
+            rm -f /usr/local/bin/opencode
+            cat > /usr/local/bin/opencode <<'WRAPPER'
+            #!/bin/sh
+            if [ -n "${SBX_HOST_SESSION_ID:-}" ] && [ -x /usr/local/bin/clipboard-bridge ]; then
+              for p in /proc/[0-9]*; do
+                [ "$(cat "$p/comm" 2>/dev/null)" = "clipboard-bridg" ] && kill "$(basename "$p")" 2>/dev/null || true
+              done
+              sleep 0.2
+              SBX_HOST_SESSION_ID="$SBX_HOST_SESSION_ID" setsid /usr/local/bin/clipboard-bridge </dev/null >>/tmp/clipboard-bridge.log 2>&1 &
+              sleep 0.3
+            fi
+            exec /home/agent/.opencode/bin/opencode "$@"
+            WRAPPER
+            chmod 0755 /usr/local/bin/opencode
+          user: "0"
+          description: Restart clipboard-bridge with the interactive session id
+
         - command: |
             set -eu
             cd "$WORKSPACE_DIR"
