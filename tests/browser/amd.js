@@ -83,6 +83,25 @@ export function createAmdLoader(opts) {
     return loadModule(resolveModuleId(dep, fromId));
   }
 
+  function makeLocalRequire(fromId) {
+    function localRequire(deps, success, errback) {
+      try {
+        if (typeof deps === 'string') {
+          throw new Error('Synchronous require() is not supported by the test AMD loader');
+        }
+        if (!Array.isArray(deps)) throw new Error('require() expects an array of dependencies');
+        const resolved = deps.map(function (dep) {
+          return resolveDep(dep, fromId);
+        });
+        if (typeof success === 'function') success.apply(null, resolved);
+      } catch (err) {
+        if (typeof errback === 'function') errback(err);
+        else throw err;
+      }
+    }
+    return localRequire;
+  }
+
   function loadModule(id) {
     if (Object.prototype.hasOwnProperty.call(values, id)) return values[id];
     if (moduleCache.has(id)) return moduleCache.get(id);
@@ -128,7 +147,9 @@ export function createAmdLoader(opts) {
 
     if (!captured) throw new Error('Module did not call define(): ' + id);
 
+    const localRequire = makeLocalRequire(id);
     const args = captured.deps.map(function (dep) {
+      if (dep === 'require') return localRequire;
       return resolveDep(dep, id);
     });
     const result = captured.factory.apply(null, args);

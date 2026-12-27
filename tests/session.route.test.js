@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { openDatabase } from '../src/server/db/index.js';
 import { createFetchHandler } from '../src/server/index.js';
 import { hashPassword } from '../src/server/services/auth.js';
@@ -69,6 +70,7 @@ describe('GET /api/session', () => {
     expect(data.vaultExists).toBe(false);
     expect(data.migrationRequired).toBe(false);
     expect(data.authMode).toBeNull();
+    expect(data.version).toBe(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
   });
 
   test('with a valid cookie reports the user and reflects vaultExists/migrationRequired', async () => {
@@ -82,6 +84,7 @@ describe('GET /api/session', () => {
     expect(data.expiresAt).toBe(setupData.expiresAt);
     expect(data.vaultExists).toBe(false);
     expect(data.migrationRequired).toBe(false);
+    expect(data.version).toBe(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
 
     await req('PUT', '/api/vault', validVault(), { cookie });
     res = await req('GET', '/api/session', undefined, { cookie });

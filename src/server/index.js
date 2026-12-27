@@ -174,6 +174,19 @@ function checkOrigin(request, url, trustProxy) {
 }
 
 /**
+ * Static frontend responses must be revalidated so a reload cannot keep running
+ * old modules or the old changelog (032).
+ * @param {BodyInit|null} body
+ * @param {number} status
+ * @returns {Response}
+ */
+function staticResponse(body, status) {
+  const response = body === null ? new Response(null, { status }) : new Response(body, { status });
+  response.headers.set('cache-control', 'no-cache');
+  return response;
+}
+
+/**
  * Serve a static frontend file from `src/client/`. Malformed percent-encoding
  * returns 404 rather than throwing.
  * @param {string} pathname
@@ -184,7 +197,7 @@ async function serveStatic(pathname) {
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
-    return new Response('Not found', { status: 404 });
+    return staticResponse('Not found', 404);
   }
   let rel = decoded.replace(/^\/+/, '');
   if (rel === '') rel = 'index.html';
@@ -192,11 +205,11 @@ async function serveStatic(pathname) {
   // ignores the base. The result must stay inside CLIENT_DIR.
   const target = resolve(CLIENT_DIR, `.${sep}${rel}`);
   if (rel.includes('\0') || !target.startsWith(CLIENT_DIR + sep)) {
-    return new Response('Not found', { status: 404 });
+    return staticResponse('Not found', 404);
   }
   const file = Bun.file(target);
-  if (await file.exists()) return new Response(file);
-  return new Response('Not found', { status: 404 });
+  if (await file.exists()) return staticResponse(file, 200);
+  return staticResponse('Not found', 404);
 }
 
 /**

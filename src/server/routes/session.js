@@ -1,5 +1,6 @@
 import { ApiError } from '../lib/errors.js';
 import { ok, readJson, tooManyAttempts } from '../lib/http.js';
+import { APP_VERSION } from '../lib/version.js';
 import {
   normalizeEmail,
   validateEmail,
@@ -166,6 +167,7 @@ export async function getSession(req, { db }) {
       authMode: resolveAuthMode(db, userId),
       vaultExists: vaultExists(db, userId),
       migrationRequired: migrationRequiredFor(db, userId),
+      version: APP_VERSION,
     });
   }
   return ok({
@@ -178,6 +180,7 @@ export async function getSession(req, { db }) {
     authMode: null,
     vaultExists: false,
     migrationRequired: false,
+    version: APP_VERSION,
   });
 }
 

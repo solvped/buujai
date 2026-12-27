@@ -20,6 +20,7 @@ define(
     '../components/vault-reset-modal',
     '../components/passkey-waiting',
     '../components/modal-focus',
+    '../components/whats-new',
     'bootstrap',
     'hbs!templates/partials/source-link',
     'hbs!templates/partials/auth-hero',
@@ -43,6 +44,7 @@ define(
     vaultResetModal,
     passkeyWaiting,
     modalFocus,
+    whatsNew,
     bootstrap,
     sourceLinkTpl,
     authHeroTpl,
@@ -380,6 +382,7 @@ define(
                 accountSettings
                   .ensure({ currency: currency || format.DEFAULT_CURRENCY, idleTimeoutMinutes: 30 })
                   .catch(function () {});
+                whatsNew.markCurrentSeen(user && user.id);
                 session.setUser(user, data ? data.expiresAt : null, idleTimeoutMinutes, 'password');
                 session.clearNotice();
                 window.location.hash = readNext();

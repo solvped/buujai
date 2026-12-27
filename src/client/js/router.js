@@ -26,6 +26,7 @@ define(
     './components/idle',
     './components/vault-reset-modal',
     './components/step-up',
+    './components/whats-new',
     './api',
     'hbs!templates/partials/source-link',
     'hbs!templates/partials/app-nav',
@@ -51,6 +52,7 @@ define(
     idle,
     vaultResetModal,
     stepUp,
+    whatsNew,
     api,
     sourceLinkTpl,
     appNavTpl,
@@ -94,6 +96,7 @@ define(
     /** @type {{mount: Function, unmount?: Function}|null} */
     var current = null;
     var lastRendered = null;
+    var lastChromeVersion = null;
     var renderSeq = 0;
     var handlingUnauthenticated = false;
     var mountElRef = null;
@@ -220,22 +223,36 @@ define(
       if (topbarEl) {
         var user = state.user || {};
         var email = user.email ? String(user.email) : '';
+        var displayVersion = state.version || whatsNew.getLatestVersion() || '';
         topbarEl.innerHTML = appTopbarTpl({
           title: meta.title,
           authenticated: state.authenticated,
           user: user,
           avatarInitial: email ? email.charAt(0).toUpperCase() : 'B',
+          version: displayVersion,
         });
+        lastChromeVersion = state.version || null;
         var logout = topbarEl.querySelector('#logout-button');
         if (logout) logout.addEventListener('click', handleLogout);
+        function closeAccountMenu() {
+          var menuButton = topbarEl.querySelector('#nav-user-menu');
+          if (menuButton) menuButton.setAttribute('aria-expanded', 'false');
+          var menu = topbarEl.querySelector('.dropdown-menu');
+          if (menu) menu.classList.remove('show');
+        }
+        var whatsNewLink = topbarEl.querySelector('#nav-whats-new');
+        if (whatsNewLink) {
+          whatsNewLink.addEventListener('click', function (event) {
+            if (event) event.preventDefault();
+            closeAccountMenu();
+            whatsNew.openAll();
+          });
+        }
         var settingsLink = topbarEl.querySelector('#nav-settings-link');
         if (settingsLink) {
           settingsLink.addEventListener('click', function (event) {
             if (event) event.preventDefault();
-            var menuButton = topbarEl.querySelector('#nav-user-menu');
-            if (menuButton) menuButton.setAttribute('aria-expanded', 'false');
-            var menu = topbarEl.querySelector('.dropdown-menu');
-            if (menu) menu.classList.remove('show');
+            closeAccountMenu();
             window.location.hash = '#/settings';
           });
         }
@@ -576,6 +593,7 @@ define(
           current.update(hash);
           lastRendered = hash;
           renderChrome(hash);
+          whatsNew.maybeAutoOpen();
           return;
         }
       }
@@ -594,6 +612,7 @@ define(
         lastRendered = hash;
         reconcileIdleTimeout();
         renderView(mountEl, hash);
+        whatsNew.maybeAutoOpen();
         return;
       }
 
@@ -609,6 +628,7 @@ define(
             lastRendered = hash;
             reconcileIdleTimeout();
             renderView(mountEl, hash);
+            whatsNew.maybeAutoOpen();
             return;
           }
           if (result.status === 'login') {
@@ -639,9 +659,27 @@ define(
     function start(mountEl) {
       mountElRef = mountEl;
       api.onUnauthenticated(handleUnauthenticated);
+      whatsNew.init({
+        canAutoOpen: function () {
+          var state = session.getState();
+          var hash = normalizeHash();
+          return !!(state.authenticated && vault.isReady() && !isAuthPath(hash));
+        },
+        suppressAutoOpen: function () {
+          var hash = normalizeHash();
+          return isImportHash(hash) && importView.hasStagedBatch();
+        },
+      });
       session.subscribe(function (state) {
         if (state.authenticated && idle.getState().active) {
           idle.setTimeoutMinutes(state.idleTimeoutMinutes);
+        }
+        if (
+          lastRendered &&
+          !isAuthPath(normalizeHash()) &&
+          (state.version || null) !== lastChromeVersion
+        ) {
+          renderChrome(normalizeHash());
         }
       });
       window.addEventListener('hashchange', function () {

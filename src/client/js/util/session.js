@@ -19,6 +19,7 @@ define(['../api'], function (api) {
     forgotten: false,
     idleTimeoutMinutes: 30,
     authMode: null,
+    version: null,
   };
 
   var SESSION_CHECK_INTERVAL_MS = 60000;
@@ -59,6 +60,7 @@ define(['../api'], function (api) {
       state.idleTimeoutMinutes =
         data && data.idleTimeoutMinutes !== undefined ? data.idleTimeoutMinutes : 30;
       state.authMode = data && data.authMode ? data.authMode : null;
+      state.version = data && typeof data.version === 'string' ? data.version : null;
       state.loaded = true;
       emit();
       return state;
