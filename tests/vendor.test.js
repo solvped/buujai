@@ -487,10 +487,13 @@ describe('CI workflow & Dependabot', () => {
   const workflow = read('.github/workflows/deploy.yml');
   const deployJob = jobBlock(workflow, 'deploy');
 
-  test('test job runs bun install --frozen-lockfile then bun test only (no explicit sync step)', () => {
+  test('test job runs bun install --frozen-lockfile then coverage bun test (no explicit sync step)', () => {
     const testJob = jobBlock(workflow, 'test');
     const runs = runLines(testJob);
-    expect(runs).toEqual(['bun install --frozen-lockfile', 'bun test']);
+    expect(runs).toEqual([
+      'bun install --frozen-lockfile',
+      'bun test --coverage --coverage-reporter=text --coverage-reporter=lcov',
+    ]);
     expect(testJob).not.toMatch(/vendor:sync|sync-vendor\.js|postinstall/);
     expect(workflow).not.toMatch(/bun run e2e\b/);
     expect(workflow).not.toMatch(/bun run bench\b/);
@@ -538,7 +541,7 @@ describe('CI workflow & Dependabot', () => {
       if (match) expect(match[1]).toMatch(/^[^@\s]+@[0-9a-f]{40}\s+#\s+v?\d[\w.-]*$/);
     }
     expect(workflow).toMatch(/^\s+bun-version:\s*"1\.x"\s*$/m);
-    expect(deployJob).toMatch(/^\s+needs:\s*test\s*$/m);
+    expect(deployJob).toMatch(/^\s+needs:\s*\[test,\s*sonar\]\s*$/m);
     expect(deployJob).toMatch(/^\s+if:.*github\.ref == 'refs\/heads\/main'.*github\.event_name == 'push'.*github\.event_name == 'workflow_dispatch'.*$/m);
     expect(deployJob).toMatch(/^\s+group:\s*fly-deploy-buujai\s*$/m);
     expect(deployJob).toMatch(/^\s+cancel-in-progress:\s*false\s*$/m);
@@ -549,9 +552,9 @@ describe('CI workflow & Dependabot', () => {
       /^\s+FLY_API_TOKEN:\s*\$\{\{\s*secrets\.FLY_API_TOKEN\s*\}\}\s*$/m,
     );
     const refs = [...workflow.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1]);
-    expect(new Set(refs)).toEqual(new Set(['FLY_API_TOKEN']));
+    expect(new Set(refs)).toEqual(new Set(['FLY_API_TOKEN', 'SONAR_TOKEN']));
     for (const run of runLines(workflow)) {
-      expect(run).not.toMatch(/FLY_API_TOKEN|secrets\./);
+      expect(run).not.toMatch(/FLY_API_TOKEN|SONAR_TOKEN|secrets\./);
     }
   });
 

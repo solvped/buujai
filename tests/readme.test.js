@@ -207,7 +207,7 @@ describe('034 Git LFS README screenshots', () => {
 
     // Deployment section: test job checkout has lfs: true and deploy job is LFS-free.
     expect(agents).toMatch(/`test` job's `actions\/checkout` step sets\s+`with: lfs: true`/);
-    expect(agents).toMatch(/`deploy` job's checkout stays plain \(no LFS/);
+    expect(agents).toMatch(/`deploy` job's checkout stays? plain \(no LFS/);
   });
 });
 
