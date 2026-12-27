@@ -261,6 +261,11 @@ export function parseArgs(argv, opts = {}) {
   config.mode =
     modes[0] === '--list' ? 'list' : modes[0] === '--scene' ? 'scene' : modes[0] === '--route' ? 'route' : 'script';
 
+  // README scenes share a uniform 1280x1200 viewport unless overridden.
+  if (config.mode === 'scene' && !seenFlags.has('viewport')) {
+    config.viewport = { width: 1280, height: 1200 };
+  }
+
   if (config.mode !== 'route') {
     if (seenFlags.has('out')) {
       throw new UsageError('--out is only valid with --route');
@@ -271,6 +276,10 @@ export function parseArgs(argv, opts = {}) {
     if (seenFlags.has('wait-ms')) {
       throw new UsageError('--wait-ms is only valid with --route');
     }
+  }
+
+  if (config.mode !== 'route' && config.mode !== 'script' && seenFlags.has('full-page')) {
+    throw new UsageError('--full-page is only valid with --route or --script');
   }
 
   if (config.loggedOut && config.seedExplicit && config.seed === 'demo') {

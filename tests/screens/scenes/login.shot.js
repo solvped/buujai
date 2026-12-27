@@ -5,7 +5,6 @@ export default {
   id: 'login',
   title: 'Sign-in page',
   seed: 'none',
-  fullPage: false,
 
   /** @param {any} ctx */
   async run(ctx) {

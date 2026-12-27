@@ -50,9 +50,11 @@ printed as sanitized `observed:` lines.
 
 - A single command, `bun run shot`, for ad-hoc route captures, scripted
   captures and the named README scenes.
-- Deterministic README images: fixed demo dataset (`DEMO_YEAR = 2026`),
-  light theme, `1280x800` viewport, `en-US`/UTC, reduced motion, fixed browser
-  default (headless Firefox).
+- Deterministic, **uniform** README images: fixed demo dataset
+  (`DEMO_YEAR = 2026`), light theme, viewport-only `1280x1200` captures for all
+  five scenes (so the README grid has equal cell sizes), `en-US`/UTC, reduced
+  motion, fixed browser default (headless Firefox). Route/script ad-hoc
+  captures still default to `1280x800`.
 - First-class investigation workflow: output under git-ignored `tmp/shots/`,
   one printed path per screenshot, optional non-fatal observed page/console/API
   problems.
@@ -203,8 +205,8 @@ Usage: `bun run shot -- <mode> [options]`.
 | `--seed=demo\|empty` | — | `demo` (route, script) / scene declaration | `demo` = account/session + demo dataset; `empty` = account/session only (no transactions/tags/rules). |
 | `--logged-out` | — | off | Skip account/session/device seeding (fresh context) for `#/login`, `#/join`. Conflicts with `--seed=demo` → usage error. Overrides a scene's declared seed. |
 | `--theme=light\|dark` | — | `light` | Sets `localStorage['buujai.theme.v1']` to the value before app scripts run and context `colorScheme` to the same value. |
-| `--viewport=<W>x<H>` | integers 320–7680 each | `1280x800` | |
-| `--full-page` | — | off (scene may declare `true`) | Capture the full scrollable page instead of the viewport. |
+| `--viewport=<W>x<H>` | integers 320–7680 each | `1280x800` (route, script) / `1280x1200` (scene) | README scenes share one `1280x1200` viewport so every PNG has identical dimensions. |
+| `--full-page` | — | off | Route and script modes only: capture the full scrollable page instead of the viewport. Usage error with `--scene` (scenes always capture the viewport). |
 | `--browser=firefox\|chromium` | — | `firefox` | Same values and `tmp/pw-browsers/` location as `015` (via `launchBrowser`). |
 | `--wait-for=<selector>` | CSS selector | — | Route mode only: wait until the element is visible before capture. Using it in another mode is a usage error. |
 | `--wait-ms=<n>` | non-negative integer | `0` | Route mode only: extra settle delay after route readiness. |
@@ -231,7 +233,7 @@ mode, or conflicting mode/seed combinations → `UsageError` with exit code `2`
 Paths only, never image data, HTML or DOM snapshots:
 
 ```
-shot yearly-report -> docs/screenshots/yearly-report.png (firefox, light, 1280x800, full page)
+shot yearly-report -> docs/screenshots/yearly-report.png (firefox, light, 1280x1200)
 shot #/reports/2026 -> tmp/shots/reports-2026.png (firefox, light, 1280x800)
 shot income-card:yearly -> tmp/shots/income-card-yearly.png (firefox, light, 1280x800)
 observed: console error: boom
@@ -306,11 +308,11 @@ Implemented in `tests/screens/lib/capture.js`, reusing `tests/e2e/lib`:
    - screenshot (full page when `--full-page`) to the output file.
 8. **Script mode sequence:** seed per §Seeding, then call `run(ctx)` with the
    overall timeout; script controls navigation/waits/screenshots.
-9. **Scene mode sequence:** each scene receives the same `ctx`; `run(ctx)`
-   performs its waits (and any extra `ctx.screenshot(name)` calls); after
-   `run` resolves the runner takes the canonical screenshot to
-   `<out-dir>/<id>.png` using the scene's `fullPage` unless `--full-page`
-   overrides it.
+9. **Scene mode sequence:** each scene receives the same `ctx` (default
+   viewport `1280x1200`, viewport-only capture); `run(ctx)` performs its waits
+   (and any extra `ctx.screenshot(name)` calls); after `run` resolves the
+   runner takes the canonical viewport screenshot to `<out-dir>/<id>.png`. All
+   five scene PNGs therefore have identical `1280x1200` dimensions.
 
 ## Demo dataset (`tests/screens/lib/demo-data.js`)
 
@@ -360,23 +362,29 @@ Deterministic, fictional, domestic-CAD demo data exported as pure data plus
 ## README scenes
 
 Each `tests/screens/scenes/<id>.shot.js` exports
-`{ id, title, seed?: 'none'|'empty'|'demo', fullPage?: boolean, async run(ctx) }`
+`{ id, title, seed?: 'none'|'empty'|'demo', async run(ctx) }`
 with id = kebab-case equal to the README image basename (validated at discovery
 like `015`: invalid module, duplicate id or bad id → `UsageError` exit 2).
+Scenes do not declare `fullPage`: every scene is a viewport capture at the
+scene-mode default `1280x1200` (revised — uniform resolution so the README
+grid has equal rows/columns).
 
-| id / file | seed | route / flow | waits (all with default `--timeout`) | fullPage |
-| --------- | ---- | ------------ | ------------------------------------ | -------- |
-| `login` / `docs/screenshots/login.png` | `none` (logged-out fresh context, no remembered hint) | `#/login` | `#login-form` visible; `#login-secret-key-group` visible (fresh browser shows the Secret Key field) | no |
-| `yearly-report` / `docs/screenshots/yearly-report.png` | `demo` | `#/reports/2026` | `#report-context` visible with text `Overview · 2026`; `#monthly-bar` and `#tag-doughnut` canvases have non-zero size and >100 non-transparent pixels (same predicate as `reports-charts`); `#report-month` present | yes |
-| `monthly-report` / `docs/screenshots/monthly-report.png` | `demo` | `#/reports/2026/03` | `#report-context` visible with text `March 2026`; `#daily-line`, `#tag-doughnut` painted canvases; `#tag-total` non-empty | yes |
-| `import-mapping` / `docs/screenshots/import-mapping.png` | `empty` | `#/import`; `page.setInputFiles('#file-input', { name: 'demo-statement.csv', mimeType: 'text/csv', buffer })` with an inline JS string constant (header row 1: `Date,Description,Category,Amount`; ~12 fictional rows; extra `Category` column so the mapping cards show an unused column) | `#map-date`, `#map-title`, `#map-amount` visible with the suggested mapping selected; `#import-preview` has rendered content | yes |
-| `tagging-rules` / `docs/screenshots/tagging-rules.png` | `demo` | `#/rules` | `#rules-table` visible with the 7 demo rule rows | no |
+| id / file | seed | route / flow | waits (all with default `--timeout`) |
+| --------- | ---- | ------------ | ------------------------------------ |
+| `login` / `docs/screenshots/login.png` | `none` (logged-out fresh context, no remembered hint) | `#/login` | `#login-form` visible; `#login-secret-key-group` visible (fresh browser shows the Secret Key field) |
+| `yearly-report` / `docs/screenshots/yearly-report.png` | `demo` | `#/reports/2026` | `#report-context` visible with text `Overview · 2026`; `#monthly-bar` and `#tag-doughnut` canvases have non-zero size and >100 non-transparent pixels (same predicate as `reports-charts`); `#report-month` present |
+| `monthly-report` / `docs/screenshots/monthly-report.png` | `demo` | `#/reports/2026/03` | `#report-context` visible with text `March 2026`; `#daily-line`, `#tag-doughnut` painted canvases; `#tag-total` non-empty |
+| `import-mapping` / `docs/screenshots/import-mapping.png` | `empty` | `#/import`; `page.setInputFiles('#file-input', { name: 'demo-statement.csv', mimeType: 'text/csv', buffer })` with an inline JS string constant (header row 1: `Date,Description,Category,Amount`; ~12 fictional rows; extra `Category` column so the mapping cards show an unused column) | `#map-date`, `#map-title`, `#map-amount` visible with the suggested mapping selected; `#import-preview` has rendered content |
+| `tagging-rules` / `docs/screenshots/tagging-rules.png` | `demo` | `#/rules` | `#rules-table` visible with the 7 demo rule rows |
 
 Notes:
 
-- Scene declarations supply defaults; CLI flags (`--seed`, `--theme`,
-  `--viewport`, `--full-page`, `--browser`) override them. All five scenes
-  render light theme at `1280x800` by default.
+- All five scenes render light theme, viewport-only, in the same `1280x1200`
+  viewport, so every committed PNG has identical dimensions (the README grid
+  displays them all at 280px wide = equal cell heights). Scene declarations
+  supply defaults; CLI flags (`--seed`, `--theme`, `--viewport`, `--browser`)
+  override them for previews; `--full-page` is rejected in scene mode (usage
+  error).
 - The import scene's CSV is a JS string constant (never a `.csv` file:
   `.gitignore` ignores `*.csv`).
 - Scene captures must not write outside `--out-dir`; `--scene=all` with the
@@ -455,8 +463,9 @@ export default {
   is wrapped in an `<a href>` pointing at the same `docs/screenshots/<id>.png`;
   no other `<img>`, no external image URLs or badges; every referenced file
   exists, starts with the PNG signature `89 50 4E 47 0D 0A 1A 0A`, and its IHDR
-  width is `1280`; `docs/screenshots/` contains exactly those five files.
-  Keep the `shot` package.json scripts check.
+  is `1280x1200` (identical dimensions for all five — the grid relies on
+  uniform aspect ratios); `docs/screenshots/` contains exactly those five
+  files. Keep the `shot` package.json scripts check.
 - `docs/requirements/025-readme.md`: add a "Revised by 031" note (README now
   has five local screenshots; remote image/badge ban stays) and mark the
   no-images non-goal superseded.
@@ -484,6 +493,10 @@ export default {
   PNGs must still exist for `bun test` to pass.
 - **Page errors / failed API calls / console errors:** capture still succeeds
   and writes the PNG; each is a sanitized `observed:` line; exit 0.
+- **Uniform README grid:** all five README scenes capture the viewport at
+  `1280x1200` (no `fullPage`), so the committed PNGs share one resolution and
+  the 280px grid cells have equal heights; ad-hoc route/script captures remain
+  `1280x800` by default and may opt into `--full-page`.
 - **Charts:** `reducedMotion: 'reduce'` plus scene canvas-painted waits make
   report captures deterministic without arbitrary sleeps.
 - **Route slug:** strip `#`, strip leading `/`, lowercase, collapse runs of
@@ -518,9 +531,10 @@ export default {
       two modes, an unknown flag, a positional argument, `--out` outside
       `--route`, `--wait-for`/`--wait-ms` outside `--route`, an unknown scene
       id, an invalid `--theme`/`--browser`/`--seed`/`--viewport`/`--timeout`/
-      `--wait-ms`, or `--logged-out --seed=demo`, then it throws a `UsageError`
-      with exit code `2`; valid invocations parse to the documented defaults
-      (firefox, light, 1280x800, seed demo, timeout 30000).
+      `--wait-ms`, `--full-page` with `--scene`, or `--logged-out --seed=demo`,
+      then it throws a `UsageError` with exit code `2`; valid invocations parse
+      to the documented defaults (firefox, light, 1280x800 for route/script and
+      1280x1200 for scenes, seed demo, timeout 30000).
       (covered by `tests/screens/shot.test.js`)
 - [ ] `[unit]` Given `main(['--list'], { stdout })`, when called, then it
       returns `0`, prints the five scene `id — title` lines in sorted order,
@@ -562,7 +576,8 @@ export default {
       `tagging-rules`), each with non-empty alt text and `width="280"`, each
       wrapped in a link to the same full-size PNG; no other `<img>`, no remote
       image URLs or badge references; every referenced file exists, starts
-      with the PNG signature and has IHDR width `1280`; `docs/screenshots/`
+      with the PNG signature and has IHDR `1280x1200` (identical dimensions for
+      all five — the grid relies on uniform aspect ratios); `docs/screenshots/`
       contains exactly those five files; README mentions
       `bun run shot -- --scene=all`.
       (covered by `tests/readme.test.js`)
@@ -579,9 +594,9 @@ export default {
       (covered by scenario `screenshots` in `tests/e2e/scenarios/`)
 - [ ] `[e2e]` Given the `screenshots` scenario, when it runs
       `--logged-out --route=#/login --out=...` and `--scene=login
-      --out-dir=...`, then both exit `0`, the PNGs are written (the scene run
-      writes `login.png` into the given out dir and leaves
-      `docs/screenshots/login.png` mtime unchanged).
+      --out-dir=...`, then both exit `0`, the PNGs are written (the scene PNG
+      has IHDR `1280x1200`; the scene run writes `login.png` into the given out
+      dir and leaves `docs/screenshots/login.png` mtime unchanged).
       (covered by scenario `screenshots`)
 - [ ] `[e2e]` Given the `screenshots` scenario, when it runs a temporary
       script (`--script=... --seed=empty`) that seeds one expense-only
@@ -599,11 +614,11 @@ export default {
       unchanged and `docs/screenshots/` files are unchanged.
       (covered by scenario `screenshots`)
 - [ ] `[browser-manual]` Given the README rendered locally/GitHub, the human
-      confirms the five screenshots display as a readable 3-column grid
-      (280px thumbnails with captions, clicking opens the full-size PNG) and
-      clearly show the login form, yearly report (charts + month table),
-      monthly report, CSV import mapping, and tagging rules, with only
-      fictional demo data.
+      confirms the five screenshots display as a readable, evenly aligned
+      3-column grid (280px-wide thumbnails of identical 1280x1200 images, with
+      captions; clicking opens the full-size PNG) and clearly show the login
+      form, yearly report (charts + month table), monthly report, CSV import
+      mapping, and tagging rules, with only fictional demo data.
 - [ ] `[unit]` Full `bun test` passes.
 
 ## Browser acceptance tests
