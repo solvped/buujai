@@ -645,6 +645,16 @@ code {
   font-weight: 700;
 }
 
+.app-modal-wide {
+  max-width: min(920px, calc(100vw - 2rem));
+}
+
+@media (min-width: 1400px) {
+  .app-modal-wide {
+    max-width: min(1120px, calc(100vw - 8rem));
+  }
+}
+
 /* ------------------------------------------------------------------------- */
 /* Release notes & update banner (032)                                       */
 /* ------------------------------------------------------------------------- */

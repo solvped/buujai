@@ -146,9 +146,8 @@ define(function () {
       '<symbol id="icon-whats-new" viewBox="0 0 24 24" ' +
       STROKE_ATTRS +
       '>' +
-      '<path d="M4 10v4a1 1 0 0 0 1 1h2l7 4V5L7 9H5a1 1 0 0 0-1 1z"/>' +
-      '<path d="M17 9a4 4 0 0 1 0 6"/>' +
-      '<path d="M19.5 6.5a8 8 0 0 1 0 11"/>' +
+      '<path d="m3 11 18-5v12L3 14v-3z"/>' +
+      '<path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>' +
       '</symbol>',
     github:
       '<symbol id="icon-github" viewBox="0 0 98 96">' +

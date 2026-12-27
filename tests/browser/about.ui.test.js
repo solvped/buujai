@@ -51,7 +51,14 @@ function expectFooterGroup(env, group, prefix) {
   expect(source.getAttribute('aria-label')).toBe('Source code on GitHub');
   expect(source.getAttribute('title')).toBe('Source code on GitHub');
   expect(source.textContent.trim()).toBe('');
-  expect(env.document.querySelector('#app-icon-sprite #icon-whats-new')).toBeTruthy();
+  const whatsNewSymbol = env.document.querySelector('#app-icon-sprite #icon-whats-new');
+  expect(whatsNewSymbol).toBeTruthy();
+  const megaphonePaths = Array.from(whatsNewSymbol.querySelectorAll('path')).map((path) =>
+    path.getAttribute('d')
+  );
+  expect(megaphonePaths).toContain('m3 11 18-5v12L3 14v-3z');
+  expect(megaphonePaths).toContain('M11.6 16.8a3 3 0 1 1-5.8-1.6');
+  expect(megaphonePaths).not.toContain('M4 10v4a1 1 0 0 0 1 1h2l7 4V5L7 9H5a1 1 0 0 0-1 1z');
   expect(env.document.querySelector('#app-icon-sprite #icon-info')).toBeTruthy();
 }
 
@@ -221,6 +228,44 @@ describe('035 About panel and footer links — browser acceptance', () => {
     expect(kitEnv.$('#about-modal')).toBeNull();
     await confirmRecoveryKit(kitEnv);
   }, 40000);
+
+  test('What\'s new and About modal dialogs use app-modal-wide; a tag modal does not', async () => {
+    const { db, userId } = userDb();
+    const env = await createEnv({
+      hash: '#/reports/2026',
+      db,
+      localStorageData: { [SEEN_PREFIX + userId]: CURRENT_VERSION },
+    });
+    await env.waitFor(() => env.$('#report-year'), { label: 'report view' });
+    await env.settle(80);
+
+    env.click(env.$('#nav-whats-new'));
+    const whatsNew = await env.waitFor(() => env.$('#whats-new-modal'), {
+      label: 'whats new modal',
+    });
+    const whatsDialog = whatsNew.querySelector('.modal-dialog');
+    expect(whatsDialog.classList.contains('app-modal-wide')).toBe(true);
+    expect(whatsDialog.classList.contains('modal-dialog-centered')).toBe(true);
+    expect(whatsDialog.classList.contains('modal-dialog-scrollable')).toBe(true);
+    env.click(whatsNew.querySelector('#whats-new-close'));
+    await env.waitFor(() => env.$('#whats-new-modal') === null, { label: 'whats new closed' });
+
+    env.click(env.$('#nav-about'));
+    const about = await env.waitFor(() => env.$('#about-modal'), { label: 'about modal' });
+    const aboutDialog = about.querySelector('.modal-dialog');
+    expect(aboutDialog.classList.contains('app-modal-wide')).toBe(true);
+    expect(aboutDialog.classList.contains('modal-dialog-centered')).toBe(true);
+    expect(aboutDialog.classList.contains('modal-dialog-scrollable')).toBe(true);
+    env.click(about.querySelector('#about-close'));
+    await env.waitFor(() => env.$('#about-modal') === null, { label: 'about closed' });
+
+    await env.goto('#/tags');
+    await env.waitFor(() => env.$('#new-tag'), { label: 'tags view' });
+    env.click(env.$('#new-tag'));
+    await env.waitFor(() => env.$('#tag-name'), { label: 'tag modal' });
+    const tagDialog = env.$('#tag-name').closest('.modal').querySelector('.modal-dialog');
+    expect(tagDialog.classList.contains('app-modal-wide')).toBe(false);
+  }, 25000);
 
   test('signed-out #auth-whats-new opens all releases, writes no storage key, and auto popup never appears signed out', async () => {
     const env = await createEnv({ hash: '#/login', auth: false });

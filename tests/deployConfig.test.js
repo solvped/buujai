@@ -60,9 +60,13 @@ describe('Dockerfile', () => {
     expect('FROM oven/bun:latest@sha256:' + 'a'.repeat(64)).not.toMatch(PINNED_FROM_PATTERN);
   });
 
-  test('copies package.json and src only; no bun.lock, scripts, node_modules or COPY --from', () => {
+  test('copies package.json, root CHANGELOG.md and src only; no bun.lock, scripts, node_modules or COPY --from', () => {
     expect(dockerfile).toMatch(/^COPY package\.json \.\/\s*$/m);
+    expect(dockerfile).toMatch(/^COPY CHANGELOG\.md \.\/\s*$/m);
     expect(dockerfile).toMatch(/^COPY src \.\/src\s*$/m);
+    expect(dockerfile).toMatch(
+      /^COPY package\.json \.\/\s*\nCOPY CHANGELOG\.md \.\/\s*\nCOPY src \.\/src\s*$/m
+    );
     expect(dockerfile).not.toMatch(/COPY\s+bun\.lock/);
     expect(dockerfile).not.toMatch(/COPY\s+scripts/);
     expect(dockerfile).not.toMatch(/COPY\s+--from=/);
@@ -147,6 +151,12 @@ describe('.dockerignore', () => {
     expect(lines).not.toContain('src/client/js/util/password-policy.json');
     expect(lines).not.toContain('src/client/js/util');
     expect(lines).not.toContain('src/client/js');
+  });
+
+  test('keeps the root CHANGELOG.md in the build context', () => {
+    expect(lines).not.toContain('CHANGELOG.md');
+    expect(lines).not.toContain('/CHANGELOG.md');
+    expect(lines).not.toContain('CHANGELOG');
   });
 });
 

@@ -74,6 +74,11 @@ export function createAmdLoader(opts) {
     if (fs.existsSync(fromJs)) return fs.readFileSync(fromJs, 'utf8');
     const fromTemplates = path.resolve(templatesDir, rel);
     if (fs.existsSync(fromTemplates)) return fs.readFileSync(fromTemplates, 'utf8');
+    // `text!../../CHANGELOG.md` from js/components resolves to the repository
+    // root in the real RequireJS `/js` baseUrl layout (032/035).
+    const repoRoot = path.resolve(path.dirname(jsDir), '../..');
+    const fromRepo = path.resolve(repoRoot, rel.replace(/^(\.\.\/)+/, ''));
+    if (fs.existsSync(fromRepo)) return fs.readFileSync(fromRepo, 'utf8');
     return fs.readFileSync(path.join(templatesDir, rel), 'utf8');
   }
 

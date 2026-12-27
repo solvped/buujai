@@ -98,7 +98,7 @@ describe('032 util/release', () => {
   });
 
   test('parseChangelog parses the committed Markdown file into the normalized shape', () => {
-    const raw = readFileSync(path.join(ROOT, 'src/client/CHANGELOG.md'), 'utf8');
+    const raw = readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
     const parsed = release.parseChangelog(raw);
     expect(parsed).not.toBeNull();
     expect(parsed.releases.length).toBeGreaterThan(0);

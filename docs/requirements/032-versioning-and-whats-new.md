@@ -20,9 +20,12 @@ semantic versions, a changelog, a "What's new" popup and an update banner.
 ## Non-goals
 
 - Git tags, GitHub releases or automated version bumps.
-- A second changelog file, a generated copy or a JSON changelog —
-  `src/client/CHANGELOG.md` is the only changelog and source (a copy would
-  drift); no build step, no general Markdown parser and no new dependency.
+- A second changelog file, a generated copy or a JSON changelog — root
+  `CHANGELOG.md` is the only changelog and source (a copy would drift); no
+  build step, no general Markdown parser and no new dependency.
+- General repository-root static serving: root `CHANGELOG.md` is exposed only
+  through one explicit allowlisted route (see API contract); root config,
+  source and dotfiles stay unreachable.
 - Email/push notices; service worker; forced or automatic reload.
 
 ## Versioning rules
@@ -74,8 +77,9 @@ structural ones.
 
 ## Domain model
 
-`src/client/CHANGELOG.md` is the single changelog source (under `src/client/`
-so the image and static server have it, and developers see a standard Markdown
+`CHANGELOG.md` at the **repository root** is the single changelog source
+(developers see a standard Markdown file at the root; the client loads it over
+HTTP from the allowlisted `/CHANGELOG.md` route and the image copies that one
 file). Newest release first:
 
 ```markdown
@@ -133,11 +137,25 @@ Client state: `localStorage['buujai.seenRelease.v1.<userId>']` = version string.
 
 `GET /api/session` adds `"version": "0.2.0"`, read once from `package.json` at
 startup, signed in or not. No new endpoint. The changelog is the same-origin
-static file `/CHANGELOG.md` (`src/client/CHANGELOG.md`), loaded with the
-RequireJS `text` plugin and parsed by `util/release.js`.
+static file `/CHANGELOG.md` (root `CHANGELOG.md`), loaded with the RequireJS
+`text` plugin and parsed by `util/release.js`.
 
-Static responses add `Cache-Control: no-cache`, so a reload cannot run old
-modules.
+- `GET`/`HEAD /CHANGELOG.md` is an **explicit allowlisted route** in the
+  static dispatch path, serving only the constant repository-root file
+  `CHANGELOG.md` with `200`, `Content-Type: text/markdown; charset=utf-8`,
+  `Cache-Control: no-cache` and the normal security headers; `404` when the
+  file is missing. No request input touches the filesystem path. Every other
+  non-`/api` path continues to resolve strictly inside `src/client/`; root
+  files such as `/package.json`, `/README.md`, `/LICENSE`, `/Dockerfile`,
+  `/AGENTS.md` and `/src/...` remain `404`, and existing traversal/encoded
+  rejection tests must keep passing (never serve the repository root
+  generally). Non-`GET`/`HEAD` methods still return `405`.
+- `Dockerfile` copies the root `CHANGELOG.md` into `/app` (`COPY CHANGELOG.md
+  ./`) so the route works in production; `.dockerignore` keeps it in the build
+  context. `src/client/CHANGELOG.md` no longer exists.
+
+Other static responses add `Cache-Control: no-cache`, so a reload cannot run
+old modules.
 
 ## UI spec
 
@@ -181,11 +199,11 @@ templates `whats-new-modal.hbs`, `update-banner.hbs`. All text is escaped
 
 ## Acceptance criteria
 
-- [ ] `[unit]` `src/client/CHANGELOG.md` parses; its top version equals
+- [ ] `[unit]` Root `CHANGELOG.md` parses; its top version equals
   `package.json.version`; entries are valid, unique, strictly descending in
   file order, omit empty sections and satisfy the authoring constraints
   (single-line bullets, valid headings/title/date; `src/client/changelog.json`
-  no longer exists).
+  and `src/client/CHANGELOG.md` no longer exist).
 - [ ] `[unit]` The Markdown parser rejects malformed input: bad release
   heading/date/title, unknown or duplicate section heading, bullet before a
   section, wrapped/continuation line, empty release, duplicate version — each
@@ -193,6 +211,10 @@ templates `whats-new-modal.hbs`, `update-banner.hbs`. All text is escaped
 - [ ] `[unit]` Comparison is numeric (`0.10.0` > `0.9.0`).
 - [ ] `[api]` `GET /api/session` returns `version`; static files carry
   `Cache-Control: no-cache`.
+- [ ] `[api]` `GET /CHANGELOG.md` serves the repository-root file (200,
+  `text/markdown; charset=utf-8`, `no-cache`, body equals the file); `/package.json`,
+  `/README.md`, `/AGENTS.md`, `/Dockerfile`, `/LICENSE`, `/src/server/index.js`
+  and traversal paths stay `404`; `Dockerfile` has `COPY CHANGELOG.md ./`.
 - [ ] `[browser]` Older stored value → `#whats-new-modal` lists only newer
   releases; after close and reload it does not open.
 - [ ] `[browser]` New account → no modal.
@@ -209,11 +231,12 @@ templates `whats-new-modal.hbs`, `update-banner.hbs`. All text is escaped
 
 ## Task breakdown
 
-1. Replace `src/client/changelog.json` with `src/client/CHANGELOG.md` in the
-   constrained format above (carrying the `0.2.0` entry); version `0.2.0` in
+1. Move/replace the changelog with root `CHANGELOG.md` in the constrained
+   format above (carrying the `0.2.0` entry); version `0.2.0` in
    `package.json`; guard test (file schema/order/authoring constraints +
-   top version match + no `changelog.json`).
-2. `version` in session response; cache header; API tests.
+   top version match + no `changelog.json`/`src/client/CHANGELOG.md`).
+2. `version` in session response; cache header; explicit `/CHANGELOG.md` root
+   route + Dockerfile COPY; API tests + root-exposure checks.
 3. `util/release.js` Markdown parser + release selection, modal, banner, menu
    item; unit parser tests and browser tests.
 4. Add the release/authoring rules to `CONTRIBUTING.md` and `AGENTS.md`.
