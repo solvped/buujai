@@ -16,6 +16,21 @@
 > screenshot CLI (`bun run shot`), a deterministic demo dataset, six README
 > scenes, six committed PNGs under `docs/screenshots/`, and updates the README
 > and its guard test.
+>
+> Revised by: `034-readme-screenshots-git-lfs.md` — the six
+> `docs/screenshots/*.png` README screenshots are stored in **Git LFS** (root
+> `.gitattributes`: `*.png filter=lfs diff=lfs merge=lfs -text`). Every
+> checkout needs `git lfs install` once and `git lfs pull` after cloning (or
+> before `bun test`), otherwise the files are pointer text; the CI `test` job
+> checks out with `actions/checkout` `with: lfs: true`. `tests/readme.test.js`
+> fails with an actionable `git lfs pull` message when a screenshot is a
+> pointer, guards the `.gitattributes` `*.png` LFS rule, and keeps the PNG
+> signature/IHDR `1280x1200` assertions for real files. Screenshots are
+> regenerated with `bun run shot -- --scene=all` and committed only from a
+> machine with git-lfs active (clean filter stages pointer files + stores
+> objects; `git lfs push --all origin` / the pre-push hook uploads them).
+> Scenes, CLI output, demo dataset, PNG dimensions and the `screenshots` e2e
+> scenario are unchanged.
 
 ## Summary & motivation
 
@@ -528,6 +543,10 @@ export default {
   `89 50 4E 47 0D 0A 1A 0A`, and its IHDR is `1280x1200` (identical dimensions
   for all six — the grid relies on uniform aspect ratios); `docs/screenshots/`
   contains exactly those six files. Keep the `shot` package.json scripts check.
+  (`034`: before the signature checks, an LFS pointer file — leading
+  `version https://git-lfs.github.com/spec/v1` — fails with an actionable
+  `git lfs pull` message naming the file; the `.gitattributes` `*.png` LFS
+  rule is guarded; the PNG signature/IHDR checks stay for real PNG bytes.)
 - `docs/requirements/025-readme.md`: add a "Revised by 031" note (README now
   has six local screenshots; remote image/badge ban stays) and mark the
   no-images non-goal superseded.
