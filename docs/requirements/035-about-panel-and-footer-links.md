@@ -319,8 +319,10 @@ Content (all text escaped with `{{ }}`; no raw HTML from manifest):
 - [ ] `[api]` `/CHANGELOG.md` serves the repository-root file with `200`,
   `text/markdown; charset=utf-8`, `no-cache` and body equal to root
   `CHANGELOG.md`; `/package.json`, `/README.md`, `/AGENTS.md`, `/Dockerfile`,
-  `/LICENSE`, `/src/server/index.js`, `/../CHANGELOG.md` and existing
-  traversal/encoded probes stay `404`; non-GET/HEAD is `405`.
+  `/LICENSE`, `/src/server/index.js` and encoded/percent-encoded traversal
+  probes stay `404`; non-GET/HEAD is `405`. (A plain `/../CHANGELOG.md` is
+  normalized by URL parsing to `/CHANGELOG.md` and serving the public
+  changelog is acceptable; no other target is reachable.)
 - [ ] `[browser]` `#whats-new-modal .modal-dialog` and
   `#about-modal .modal-dialog` have class `app-modal-wide` when opened; a
   representative other modal (e.g. tag edit) does not.
