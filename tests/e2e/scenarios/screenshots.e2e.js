@@ -176,6 +176,30 @@ export default {
       'docs/screenshots/login.png is untouched by a scene capture with --out-dir'
     );
 
+    // 2b. Account-settings scene capture (frozen README session fixture).
+    const accountSettingsRun = await runShot(
+      ['--scene=account-settings', '--out-dir=' + shotsDir],
+      launchBrowser
+    );
+    assert.equal(
+      accountSettingsRun.code,
+      0,
+      'account-settings scene exit code is 0: ' + accountSettingsRun.stderr
+    );
+    assert.equal(accountSettingsRun.stderr, '');
+    assertNoSecrets(accountSettingsRun.stdout, 'account-settings scene stdout');
+    const accountSettingsPng = path.join(shotsDir, 'account-settings.png');
+    assertPngSize(accountSettingsPng, 1280, 1200);
+    const accountSettingsLines = accountSettingsRun.stdout.trim().split('\n');
+    assert.match(
+      accountSettingsLines[0],
+      /^shot account-settings -> .*account-settings\.png \(firefox, light, 1280x1200\)$/
+    );
+    assert.equal(
+      accountSettingsLines[1],
+      '1 screenshot(s) -> ' + displayPath(shotsDir)
+    );
+
     // 3. Temporary script: expense-only report (no income).
     const scriptsDir = path.join(runDir, 'scripts');
     fs.mkdirSync(scriptsDir, { recursive: true });

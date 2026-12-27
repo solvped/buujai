@@ -789,7 +789,11 @@ verification tier and not a replacement for `bun test`/`bun run e2e`.
   Playwright from `tmp/pw-browsers/` (Firefox default, `--browser=chromium`
   optional). It never reads `BUUJAI_DB`, never opens a file database, has no
   `--db` flag, and makes no external requests. Demo data is fictional
-  (`DEMO_YEAR = 2026`, CAD, ~35 transactions, 8 tags, 7 rules).
+  (`DEMO_YEAR = 2026`, CAD, ~35 transactions, 8 tags, 7 rules). README scenes
+  (`fixedNow: DEMO_NOW`) freeze the clock to `2026-03-15T09:30:00Z` and seed a
+  valid Firefox user agent + signed-in (`2026-03-13 09:30`)/last-active
+  (`2026-03-15 09:30`) session fixture so the account-settings shot is
+  reproducible; route/script captures keep the real clock and default session.
 - **Modes:** `--scene=<id[,id...]>|all` runs the six named README scenes
   (`login`, `yearly-report`, `monthly-report`, `import-mapping`,
   `tagging-rules`, `account-settings`; `tests/screens/scenes/*.shot.js`) writing

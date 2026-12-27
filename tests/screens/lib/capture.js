@@ -26,9 +26,12 @@ import { waitFor } from '../../e2e/lib/poll.js';
 import { sanitizeMessage } from '../../e2e/lib/artifacts.js';
 import {
   DEMO_EMAIL,
+  DEMO_NOW,
   DEMO_RULES,
+  DEMO_SESSION_SIGNED_IN,
   DEMO_TAGS,
   DEMO_TRANSACTIONS,
+  DEMO_USER_AGENT,
   seedDemoData,
 } from './demo-data.js';
 import { sceneExtraShotPath, scriptShotPath } from './paths.js';
@@ -119,10 +122,87 @@ export function resolveSeedMode(config, scene = null) {
 }
 
 /**
+ * Parse a fixed clock value to epoch milliseconds.
+ * @param {unknown} fixedNow
+ * @returns {number}
+ */
+function parseFixedClock(fixedNow) {
+  const ms = typeof fixedNow === 'number' ? fixedNow : Date.parse(String(fixedNow));
+  if (!Number.isFinite(ms)) throw new Error('Invalid fixed clock time: ' + String(fixedNow));
+  return ms;
+}
+
+/**
+ * Run `fn` with the process clock frozen at `fixedNow`: `Date.now()` and
+ * no-argument `new Date()` return the fixed time while `new Date(arg)`,
+ * `Date.parse` and `Date.UTC` behave normally. The real clock is restored in a
+ * `finally` (including on throw).
+ * @template T
+ * @param {string|number} fixedNow
+ * @param {() => T | Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+export async function withFixedClock(fixedNow, fn) {
+  const realDate = globalThis.Date;
+  const fixedMs = parseFixedClock(fixedNow);
+  function FixedDate(...args) {
+    if (!(this instanceof FixedDate)) return new realDate(fixedMs).toString();
+    if (args.length === 0) return new realDate(fixedMs);
+    return new realDate(...args);
+  }
+  FixedDate.now = () => fixedMs;
+  FixedDate.parse = realDate.parse;
+  FixedDate.UTC = realDate.UTC;
+  FixedDate.prototype = realDate.prototype;
+  globalThis.Date = FixedDate;
+  try {
+    return await fn();
+  } finally {
+    globalThis.Date = realDate;
+  }
+}
+
+/**
+ * Apply the README scene session fixture to a session created under the frozen
+ * demo clock: valid Firefox user agent + signed-in timestamp on the current
+ * session and user row (leaving `last_seen_at`/`expires_at` as written by
+ * `createSession` under the frozen clock).
+ * @param {import('bun:sqlite').Database} db
+ * @param {{userId: number, sessionId: number}} auth
+ * @param {string} [fixedNow]
+ * @returns {void}
+ */
+export function applyReadmeSessionFixture(db, auth, fixedNow = DEMO_NOW) {
+  if (
+    !auth ||
+    auth.userId === undefined ||
+    auth.userId === null ||
+    auth.sessionId === undefined ||
+    auth.sessionId === null
+  ) {
+    throw new Error('Cannot apply the README session fixture without a seeded session');
+  }
+  db.query('UPDATE sessions SET user_agent = ?, created_at = ? WHERE id = ?').run(
+    DEMO_USER_AGENT,
+    DEMO_SESSION_SIGNED_IN,
+    auth.sessionId
+  );
+  db.query('UPDATE users SET created_at = ?, last_active_at = ? WHERE id = ?').run(
+    DEMO_SESSION_SIGNED_IN,
+    fixedNow,
+    auth.userId
+  );
+}
+
+/**
  * Run one capture (route, script or scene) with a fresh server, database,
  * browser context and page. Never throws on page problems; only throws when
  * the capture itself fails (navigation/wait/screenshot/script error). Any
  * recorder observations are passed to `onObserved` as sanitized lines.
+ *
+ * Scene captures with a `fixedNow` (or the `opts.fixedNow` override) freeze the
+ * process and page clocks and apply the README session fixture; route/script
+ * captures and scenes without `fixedNow` keep the real clock.
  *
  * @param {{
  *   browser: import('playwright').Browser,
@@ -130,10 +210,29 @@ export function resolveSeedMode(config, scene = null) {
  *   target: object,
  *   onShot?: (info: object) => void,
  *   onObserved?: (line: string) => void,
+ *   fixedNow?: string|null,
  * }} opts
  * @returns {Promise<void>}
  */
 export async function runCapture(opts) {
+  const scene = opts.target && opts.target.mode === 'scene' ? opts.target.scene : null;
+  const sceneFixedNow = scene
+    ? opts.fixedNow !== undefined
+      ? opts.fixedNow
+      : scene.fixedNow
+    : null;
+  if (sceneFixedNow) {
+    return withFixedClock(sceneFixedNow, () => runCaptureWithClock(opts, sceneFixedNow));
+  }
+  return runCaptureWithClock(opts, null);
+}
+
+/**
+ * @param {object} opts
+ * @param {string|null} fixedNow
+ * @returns {Promise<void>}
+ */
+async function runCaptureWithClock(opts, fixedNow) {
   const { browser, config, target } = opts;
   const onShot = typeof opts.onShot === 'function' ? opts.onShot : () => {};
   const onObserved = typeof opts.onObserved === 'function' ? opts.onObserved : () => {};
@@ -186,6 +285,32 @@ export async function runCapture(opts) {
       }, config.theme);
     } catch {
       /* init script is best effort */
+    }
+    if (fixedNow) {
+      try {
+        await context.addInitScript((fixedIso) => {
+          try {
+            const RealDate = Date;
+            const fixedMs = RealDate.parse(fixedIso);
+            function FixedDate(...args) {
+              if (!(this instanceof FixedDate)) return new RealDate(fixedMs).toString();
+              if (args.length === 0) return new RealDate(fixedMs);
+              return new RealDate(...args);
+            }
+            FixedDate.now = function () {
+              return fixedMs;
+            };
+            FixedDate.parse = RealDate.parse;
+            FixedDate.UTC = RealDate.UTC;
+            FixedDate.prototype = RealDate.prototype;
+            window.Date = FixedDate;
+          } catch {
+            /* leave the real clock */
+          }
+        }, fixedNow);
+      } catch {
+        /* clock init script is best effort */
+      }
     }
     page = await context.newPage();
     if (typeof page.setDefaultTimeout === 'function') page.setDefaultTimeout(config.timeout);
@@ -333,7 +458,10 @@ export async function runCapture(opts) {
     // --- Seeding -----------------------------------------------------------
     const seedMode = resolveSeedMode(config, target.scene || null);
     if (seedMode !== 'none') {
-      await seedSession({ email: DEMO_EMAIL });
+      const seeded = await seedSession({ email: DEMO_EMAIL });
+      if (fixedNow && seeded && seeded.auth) {
+        applyReadmeSessionFixture(app.db, seeded.auth, fixedNow);
+      }
       if (seedMode === 'demo') {
         trackDemoPlaintext();
         await seedDemoData(app.db);

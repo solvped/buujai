@@ -1,9 +1,11 @@
 /**
  * Unit/harness tests for the screenshot CLI (`031`).
- * No browser is launched and no server is started; all pure modules and CLI
- * usage-error paths are exercised in-process (plus one subprocess usage check).
+ * No browser is launched; pure modules, usage-error paths and the in-memory
+ * session-fixture server are exercised in-process (plus one subprocess usage
+ * check).
  */
 import { describe, expect, test } from 'bun:test';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +13,15 @@ import { spawnSync } from 'node:child_process';
 import { openDatabase } from '../../src/server/db/index.js';
 import { parseArgs, UsageError, USAGE_EXIT_CODE } from './lib/args.js';
 import { discoverScenes } from './lib/scenes.js';
-import { DEMO_RULES, DEMO_YEAR, seedDemoData } from './lib/demo-data.js';
+import {
+  DEMO_EMAIL,
+  DEMO_NOW,
+  DEMO_RULES,
+  DEMO_SESSION_SIGNED_IN,
+  DEMO_USER_AGENT,
+  DEMO_YEAR,
+  seedDemoData,
+} from './lib/demo-data.js';
 import {
   defaultOutDir,
   formatOutputPath,
@@ -26,7 +36,13 @@ import {
   scriptShotPath,
   validateKebabName,
 } from './lib/paths.js';
-import { formatObservedLine, formatShotLine } from './lib/capture.js';
+import {
+  applyReadmeSessionFixture,
+  formatObservedLine,
+  formatShotLine,
+  runCapture,
+  withFixedClock,
+} from './lib/capture.js';
 import { main } from './run.shot.js';
 import {
   clientCrypto,
@@ -35,6 +51,35 @@ import {
 } from '../e2e/lib/seed.js';
 import { fixtureForDb, readEncryptedRecord } from '../browser/crypto-fixtures.js';
 import { ROOT } from '../e2e/lib/artifacts.js';
+import { createFetchHandler } from '../../src/server/index.js';
+import { seedAuth } from '../helpers/auth.js';
+
+/**
+ * In-memory app handler for the session-fixture tests (no browser, no socket;
+ * avoids any global fetch stub installed by the happy-dom harness).
+ */
+function createInMemoryApp() {
+  const db = openDatabase(':memory:');
+  const handler = createFetchHandler(db, { requestLimits: { enabled: false } });
+  return {
+    db,
+    async get(path, headers) {
+      const request = new Request('http://localhost' + path, {
+        method: 'GET',
+        headers: headers || {},
+      });
+      const response = await handler(request);
+      return { status: response.status, body: await response.json() };
+    },
+    close() {
+      try {
+        db.close();
+      } catch {
+        /* already closed */
+      }
+    },
+  };
+}
 
 const TMP_BASE = fs.existsSync('/tmp/opencode') ? '/tmp/opencode' : os.tmpdir();
 const VALID_SCENE_IDS = [
@@ -467,6 +512,7 @@ describe('shot scene discovery', () => {
       expect(typeof scene.run).toBe('function');
       expect(['none', 'empty', 'demo']).toContain(scene.seed);
       expect('fullPage' in scene).toBe(false);
+      expect(scene.fixedNow, scene.id + ' fixedNow').toBe(DEMO_NOW);
     }
     const login = scenes.find((scene) => scene.id === 'login');
     expect(login.seed).toBe('none');
@@ -474,6 +520,40 @@ describe('shot scene discovery', () => {
     expect(yearly.seed).toBe('demo');
     const settings = scenes.find((scene) => scene.id === 'account-settings');
     expect(settings.seed).toBe('demo');
+  });
+
+  test('invalid fixedNow values raise UsageError; scenes without fixedNow are allowed', async () => {
+    const dir = fs.mkdtempSync(path.join(TMP_BASE, 'shot-fixednow-'));
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'bad-now.shot.js'),
+        "export default { id: 'bad-now', title: 'Bad now', fixedNow: 'not-a-date', async run() {} };\n"
+      );
+      await expectUsageAsync(discoverScenes(dir), /fixedNow/);
+      fs.writeFileSync(
+        path.join(dir, 'bad-now.shot.js'),
+        "export default { id: 'bad-now', title: 'Bad now', fixedNow: '2026-03-15', async run() {} };\n"
+      );
+      await expectUsageAsync(discoverScenes(dir), /fixedNow/);
+      fs.rmSync(path.join(dir, 'bad-now.shot.js'));
+
+      fs.writeFileSync(
+        path.join(dir, 'good-now.shot.js'),
+        "export default { id: 'good-now', title: 'Good now', fixedNow: '2026-03-15T09:30:00.000Z', async run() {} };\n"
+      );
+      const withNow = await discoverScenes(dir);
+      expect(withNow[0].fixedNow).toBe(DEMO_NOW);
+      fs.rmSync(path.join(dir, 'good-now.shot.js'));
+
+      fs.writeFileSync(
+        path.join(dir, 'no-now.shot.js'),
+        "export default { id: 'no-now', title: 'No now', async run() {} };\n"
+      );
+      const withoutNow = await discoverScenes(dir);
+      expect(withoutNow[0].fixedNow).toBeNull();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('invalid modules, non-kebab ids and duplicate ids raise UsageError', async () => {
@@ -588,6 +668,11 @@ describe('shot demo data', () => {
   }
 
   test('seedDemoData is deterministic and produces the documented demo shape', async () => {
+    expect(DEMO_NOW).toBe('2026-03-15T09:30:00.000Z');
+    expect(DEMO_SESSION_SIGNED_IN).toBe('2026-03-13T09:30:00.000Z');
+    expect(DEMO_USER_AGENT).toBe(
+      'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0'
+    );
     const db1 = openDatabase(':memory:');
     const db2 = openDatabase(':memory:');
     try {
@@ -788,5 +873,338 @@ describe('shot observation formatting', () => {
         fullPage: true,
       })
     ).toBe('shot yearly-report -> docs/screenshots/yearly-report.png (firefox, light, 1280x800, full page)');
+  });
+});
+
+describe('shot frozen clock and README session fixture', () => {
+  test('withFixedClock freezes Date.now/no-arg new Date, restores on success and throw, and the fixture session returns frozen timestamps', async () => {
+    const realBefore = Date.now();
+    const fixedMs = Date.parse(DEMO_NOW);
+    const result = await withFixedClock(DEMO_NOW, async () => {
+      expect(Date.now()).toBe(fixedMs);
+      expect(new Date().toISOString()).toBe(DEMO_NOW);
+      expect(new Date(fixedMs).toISOString()).toBe(DEMO_NOW);
+      expect(new Date('2020-01-02T03:04:05.000Z').toISOString()).toBe(
+        '2020-01-02T03:04:05.000Z'
+      );
+      expect(Date.parse('2020-01-02T03:04:05.000Z')).toBe(
+        Date.UTC(2020, 0, 2, 3, 4, 5)
+      );
+      expect(new Date() instanceof Date).toBe(true);
+
+      const app = createInMemoryApp();
+      try {
+        const auth = seedAuth(app.db, { email: DEMO_EMAIL });
+        applyReadmeSessionFixture(app.db, auth, DEMO_NOW);
+        const response = await app.get('/api/sessions', { cookie: auth.cookie });
+        expect(response.status).toBe(200);
+        expect(response.body.data.total).toBe(1);
+        const current = response.body.data.items.find((item) => item.current);
+        expect(current).toBeTruthy();
+        expect(current.userAgent).toBe(DEMO_USER_AGENT);
+        expect(current.createdAt).toBe(DEMO_SESSION_SIGNED_IN);
+        expect(current.lastSeenAt).toBe(DEMO_NOW);
+        expect(current.expiresAt).toBe('2026-04-14T09:30:00.000Z');
+        const user = app.db
+          .query('SELECT created_at, last_active_at FROM users WHERE id = ?')
+          .get(auth.userId);
+        expect(user.created_at).toBe(DEMO_SESSION_SIGNED_IN);
+        expect(user.last_active_at).toBe(DEMO_NOW);
+        const second = await app.get('/api/sessions', { cookie: auth.cookie });
+        expect(second.status).toBe(200);
+        const secondCurrent = second.body.data.items.find((item) => item.current);
+        expect(secondCurrent.lastSeenAt).toBe(DEMO_NOW);
+      } finally {
+        app.close();
+      }
+      return 'done';
+    });
+    expect(result).toBe('done');
+    const realAfter = Date.now();
+    expect(realAfter).toBeGreaterThanOrEqual(realBefore);
+    expect(realAfter - realBefore).toBeLessThan(60000);
+    expect(realAfter).not.toBe(fixedMs);
+    expect(new Date().toISOString()).not.toBe(DEMO_NOW);
+
+    let caught = null;
+    try {
+      await withFixedClock(DEMO_NOW, async () => {
+        expect(Date.now()).toBe(fixedMs);
+        throw new Error('clock boom');
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught && caught.message).toBe('clock boom');
+    expect(Date.now()).not.toBe(fixedMs);
+    expect(new Date().toISOString()).not.toBe(DEMO_NOW);
+  });
+
+  test('without fixedNow/fixture a seeded session keeps the real clock and default UA', async () => {
+    const before = Date.now();
+    const app = createInMemoryApp();
+    try {
+      const auth = seedAuth(app.db, { email: DEMO_EMAIL });
+      const response = await app.get('/api/sessions', { cookie: auth.cookie });
+      expect(response.status).toBe(200);
+      const current = response.body.data.items.find((item) => item.current);
+      expect(current.userAgent).toBe('Unknown browser');
+      expect(current.createdAt).not.toBe(DEMO_SESSION_SIGNED_IN);
+      expect(current.lastSeenAt).not.toBe(DEMO_NOW);
+      expect(Math.abs(Date.parse(current.createdAt) - before)).toBeLessThan(60000);
+    } finally {
+      app.close();
+    }
+  });
+});
+
+class FakePage extends EventEmitter {
+  constructor() {
+    super();
+    this.urlValue = 'about:blank';
+    this.defaultTimeout = 0;
+    this.onScreenshot = null;
+    this.screenshotCalls = [];
+  }
+  url() {
+    return this.urlValue;
+  }
+  setDefaultTimeout(ms) {
+    this.defaultTimeout = ms;
+  }
+  async goto(url) {
+    this.urlValue = String(url);
+  }
+  async evaluate() {
+    return true;
+  }
+  async waitForLoadState() {}
+  async waitForTimeout() {}
+  async screenshot(opts) {
+    const file = opts && opts.path;
+    if (!file) throw new Error('FakePage screenshot requires a path');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    this.screenshotCalls.push(opts);
+    if (typeof this.onScreenshot === 'function') this.onScreenshot(opts);
+  }
+}
+
+class FakeContext {
+  constructor(options) {
+    this.options = options;
+    this.page = new FakePage();
+    this.cookies = [];
+    this.initScripts = [];
+    this.closed = false;
+  }
+  async newPage() {
+    return this.page;
+  }
+  async addCookies(cookies) {
+    this.cookies.push(...cookies);
+  }
+  async addInitScript(script, arg) {
+    this.initScripts.push({ script, arg });
+  }
+  async close() {
+    this.closed = true;
+  }
+}
+
+function createFakeBrowser(onContext) {
+  return {
+    contexts: [],
+    closed: false,
+    async newContext(options) {
+      const context = new FakeContext(options);
+      this.contexts.push(context);
+      if (typeof onContext === 'function') onContext(context);
+      return context;
+    },
+    async close() {
+      this.closed = true;
+    },
+  };
+}
+
+function captureConfig(overrides = {}) {
+  return Object.assign(
+    {
+      viewport: { width: 1280, height: 1200 },
+      theme: 'light',
+      timeout: 10000,
+      browser: 'firefox',
+      seed: 'empty',
+      seedExplicit: true,
+      loggedOut: false,
+      fullPage: false,
+      waitFor: null,
+      waitMs: 0,
+      out: null,
+      outDir: null,
+    },
+    overrides
+  );
+}
+
+describe('shot scene/route/script clock behaviour (fake browser)', () => {
+  test('scene with fixedNow freezes process/page clock and applies the README session fixture', async () => {
+    const dir = fs.mkdtempSync(path.join(TMP_BASE, 'shot-fixed-scene-'));
+    const browser = createFakeBrowser();
+    let during = null;
+    const scene = {
+      id: 'fixed-scene',
+      title: 'Fixed scene',
+      seed: 'empty',
+      fixedNow: DEMO_NOW,
+      async run(ctx) {
+        during = {
+          now: Date.now(),
+          iso: new Date().toISOString(),
+          session: ctx.state.db.query('SELECT * FROM sessions').get(),
+          user: ctx.state.db.query('SELECT * FROM users').get(),
+        };
+      },
+    };
+    try {
+      await runCapture({
+        browser,
+        config: captureConfig(),
+        target: {
+          mode: 'scene',
+          scene,
+          outDir: dir,
+          canonicalPath: path.join(dir, 'fixed-scene.png'),
+          fullPage: false,
+        },
+      });
+      expect(during.now).toBe(Date.parse(DEMO_NOW));
+      expect(during.iso).toBe(DEMO_NOW);
+      expect(during.session.user_agent).toBe(DEMO_USER_AGENT);
+      expect(during.session.created_at).toBe(DEMO_SESSION_SIGNED_IN);
+      expect(during.session.last_seen_at).toBe(DEMO_NOW);
+      expect(during.session.expires_at).toBe('2026-04-14T09:30:00.000Z');
+      expect(during.user.created_at).toBe(DEMO_SESSION_SIGNED_IN);
+      expect(during.user.last_active_at).toBe(DEMO_NOW);
+      expect(browser.contexts).toHaveLength(1);
+      expect(browser.contexts[0].initScripts).toHaveLength(2);
+      expect(browser.contexts[0].initScripts[1].arg).toBe(DEMO_NOW);
+      expect(fs.existsSync(path.join(dir, 'fixed-scene.png'))).toBe(true);
+      expect(new Date().toISOString()).not.toBe(DEMO_NOW);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('scene without fixedNow (or with fixedNow disabled) keeps the real clock and default session UA', async () => {
+    for (const mode of ['no-fixed-now', 'disabled-fixed-now']) {
+      const dir = fs.mkdtempSync(path.join(TMP_BASE, 'shot-plain-scene-'));
+      const browser = createFakeBrowser();
+      let during = null;
+      const scene = {
+        id: 'plain-scene',
+        title: 'Plain scene',
+        seed: 'empty',
+        ...(mode === 'disabled-fixed-now' ? { fixedNow: DEMO_NOW } : {}),
+        async run(ctx) {
+          during = {
+            now: Date.now(),
+            iso: new Date().toISOString(),
+            session: ctx.state.db.query('SELECT * FROM sessions').get(),
+          };
+        },
+      };
+      const before = Date.now();
+      try {
+        await runCapture({
+          browser,
+          config: captureConfig(),
+          target: {
+            mode: 'scene',
+            scene,
+            outDir: dir,
+            canonicalPath: path.join(dir, 'plain-scene.png'),
+            fullPage: false,
+          },
+          ...(mode === 'disabled-fixed-now' ? { fixedNow: null } : {}),
+        });
+        expect(during.now, mode).toBeGreaterThanOrEqual(before);
+        expect(during.now - before, mode).toBeLessThan(60000);
+        expect(during.iso, mode).not.toBe(DEMO_NOW);
+        expect(during.session.user_agent, mode).toBe('Unknown browser');
+        expect(during.session.created_at, mode).not.toBe(DEMO_SESSION_SIGNED_IN);
+        expect(during.session.last_seen_at, mode).not.toBe(DEMO_NOW);
+        expect(browser.contexts[0].initScripts, mode).toHaveLength(1);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test('route and script captures never freeze the clock or replace the session user agent', async () => {
+    const dir = fs.mkdtempSync(path.join(TMP_BASE, 'shot-plain-route-'));
+    const before = Date.now();
+    try {
+      let scriptSeen = null;
+      const script = {
+        id: 'plain-script',
+        title: 'Plain script',
+        fullPage: false,
+        async run(ctx) {
+          scriptSeen = {
+            now: Date.now(),
+            iso: new Date().toISOString(),
+            session: ctx.state.db.query('SELECT * FROM sessions').get(),
+          };
+        },
+      };
+      const scriptBrowser = createFakeBrowser();
+      await runCapture({
+        browser: scriptBrowser,
+        config: captureConfig(),
+        target: {
+          mode: 'script',
+          script,
+          scriptId: 'plain-script',
+          outDir: dir,
+          fullPage: false,
+        },
+      });
+      expect(scriptSeen.now).toBeGreaterThanOrEqual(before);
+      expect(scriptSeen.now - before).toBeLessThan(60000);
+      expect(scriptSeen.iso).not.toBe(DEMO_NOW);
+      expect(scriptSeen.session.user_agent).toBe('Unknown browser');
+      expect(scriptSeen.session.created_at).not.toBe(DEMO_SESSION_SIGNED_IN);
+      expect(scriptSeen.session.last_seen_at).not.toBe(DEMO_NOW);
+      expect(scriptBrowser.contexts[0].initScripts).toHaveLength(1);
+
+      let routeShotTime = null;
+      const routeBrowser = createFakeBrowser((context) => {
+        context.page.onScreenshot = () => {
+          routeShotTime = Date.now();
+        };
+      });
+      const routeFile = path.join(dir, 'home.png');
+      await runCapture({
+        browser: routeBrowser,
+        config: captureConfig(),
+        target: {
+          mode: 'route',
+          hash: '#/',
+          label: '#/',
+          outFile: routeFile,
+          fullPage: false,
+        },
+      });
+      expect(routeShotTime).toBeGreaterThanOrEqual(before);
+      expect(routeShotTime - before).toBeLessThan(60000);
+      expect(routeShotTime).not.toBe(Date.parse(DEMO_NOW));
+      expect(routeBrowser.contexts[0].initScripts).toHaveLength(1);
+      expect(fs.existsSync(routeFile)).toBe(true);
+      expect(new Date().toISOString()).not.toBe(DEMO_NOW);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -51,10 +51,13 @@ printed as sanitized `observed:` lines.
 - A single command, `bun run shot`, for ad-hoc route captures, scripted
   captures and the named README scenes.
 - Deterministic, **uniform** README images: fixed demo dataset
-  (`DEMO_YEAR = 2026`), light theme, viewport-only `1280x1200` captures for all
-  six scenes (so the README grid has equal cell sizes), `en-US`/UTC, reduced
+  (`DEMO_YEAR = 2026`), frozen demo clock (`DEMO_NOW`) and README session
+  fixture (valid Firefox user agent, fixed signed-in/last-active times) for
+  scenes only, light theme, viewport-only `1280x1200` captures for all six
+  scenes (so the README grid has equal cell sizes), `en-US`/UTC, reduced
   motion, fixed browser default (headless Firefox). Route/script ad-hoc
-  captures still default to `1280x800`.
+  captures still default to `1280x800` with the real clock and default
+  session.
 - First-class investigation workflow: output under git-ignored `tmp/shots/`,
   one printed path per screenshot, optional non-fatal observed page/console/API
   problems.
@@ -310,7 +313,10 @@ Implemented in `tests/screens/lib/capture.js`, reusing `tests/e2e/lib`:
 8. **Script mode sequence:** seed per §Seeding, then call `run(ctx)` with the
    overall timeout; script controls navigation/waits/screenshots.
 9. **Scene mode sequence:** each scene receives the same `ctx` (default
-   viewport `1280x1200`, viewport-only capture); `run(ctx)` performs its waits
+   viewport `1280x1200`, viewport-only capture). If the scene declares
+   `fixedNow`, the runner freezes the process and page clocks to that time and
+   applies the README session fixture (user agent + timestamps) for the whole
+   capture, restoring the clock in `finally`; `run(ctx)` performs its waits
    (and any extra `ctx.screenshot(name)` calls); after `run` resolves the
    runner takes the canonical viewport screenshot to `<out-dir>/<id>.png`. All
    six scene PNGs therefore have identical `1280x1200` dimensions.
@@ -360,12 +366,59 @@ Deterministic, fictional, domestic-CAD demo data exported as pure data plus
   record contents/counts. All names are fictional; no real people/merchants'
   private data, no seeded `*.csv` file.
 
+### README session fixture & frozen demo clock (scenes only)
+
+README screenshots must look like a real signed-in browser session and be
+reproducible regardless of when they are generated (revised: without this the
+settings shot shows `Unknown browser` and the generation time). This applies
+**only to `--scene` captures**; `--route`/`--script` keep the real clock and
+default fixture session.
+
+Exported constants in `tests/screens/lib/demo-data.js`:
+
+| Constant | Value | Purpose |
+| -------- | ----- | ------- |
+| `DEMO_NOW` | `'2026-03-15T09:30:00.000Z'` | Frozen process/browser clock for scene captures; `last_seen_at` of the demo session. |
+| `DEMO_SESSION_SIGNED_IN` | `'2026-03-13T09:30:00.000Z'` | `created_at` of the demo session (two days before `DEMO_NOW`). |
+| `DEMO_USER_AGENT` | `'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0'` | Valid Firefox-on-Linux user agent stored on the demo session (`sessions.user_agent`). |
+
+When a scene declares `fixedNow` (all six README scenes declare
+`fixedNow: DEMO_NOW`):
+
+1. **Frozen clock.** Around scene seeding, navigation, waits and screenshot the
+   runner freezes the capture process clock (`Date.now()` and no-argument
+   `new Date()` return the fixed timestamp; `new Date(arg)` / `Date.parse` /
+   `Date.UTC` behave normally) and restores the real clock in a `finally`.
+   The browser context gets an init script (before any app script) fixing the
+   page's `Date` to the same timestamp. Because the server shares the process
+   clock, session creation, expiry, the 60 s touch throttle and the 30-minute
+   idle check all evaluate at `DEMO_NOW`.
+2. **README session fixture.** After `seedSession`, the seeded current session
+   row is updated in the in-memory DB: `user_agent = DEMO_USER_AGENT`,
+   `created_at = DEMO_SESSION_SIGNED_IN`, leaving `last_seen_at = DEMO_NOW`
+   (written by `createSession` under the frozen clock) and `expires_at =
+   DEMO_NOW + 30 days`; the user row's `created_at`/`last_active_at` are set to
+   `DEMO_SESSION_SIGNED_IN`/`DEMO_NOW`. With the clock at `DEMO_NOW`, session
+   validation does not touch `last_seen_at` (`now − last_seen = 0 < 60 s`) and
+   the 30-minute idle timeout is not exceeded, so `GET /api/sessions` returns
+   the current session with `userAgent = DEMO_USER_AGENT`,
+   `createdAt = DEMO_SESSION_SIGNED_IN`, `lastSeenAt = DEMO_NOW` on every run.
+3. **Displayed result** (settings view, `formatDateTime` UTC): Browser
+   `Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0`,
+   Signed in `2026-03-13 09:30`, Last active `2026-03-15 09:30`.
+
+Scenes without `fixedNow` (none of the current README scenes) and route/script
+captures are unchanged: real server clock, session seeded at generation time,
+default `Unknown browser` agent.
+
 ## README scenes
 
 Each `tests/screens/scenes/<id>.shot.js` exports
-`{ id, title, seed?: 'none'|'empty'|'demo', async run(ctx) }`
+`{ id, title, seed?: 'none'|'empty'|'demo', fixedNow?: string, async run(ctx) }`
 with id = kebab-case equal to the README image basename (validated at discovery
-like `015`: invalid module, duplicate id or bad id → `UsageError` exit 2).
+like `015`: invalid module, duplicate id or bad id → `UsageError` exit 2;
+`fixedNow`, when present, must be a parseable ISO timestamp, otherwise
+`UsageError` exit 2). All six scenes declare `fixedNow: DEMO_NOW`.
 Scenes do not declare `fullPage`: every scene is a viewport capture at the
 scene-mode default `1280x1200` (revised — uniform resolution so the README
 grid has equal rows/columns).
@@ -377,7 +430,7 @@ grid has equal rows/columns).
 | `monthly-report` / `docs/screenshots/monthly-report.png` | `demo` | `#/reports/2026/03` | `#report-context` visible with text `March 2026`; `#daily-line`, `#tag-doughnut` painted canvases; `#tag-total` non-empty |
 | `import-mapping` / `docs/screenshots/import-mapping.png` | `empty` | `#/import`; `page.setInputFiles('#file-input', { name: 'demo-statement.csv', mimeType: 'text/csv', buffer })` with an inline JS string constant (header row 1: `Date,Description,Category,Amount`; ~12 fictional rows; extra `Category` column so the mapping cards show an unused column) | `#map-date`, `#map-title`, `#map-amount` visible with the suggested mapping selected; `#import-preview` has rendered content |
 | `tagging-rules` / `docs/screenshots/tagging-rules.png` | `demo` | `#/rules` | `#rules-table` visible with the 7 demo rule rows |
-| `account-settings` / `docs/screenshots/account-settings.png` | `demo` | `#/settings` | `#settings-view` visible; `#sessions-card`, `#account-settings-card` and `#appearance-card` visible; `#currency-select` selected value is `CAD` |
+| `account-settings` / `docs/screenshots/account-settings.png` | `demo` | `#/settings` | `#settings-view` visible; `#sessions-card`, `#account-settings-card` and `#appearance-card` visible; `#sessions-table` visible with a `[data-current="true"]` row whose text contains `Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0`, `2026-03-13 09:30` and `2026-03-15 09:30`; `#currency-select` selected value is `CAD` |
 
 Notes:
 
@@ -391,6 +444,10 @@ Notes:
   `.gitignore` ignores `*.csv`).
 - Scene captures must not write outside `--out-dir`; `--scene=all` with the
   default out dir writes exactly the six `docs/screenshots/<id>.png` files.
+- Every README scene declares `fixedNow: DEMO_NOW` and therefore runs with the
+  frozen demo clock and the README session fixture (valid Firefox user agent,
+  fixed signed-in/last-active timestamps) described above; route/script
+  captures keep the real clock and default fixture session.
 
 ## Script mode contract
 
@@ -502,6 +559,12 @@ export default {
   `1280x1200` (no `fullPage`), so the committed PNGs share one resolution and
   the 280px grid cells have equal heights; ad-hoc route/script captures remain
   `1280x800` by default and may opt into `--full-page`.
+- **Frozen README clock:** scenes declare `fixedNow: DEMO_NOW`; the process and
+  page clocks are frozen only during those scene captures and restored in a
+  `finally` (including on errors), so a scene error still leaves the CLI
+  process on the real clock and route/script/e2e runs are unaffected. A frozen
+  session whose `expires_at` is relative to `DEMO_NOW` is used only inside the
+  scene's own in-memory DB/server, which is closed after the capture.
 - **Charts:** `reducedMotion: 'reduce'` plus scene canvas-painted waits make
   report captures deterministic without arbitrary sleeps.
 - **Route slug:** strip `#`, strip leading `/`, lowercase, collapse runs of
@@ -558,7 +621,28 @@ export default {
       `DEMO_YEAR` (`2026`), amounts are integer minor units, there is at least
       one positive income entry, one positive tagged refund, at least one
       untagged entry, and the seven rules cover `contains`, `starts_with`,
-      `equals` and `regex`; `account_settings` is `CAD`/`30`.
+      `equals` and `regex`; `account_settings` is `CAD`/`30`; `DEMO_NOW`,
+      `DEMO_SESSION_SIGNED_IN` and `DEMO_USER_AGENT` are exported with the
+      documented values.
+      (covered by `tests/screens/shot.test.js`)
+- [ ] `[unit]` Given scene discovery, when a scene module exports an invalid
+      `fixedNow` (not a parseable ISO timestamp), then discovery raises a
+      `UsageError` (exit 2); all six shipped scenes export
+      `fixedNow === DEMO_NOW`.
+      (covered by `tests/screens/shot.test.js`)
+- [ ] `[unit]` Given the frozen-clock helper and a seeded README scene session
+      (in-memory server, no browser), under `withFixedClock(DEMO_NOW)` the
+      helper makes `Date.now()` and no-arg `new Date()` return `DEMO_NOW`,
+      restores the real clock on success and on throw, and an authenticated
+      `GET /api/sessions` returns the current session with
+      `userAgent === DEMO_USER_AGENT`, `createdAt === DEMO_SESSION_SIGNED_IN`
+      and `lastSeenAt === DEMO_NOW` (unchanged by the request); without
+      `fixedNow`/fixture the session is seeded with the real clock as before.
+      (covered by `tests/screens/shot.test.js`)
+- [ ] `[unit]` Given the README scenes, when a scene capture runs without a
+      scene `fixedNow` (e.g. via the scene runner options or a test fixture),
+      then no clock freeze or README session fixture is applied; route/script
+      captures never freeze the clock or replace the session user agent.
       (covered by `tests/screens/shot.test.js`)
 - [ ] `[unit]` Given route/output helpers, when computing output paths, then
       `#/reports/2026` → `reports-2026.png`, `#/reports/2026/03` →
@@ -605,6 +689,12 @@ export default {
       has IHDR `1280x1200`; the scene run writes `login.png` into the given out
       dir and leaves `docs/screenshots/login.png` mtime unchanged).
       (covered by scenario `screenshots`)
+- [ ] `[e2e]` Given the `screenshots` scenario, when it runs
+      `--scene=account-settings --out-dir=<runDir>/shots`, then it exits `0`
+      and the PNG exists with IHDR `1280x1200` (the scene waits verify the
+      current session row shows the frozen Firefox user agent and the
+      `2026-03-13 09:30` / `2026-03-15 09:30` timestamps before capturing).
+      (covered by scenario `screenshots`)
 - [ ] `[e2e]` Given the `screenshots` scenario, when it runs a temporary
       script (`--script=... --seed=empty`) that seeds one expense-only
       transaction, opens `#/reports/2026`, waits for `#report-context` and
@@ -625,7 +715,9 @@ export default {
       grid (280px-wide thumbnails of identical 1280x1200 images, with captions;
       clicking opens the full-size PNG) and clearly show the login form, yearly
       report (charts + month table), monthly report, CSV import mapping,
-      tagging rules, and account settings, with only fictional demo data.
+      tagging rules, and account settings (with a realistic Firefox browser
+      session signed in `2026-03-13 09:30` / last active `2026-03-15 09:30`),
+      with only fictional demo data.
 - [ ] `[unit]` Full `bun test` passes.
 
 ## Browser acceptance tests

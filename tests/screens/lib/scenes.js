@@ -15,6 +15,17 @@ import { ROOT } from '../../e2e/lib/artifacts.js';
 export const DEFAULT_SCENES_DIR = path.join(ROOT, 'tests', 'screens', 'scenes');
 
 const VALID_SEEDS = ['none', 'empty', 'demo'];
+const ISO_TIMESTAMP_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** @param {unknown} value @returns {boolean} */
+function isParseableIsoTimestamp(value) {
+  return (
+    typeof value === 'string' &&
+    ISO_TIMESTAMP_RE.test(value) &&
+    !Number.isNaN(Date.parse(value))
+  );
+}
 
 /**
  * Discover sorted `*.shot.js` scene modules.
@@ -58,11 +69,23 @@ export async function discoverScenes(dir = DEFAULT_SCENES_DIR) {
         );
       }
     }
+    if (scene.fixedNow !== undefined && !isParseableIsoTimestamp(scene.fixedNow)) {
+      throw new UsageError(
+        'Invalid fixedNow for scene "' +
+          scene.id +
+          '": "' +
+          String(scene.fixedNow) +
+          '" (' +
+          name +
+          ')'
+      );
+    }
     seen.set(scene.id, name);
     scenes.push({
       id: scene.id,
       title: scene.title.trim(),
       seed: scene.seed || 'demo',
+      fixedNow: scene.fixedNow === undefined ? null : scene.fixedNow,
       run: scene.run,
       file,
     });
