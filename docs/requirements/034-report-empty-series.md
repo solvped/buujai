@@ -128,7 +128,7 @@ Existing card/header/toggle ids stay: `#monthly-spending-card`,
 - Non-empty: unchanged — `.row` with `.report-chart` + `#tag-doughnut`,
   `#tag-total`, `#tag-legend`.
 - Empty: after `.app-card-head` the card body is replaced by a centered empty
-  state filling the card height; **no `#tag-doughnut`, no `#tag-legend`, no
+  state filling the card body; **no `#tag-doughnut`, no `#tag-legend`, no
   `#tag-total`** in the DOM:
   ```html
   <div class="report-empty report-empty--tag" role="status">
@@ -138,14 +138,33 @@ Existing card/header/toggle ids stay: `#monthly-spending-card`,
   `id="tag-series-empty"` is reused (now the centered message element).
 
 **Layout / CSS** (`src/client/css/app.css`, `--buu-*` tokens only, works in
-light and dark themes):
+light and dark themes). *Revised after visual review: an earlier
+`.report-empty { height: 100% }` placed below the card header made the by-tag
+empty box overflow the card by the header height (+54px) and pushed its message
+27px below the body center.*
 
-- `.report-empty { display: flex; align-items: center; justify-content: center; text-align: center; height: 100%; min-height: 220px; padding: 1rem; }`
+- All four report cards (`#monthly-spending-card`, `#by-tag-card`,
+  `#monthly-daily-card`, `#monthly-by-tag-card`) carry a `report-card` class in
+  addition to `app-card h-100`:
+  `.report-card { display: flex; flex-direction: column; }` so the card header
+  stays at the top and the single empty-state child grows to fill the card body
+  below the header.
+- `.report-empty { display: flex; align-items: center; justify-content: center; text-align: center; padding: 1rem; min-height: 220px; }`
+  — **no `height: 100%`** (the box must stay inside the card content box; it
+  must never extend past the card's bottom padding).
+- `.report-chart > .report-empty { height: 100%; }` — inside the fixed-height
+  (`300px`) chart wrapper the message fills the chart area.
+- `.report-card > .report-empty { flex: 1 1 auto; }` — an empty by-tag card's
+  `.report-empty` fills the body region below `.app-card-head` (between the
+  header gap and the card's bottom padding), so the message is centered in the
+  body.
 - `.report-empty-message { margin: 0; color: var(--buu-muted); font-size: 0.95rem; font-weight: 500; }`
-- `.report-empty--tag { flex: 1; min-height: 300px; }` so the by-tag card's
-  content area matches the chart card's `300px` chart area and its message is
-  vertically centered in the card; cards remain `app-card h-100` inside the
-  existing `align-items-stretch` row so both cards have equal height.
+- Centering definition: the message's bounding-box center matches the center of
+  its `.report-empty` box (the body area below the header), horizontally and
+  vertically. `.report-empty` must not overflow the card's content box
+  (`report-empty.bottom <= card.bottom - card bottom padding`). Sibling cards
+  keep equal heights via the existing `h-100` columns and
+  `align-items-stretch` row.
 - No hard-coded colours; dark mode uses the same tokens.
 
 ### Behaviour & events
@@ -211,6 +230,12 @@ light and dark themes):
   destroys tracked canvases only.
 - **Reduced motion:** unchanged 0 ms chart creation; empty state has no
   animation.
+- **Empty box overflow (regression guard):** an empty state must stay inside
+  the card content box — only `.report-chart > .report-empty` uses
+  `height: 100%` (its parent is the fixed 300px chart wrapper); the by-tag
+  empty state uses flex growth below the header, never `height: 100%` on a
+  sibling of `.app-card-head`. A wrapped/two-line card header changes where the
+  body starts but must not shift the message outside its body box.
 - **Dark theme:** empty message uses `--buu-muted`; no theme-specific code.
 - **Empty year/month with zero transactions:** unaffected (no cards rendered).
 - **Redaction/zero-knowledge:** no data leaves the client; no server change.
@@ -279,9 +304,11 @@ light and dark themes):
       `#monthly-series-empty` / `#daily-series-empty` / `#tag-series-empty`
       are visible, their cards contain no canvas (`#monthly-bar`,
       `#daily-line`, `#tag-doughnut` absent) and no `#tag-total`/`#tag-legend`,
-      the message text is visually centered inside its card (bounding box
-      center within ±20px horizontally and inside the card body), and the two
-      sibling cards in each row have equal height (±2px).
+      each message's bounding-box center matches its `.report-empty` body box
+      center within ±2px horizontally and vertically, `.report-empty` does not
+      overflow the card content box (its bottom is above the card's bottom
+      padding), the message is inside the card, and the two sibling cards in
+      each row have equal height (±2px).
       (covered by scenario `report-empty-series` in `tests/e2e/scenarios/`)
 - [ ] `[browser-manual]` Given the yearly and monthly reports with an empty
       Income series in light and dark themes, the human confirms the centered
@@ -335,9 +362,10 @@ light and dark themes):
    - `renderContentCharts`, `structuralReplace`, `updateInPlace`: verify both
      initial and update paths hit the right branch; keep `016` invariant that
      `#reports-content` is not replaced on same-structure updates.
-4. **CSS (`src/client/css/app.css`):** add `.report-empty`,
-   `.report-empty-message`, `.report-empty--tag` using `--buu-*` tokens (light
-   and dark compatible).
+4. **CSS (`src/client/css/app.css`):** add the `report-card` flex-column class
+   on the four report cards, `.report-empty` (no `height: 100%`),
+   `.report-chart > .report-empty`, `.report-card > .report-empty`,
+   `.report-empty-message` using `--buu-*` tokens (light and dark compatible).
 5. **Tests:**
    - Update `tests/browser/reports.ui.test.js` expectations and add the
      `[browser]` tests above.

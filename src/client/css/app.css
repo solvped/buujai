@@ -1449,14 +1449,26 @@ code {
   max-width: 100%;
 }
 
+.report-card {
+  display: flex;
+  flex-direction: column;
+}
+
 .report-empty {
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
-  height: 100%;
-  min-height: 220px;
   padding: 1rem;
+  min-height: 220px;
+}
+
+.report-chart > .report-empty {
+  height: 100%;
+}
+
+.report-card > .report-empty {
+  flex: 1 1 auto;
 }
 
 .report-empty-message {
@@ -1464,11 +1476,6 @@ code {
   color: var(--buu-muted);
   font-size: 0.95rem;
   font-weight: 500;
-}
-
-.report-empty--tag {
-  flex: 1;
-  min-height: 300px;
 }
 
 /* ------------------------------------------------------------------------- */
