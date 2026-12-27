@@ -1,5 +1,8 @@
 # Buujai
 
+[![CI](https://github.com/solvped/buujai/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/solvped/buujai/actions/workflows/deploy.yml)
+[![Quality gate status](https://sonarcloud.io/api/project_badges/measure?project=solvped_buujai&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=solvped_buujai)
+
 Buujai is a personal budgeting web app: import transactions from a CSV
 statement, tag them automatically with rules, and see your spending month by
 month across the year.

@@ -14,6 +14,11 @@ const SCREENSHOT_IDS = [
   'account-settings',
 ];
 
+const CI_BADGE =
+  '[![CI](https://github.com/solvped/buujai/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/solvped/buujai/actions/workflows/deploy.yml)';
+const SONAR_BADGE =
+  '[![Quality gate status](https://sonarcloud.io/api/project_badges/measure?project=solvped_buujai&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=solvped_buujai)';
+
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const LFS_POINTER_PREFIX = 'version https://git-lfs.github.com/spec/v1';
 
@@ -58,8 +63,12 @@ describe('025 README', () => {
 
   test('README.md embeds exactly the six local screenshots as a 3-column 280px table grid with valid 1280x1200 PNGs', () => {
     const text = read('README.md');
-    // No markdown images at all.
-    expect(text).not.toContain('![');
+    // Only the two leading status badges (GitHub Actions CI + SonarCloud
+    // quality gate) are allowed markdown images.
+    expect(text).toContain(CI_BADGE);
+    expect(text).toContain(SONAR_BADGE);
+    const textWithoutBadges = text.replaceAll(CI_BADGE, '').replaceAll(SONAR_BADGE, '');
+    expect(textWithoutBadges).not.toContain('![');
 
     const imgTags = Array.from(text.matchAll(/<img\b[^>]*>/gi));
     expect(imgTags, 'exactly six <img> tags').toHaveLength(SCREENSHOT_IDS.length);
@@ -127,9 +136,9 @@ describe('025 README', () => {
     const expected = SCREENSHOT_IDS.map((id) => id + '.png').sort();
     expect(files).toEqual(expected);
 
-    // No remote image URLs or badges.
-    expect(text).not.toMatch(/https?:\/\/\S+\.(?:png|jpe?g|gif|svg|webp|ico)(?:\?\S*)?/i);
-    expect(text).not.toMatch(/shields\.io|badgen\.net|badge/i);
+    // No remote image URLs or badges beyond the two allowed badges.
+    expect(textWithoutBadges).not.toMatch(/https?:\/\/\S+\.(?:png|jpe?g|gif|svg|webp|ico)(?:\?\S*)?/i);
+    expect(textWithoutBadges).not.toMatch(/shields\.io|badgen\.net/i);
     expect(text).toContain('bun run shot -- --scene=all');
   });
 

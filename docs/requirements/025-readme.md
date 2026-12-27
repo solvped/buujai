@@ -25,6 +25,12 @@
 > `bun test`) to get real PNGs; the `tests/readme.test.js` guard fails with an
 > actionable pointer message if not, and asserts the `git lfs pull` note is
 > documented.
+> Revised by: status-badges README update (no new spec) — the README now shows
+> two leading status badges right below `# Buujai`: the GitHub Actions
+> `deploy.yml` CI badge and the SonarCloud quality gate badge for
+> `solvped_buujai`, each linking to its status page. The badge/remote-image ban
+> in `tests/readme.test.js` is narrowed to "only these two badges; no other
+> markdown images, remote image URLs, `shields.io` or `badgen.net`".
 
 ## Summary & motivation
 
