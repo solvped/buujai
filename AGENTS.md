@@ -694,25 +694,34 @@ Rules:
   the single version number (`MAJOR.MINOR.PATCH`: MAJOR = user/operator action
   or irreversible upgrade, MINOR = features, PATCH = fixes). Every
   user-visible change bumps it and adds an entry in the same change to
-  `src/client/changelog.json` (newest first, unique strictly descending
-  versions, `date` `YYYY-MM-DD`, title ≤ 80, `added`/`changed`/`fixed`/
-  `security` arrays with at least one non-empty; guarded by a unit test).
-  `GET /api/session` returns `version` (read once from `package.json` at
-  startup, authenticated or not). Static responses carry
-  `Cache-Control: no-cache` (API stays `no-store`). Client side:
-  `util/release.js` (numeric semver compare + unread selection),
-  `components/whats-new.js`, `whats-new-modal.hbs`, `update-banner.hbs`;
-  `#whats-new-modal` opens after sign-in/vault-ready when releases are newer
-  than `localStorage['buujai.seenRelease.v1.<userId>']` (one per account;
-  no stored value = latest release only; `#/join` stores current version and
-  sees nothing; closing stores current version; never stacks over other
-  modals or a staged import; `#nav-whats-new` in the account menu opens all
-  releases and shows `v<version>`). `#update-banner` (`role="status"`) shows
-  when `session.version` differs from the loaded changelog version on the
+  `src/client/CHANGELOG.md` — the single changelog source, in a constrained
+  Markdown dialect (newest first; `## [x.y.z] - YYYY-MM-DD — Title` with an em
+  dash and title ≤ 80; `### Added|Changed|Fixed|Security` sections omitted when
+  empty; single-line `- ` bullets; no nested lists/links/HTML or other
+  Markdown; at least one bullet; at least one non-empty section; guarded by a
+  unit test). Write entries for end users in plain language, one bullet per
+  user-visible change, sentence-like with capital + final period, no
+  implementation details/PRs/names; use `Security` for security/privacy/auth/
+  recovery changes and state any required user/operator action in the bullet.
+  Docs/tests/CI-only changes do not bump or add entries. `GET /api/session`
+  returns `version` (read once from `package.json` at startup, authenticated
+  or not). Static responses carry `Cache-Control: no-cache` (API stays
+  `no-store`). Client side: `util/release.js` (numeric semver compare, pure
+  Markdown parser to `{releases:[{version,date,title,added,changed,fixed,
+  security}]}`, unread selection), `components/whats-new.js`,
+  `whats-new-modal.hbs`, `update-banner.hbs`; `#whats-new-modal` opens after
+  sign-in/vault-ready when releases are newer than
+  `localStorage['buujai.seenRelease.v1.<userId>']` (one per account; no stored
+  value = latest release only; `#/join` stores current version and sees
+  nothing; closing stores current version; never stacks over other modals or a
+  staged import; `#nav-whats-new` in the account menu opens all releases and
+  shows `v<version>`). `#update-banner` (`role="status"`) shows when
+  `session.version` differs from the loaded changelog version on the
   60 s/focus refresh; `#update-reload` calls `location.reload()` only on
   click, `#update-dismiss` hides until another version appears. Changelog
   load/parse failure or blocked `localStorage` degrades silently (popup at
-  most once per page load). Rollback shows the banner only. See `032`.
+  most once per page load). Rollback shows the banner only. No JSON changelog
+  or second changelog copy (they would drift). See `032`.
 - **Sensitive data rules.** Never log request bodies, passwords, Secret Keys,
   DEKs, plaintext records or CSV content. Server tests may inspect
   `encrypted_records`/`data_vault` only to assert no plaintext is present.

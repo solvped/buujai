@@ -31,7 +31,7 @@ describe('static file serving stays inside src/client', () => {
     const db = openDatabase(':memory:');
     const handle = createFetchHandler(db);
     const fetch = (path) => handle(new Request('http://localhost' + path));
-    for (const path of ['/', '/index.html', '/js/main.js', '/changelog.json', '/does-not-exist.txt']) {
+    for (const path of ['/', '/index.html', '/js/main.js', '/CHANGELOG.md', '/does-not-exist.txt']) {
       const res = await fetch(path);
       expect(res.headers.get('cache-control'), path).toBe('no-cache');
     }
