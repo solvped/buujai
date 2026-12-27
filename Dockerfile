@@ -6,4 +6,5 @@ COPY src ./src
 ENV PORT=3000
 ENV BUUJAI_DB=/data/buujai.sqlite
 EXPOSE 3000
+USER bun
 CMD ["bun", "src/server/index.js"]
