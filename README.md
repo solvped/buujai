@@ -40,7 +40,10 @@ CSV import mapping
 <a href="docs/screenshots/tagging-rules.png"><img src="docs/screenshots/tagging-rules.png" alt="Tagging rules" width="280"></a><br>
 Tagging rules
 </td>
-<td></td>
+<td align="center">
+<a href="docs/screenshots/account-settings.png"><img src="docs/screenshots/account-settings.png" alt="Account settings" width="280"></a><br>
+Account settings
+</td>
 </tr>
 </table>
 
