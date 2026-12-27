@@ -1107,7 +1107,8 @@ patterns (`.env*`, `*.pem`, `*.key`, `*.log`), while keeping
   fixed (one small Machine, one volume, concurrency limits, auto-stop) and set
   the user's spend alert with `fly billing alert set 5`. See `019`.
 - **Automated CI/CD (`026`):** `.github/workflows/deploy.yml` (GitHub-hosted
-  `ubuntu-latest`) runs `bun install --frozen-lockfile` (whose root
+  `ubuntu-latest`) runs `bun audit --audit-level=high` (fails the job on high or
+  critical advisories), then `bun install --frozen-lockfile` (whose root
   `postinstall` generates `src/client/vendor/`) +
   `bun test --coverage --coverage-reporter=text --coverage-reporter=lcov`
   (uploading `coverage/lcov.info` as the `coverage` artifact) on every pull

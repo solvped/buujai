@@ -229,6 +229,7 @@ describe('test job', () => {
     expect(testJob).toMatch(/^\s+bun-version:\s*"1\.x"\s*$/m);
     const runs = runLines(testJob);
     expect(runs).toEqual([
+      'bun audit --audit-level=high',
       'bun install --frozen-lockfile',
       'bun test --coverage --coverage-reporter=text --coverage-reporter=lcov',
     ]);
