@@ -138,6 +138,9 @@ describe('024 license files', () => {
     expect(icons).toContain('M41.4395 69.3848C28.8066');
     expect(icons).toContain('<symbol id="icon-info" viewBox="0 0 24 24"');
     expect(icons).toContain('<symbol id="icon-whats-new" viewBox="0 0 24 24"');
+    expect(icons).toContain('m3 11 18-5v12L3 14v-3z');
+    expect(icons).toContain('M11.6 16.8a3 3 0 1 1-5.8-1.6');
+    expect(icons).not.toContain('M4 10v4a1');
     expect(icons).not.toContain('<clipPath');
     expect(icons).not.toContain('clip-path');
 

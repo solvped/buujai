@@ -33,6 +33,8 @@ import * as passkeys from './routes/passkeys.js';
 
 /** Root of the statically served frontend. */
 const CLIENT_DIR = fileURLToPath(new URL('../client', import.meta.url));
+/** Root changelog file served by the explicit allowlisted route (032/035). */
+const CHANGELOG_FILE = fileURLToPath(new URL('../../CHANGELOG.md', import.meta.url));
 
 /** Route table: specific paths must precede parameterised ones. */
 const ROUTES = [
@@ -184,6 +186,23 @@ function staticResponse(body, status) {
   const response = body === null ? new Response(null, { status }) : new Response(body, { status });
   response.headers.set('cache-control', 'no-cache');
   return response;
+}
+
+/**
+ * Serve the repository-root `CHANGELOG.md` through the explicit allowlisted
+ * `/CHANGELOG.md` route (GET/HEAD). The filesystem path is a startup constant;
+ * no request input reaches it.
+ * @param {string} method
+ * @returns {Promise<Response>}
+ */
+async function serveRootChangelog(method) {
+  const file = Bun.file(CHANGELOG_FILE);
+  if (!(await file.exists())) return staticResponse('Not found', 404);
+  const headers = {
+    'content-type': 'text/markdown; charset=utf-8',
+    'cache-control': 'no-cache',
+  };
+  return new Response(method === 'HEAD' ? null : file, { status: 200, headers });
 }
 
 /**
@@ -342,6 +361,7 @@ export function createFetchHandler(db, options = {}) {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return fail('METHOD_NOT_ALLOWED', 'Method not allowed', 405);
     }
+    if (pathname === '/CHANGELOG.md') return serveRootChangelog(request.method);
     return serveStatic(pathname);
   }
 

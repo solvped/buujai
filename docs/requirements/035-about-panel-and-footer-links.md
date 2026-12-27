@@ -6,7 +6,11 @@
 > (version in session, What's new modal, changelog `.md`). Ships as `0.3.0`.
 > Revises: `AGENTS.md` (License + 035 convention), `024` (footer link group),
 > `032` (What's new trigger moves from account menu to the public footer and
-> opens signed out too), `033` (About legal links, once 033 lands).
+> opens signed out too; changelog moves to repository root with an explicit
+> safe route), `033` (About legal links, once 033 lands).
+> Revised (user feedback): the What's new icon is a megaphone, the What's new
+> and About modals are responsive-wide (other modals unchanged), and
+> `CHANGELOG.md` lives at the repository root.
 
 ## Summary & motivation
 
@@ -155,7 +159,24 @@ prefix and the source-link id (e.g.
 - Icons added to `js/util/icons.js` sprite (24×24, same stroke style as the
   other UI icons; no clip paths):
   - `#icon-info` — circle + `i` (About).
-  - `#icon-whats-new` — sparkles / megaphone (What's new).
+  - `#icon-whats-new` — a **megaphone** (not a speaker/volume icon), stroked
+    outlines only: horn body `m3 11 18-5v12L3 14v-3z` plus handle arc
+    `M11.6 16.8a3 3 0 1 1-5.8-1.6` (same `fill="none" stroke="currentColor"`
+    stroke attributes as `#icon-info`). The sprite symbol id stays
+    `icon-whats-new`, so templates/tests keep referencing it.
+
+### Wide modals (What's new and About only)
+
+- `#whats-new-modal .modal-dialog` and `#about-modal .modal-dialog` get the
+  shared class `app-modal-wide` (`class="modal-dialog modal-dialog-centered
+  modal-dialog-scrollable app-modal-wide"`). **No other modal gets this class
+  or changes width.**
+- CSS: `.app-modal-wide { max-width: min(920px, calc(100vw - 2rem)); }` and
+  `@media (min-width: 1400px) { .app-modal-wide { max-width: min(1120px,
+  calc(100vw - 8rem)); } }` — so on ordinary screens it is wider than the
+  Bootstrap default 500px, on wide displays it grows up to 1120px, and on
+  phones it keeps at least 1rem of side margin. Existing centered/scrollable
+  behaviour and the modal body's internal scrolling are unchanged.
 
 ### What's new trigger (revises `032`)
 
@@ -217,6 +238,31 @@ Content (all text escaped with `{{ }}`; no raw HTML from manifest):
   (`#about-terms-link` → `#/legal/terms`) inside it when it implements those
   routes. Do not add dead links before then.
 
+### Changelog at the repository root (revises `032`)
+
+- `CHANGELOG.md` moves from `src/client/CHANGELOG.md` to the repository root
+  (`CHANGELOG.md`); the old `src/client/CHANGELOG.md` is deleted. The browser
+  still requests the same URL `/CHANGELOG.md` (RequireJS dependency
+  `text!../../CHANGELOG.md` from `js/components/whats-new.js`).
+- Server: add the explicit allowlisted `/CHANGELOG.md` route described in
+  `032` §API contract (`GET`/`HEAD` only, constant root path, `text/markdown;
+  charset=utf-8`, `Cache-Control: no-cache`, security headers, `404` if
+  missing). Do **not** generalise static serving to the repository root or
+  expose any other root file/dotfile/path traversal; existing `serveStatic`
+  stays confined to `src/client/`.
+- `Dockerfile`: add `COPY CHANGELOG.md ./` (root file is in the build context;
+  `.dockerignore` must not exclude it). Update `tests/deployConfig.test.js`
+  guards and `AGENTS.md`/`CONTRIBUTING.md` path references.
+- Update `tests/changelog.test.js`, `tests/release.test.js`, `tests/amd.js`
+  text resolution and `tests/staticFiles.test.js` for the root location; add
+  `[api]` tests that `/CHANGELOG.md` is served and root files (`/package.json`,
+  `/README.md`, `/AGENTS.md`, `/Dockerfile`, `/LICENSE`, `/src/server/index.js`)
+  and traversal paths remain `404`.
+- No version bump change needed beyond the unreleased `0.3.0`: keep
+  `package.json.version` at `0.3.0` and update the `0.3.0` changelog entry if
+  its wording needs to mention the wider modals/megaphone icon (the entry
+  stays newest-first in root `CHANGELOG.md`).
+
 ### Edge cases
 
 - Manifest or a license fetch fails at load: About still opens with app
@@ -252,14 +298,32 @@ Content (all text escaped with `{{ }}`; no raw HTML from manifest):
   `#nav-whats-new` / `#nav-whats-new-version`; repository URL still appears
   only in `source-link.hbs`.
 - [ ] `[unit]` `icons.js` defines `#icon-info` and `#icon-whats-new` symbols
-  and the sprite includes them; CSS pins `.app-footer-links` bottom-right for
-  sidebar and auth panel and styles `.app-footer-icon` like `.app-source-link`.
+  and the sprite includes them; the `#icon-whats-new` glyph is the megaphone
+  paths (not a speaker/volume shape); CSS pins `.app-footer-links` bottom-right
+  for sidebar and auth panel and styles `.app-footer-icon` like
+  `.app-source-link`.
+- [ ] `[unit]` Both `#whats-new-modal` and `#about-modal` use
+  `modal-dialog ... app-modal-wide`; no other modal template has
+  `app-modal-wide`; CSS sets `.app-modal-wide` `max-width` to
+  `min(920px, calc(100vw - 2rem))` and `min(1120px, calc(100vw - 8rem))` at
+  `min-width: 1400px`.
+- [ ] `[unit]` Root `CHANGELOG.md` exists and `src/client/CHANGELOG.md` no
+  longer exists; Dockerfile has `COPY CHANGELOG.md ./`; `.dockerignore` keeps
+  `CHANGELOG.md` in context; changelog guard tests read root `CHANGELOG.md`.
 - [ ] `[unit]` `util/release.js` / What's new selection still passes all 032
   tests after the trigger move.
 - [ ] `[api]` Every `licenseFile` in the manifest is served at
   `/licenses/<file>` with `200`, non-empty `text/plain` body (matching the
   file on disk) and `Cache-Control: no-cache`; unknown `/licenses/nope.txt`
   → `404`.
+- [ ] `[api]` `/CHANGELOG.md` serves the repository-root file with `200`,
+  `text/markdown; charset=utf-8`, `no-cache` and body equal to root
+  `CHANGELOG.md`; `/package.json`, `/README.md`, `/AGENTS.md`, `/Dockerfile`,
+  `/LICENSE`, `/src/server/index.js`, `/../CHANGELOG.md` and existing
+  traversal/encoded probes stay `404`; non-GET/HEAD is `405`.
+- [ ] `[browser]` `#whats-new-modal .modal-dialog` and
+  `#about-modal .modal-dialog` have class `app-modal-wide` when opened; a
+  representative other modal (e.g. tag edit) does not.
 - [ ] `[browser]` Signed-out `#/login` and `#/join` render
   `#auth-footer-links` as the last child of `.auth-panel` containing
   `#auth-whats-new`, `#auth-about` and `#auth-source-link` in that order,
@@ -311,10 +375,14 @@ Content (all text escaped with `{{ }}`; no raw HTML from manifest):
    browser tests.
 4. `about.js` + `about-modal.hbs` + trigger wiring; browser tests
    (`tests/browser/about.ui.test.js`).
-5. Bump `package.json.version` to `0.3.0`, add the `0.3.0` entry at the top of
-   `src/client/CHANGELOG.md` (per 032 authoring rules); update `AGENTS.md`
-   and `024`/`032`/`033` cross-references as needed.
-6. Run `bun test` (targeted then full).
+5. Move `CHANGELOG.md` to the repository root; add the explicit safe
+   `/CHANGELOG.md` server route + Dockerfile `COPY CHANGELOG.md ./`; update
+   changelog/static/deploy tests and `CONTRIBUTING.md`/AGENTS references;
+   `package.json.version` stays `0.3.0` with its root changelog entry.
+6. Change `#icon-whats-new` to the megaphone glyph; add `app-modal-wide` to
+   the What's new and About modal dialogs and the responsive CSS; update
+   icon/modal/browser tests.
+7. Run `bun test` (targeted then full).
 
 ## Open questions
 

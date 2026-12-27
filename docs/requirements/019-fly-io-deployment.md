@@ -33,6 +33,9 @@
 > rules below are unchanged; agents still never run `flyctl` or touch
 > production (the workflow runs on GitHub, not in agent sandboxes). The first
 > `fly apps create` and secret setup remain user-run.
+> Revised by: `035-about-panel-and-footer-links.md` — the image also copies the
+> repository-root `CHANGELOG.md` (`COPY CHANGELOG.md ./`) because `032` serves
+> the release notes from an explicit allowlisted `/CHANGELOG.md` route.
 > Revised by: `027-vendor-and-base-image-updates.md` — the `Dockerfile` stays
 > a simple single-stage image (original `019` shape) but its `FROM` is pinned
 > by exact tag **and** multi-arch index digest
@@ -190,7 +193,7 @@ No schema or payload changes. New configuration artifacts:
 
 | Artifact | Purpose | Key contents |
 | -------- | ------- | ------------ |
-| `Dockerfile` | Runtime image (single-stage, pinned `027`) | `FROM oven/bun:<exact X.Y.Z>@sha256:<64hex>` (currently `oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8`); copies `package.json` + `src` (including the uploaded generated `src/client/vendor/`), `EXPOSE 3000`, `CMD ["bun", "src/server/index.js"]`, `ENV BUUJAI_DB=/data/buujai.sqlite`; no install, no `node_modules` |
+| `Dockerfile` | Runtime image (single-stage, pinned `027`) | `FROM oven/bun:<exact X.Y.Z>@sha256:<64hex>` (currently `oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8`); copies `package.json` + root `CHANGELOG.md` (`032`/`035`) + `src` (including the uploaded generated `src/client/vendor/`), `EXPOSE 3000`, `CMD ["bun", "src/server/index.js"]`, `ENV BUUJAI_DB=/data/buujai.sqlite`; no install, no `node_modules` |
 | `.dockerignore` | Lean build context | excludes `node_modules`, `tests`, `docs`, `tmp`, `*.sqlite*`, `.git`, `bun.lock`, `scripts`, dev-only bench assets; keeps generated `src/client/vendor` in the build context (must be generated before deploy) |
 | `fly.toml` | Fly app config | single `shared-cpu-1x`/256 MB VM in `iad`, `/data` volume, `http_service` on 3000 with `force_https`, auto stop/start, `/api/session` health check, scheduled snapshots |
 | `src/server/lib/origin.js` (new) | Effective-origin helper | `effectiveRequestOrigin(request, url)` |
@@ -243,6 +246,7 @@ match the **effective request origin**:
 FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8
 WORKDIR /app
 COPY package.json ./
+COPY CHANGELOG.md ./
 COPY src ./src
 ENV PORT=3000
 ENV BUUJAI_DB=/data/buujai.sqlite

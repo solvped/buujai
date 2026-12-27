@@ -122,6 +122,65 @@ describe('035 license manifest and bundled license files', () => {
     expect(sqlite).toContain('May you do good and not evil.');
   });
 
+  test('the What\'s new icon is the megaphone glyph, not the old speaker path', () => {
+    const icons = readFileSync(join(CLIENT, 'js/util/icons.js'), 'utf8');
+    expect(icons).toContain('<symbol id="icon-whats-new" viewBox="0 0 24 24"');
+    expect(icons).toContain('m3 11 18-5v12L3 14v-3z');
+    expect(icons).toContain('M11.6 16.8a3 3 0 1 1-5.8-1.6');
+    expect(icons).not.toContain('M4 10v4a1');
+  });
+
+  test('only What\'s new and About modal templates use app-modal-wide and CSS widens them responsively', () => {
+    const templatesDir = join(CLIENT, 'templates');
+    const allTemplates = [];
+    const walkTemplates = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walkTemplates(full);
+        else if (entry.name.endsWith('.hbs')) allTemplates.push(full);
+      }
+    };
+    walkTemplates(templatesDir);
+    const withWide = allTemplates.filter((file) =>
+      readFileSync(file, 'utf8').includes('app-modal-wide')
+    );
+    expect(withWide.map((file) => file.slice(templatesDir.length + 1)).sort()).toEqual([
+      'about-modal.hbs',
+      'whats-new-modal.hbs',
+    ]);
+    for (const rel of ['about-modal.hbs', 'whats-new-modal.hbs']) {
+      const source = readFileSync(join(templatesDir, rel), 'utf8');
+      expect(source).toMatch(/class="modal-dialog[^"]*app-modal-wide[^"]*"/);
+    }
+
+    const css = readFileSync(join(CLIENT, 'css/app.css'), 'utf8');
+    const base = /\.app-modal-wide\s*\{([^}]*)\}/.exec(css);
+    expect(base).toBeTruthy();
+    expect(base[1]).toMatch(/max-width\s*:\s*min\(920px,\s*calc\(100vw - 2rem\)\)/);
+    const media = /@media\s*\(min-width:\s*1400px\)\s*\{[\s\S]*?\.app-modal-wide\s*\{([^}]*)\}/.exec(css);
+    expect(media).toBeTruthy();
+    expect(media[1]).toMatch(/max-width\s*:\s*min\(1120px,\s*calc\(100vw - 8rem\)\)/);
+  });
+
+  test('root CHANGELOG.md exists and old src/client/CHANGELOG.md is removed; Dockerfile/.dockerignore include it', () => {
+    expect(existsSync(join(ROOT, 'CHANGELOG.md'))).toBe(true);
+    expect(existsSync(join(CLIENT, 'CHANGELOG.md'))).toBe(false);
+    const dockerfile = readFileSync(join(ROOT, 'Dockerfile'), 'utf8');
+    expect(dockerfile).toMatch(/^COPY package\.json \.\/$/m);
+    expect(dockerfile).toMatch(/^COPY CHANGELOG\.md \.\/$/m);
+    expect(dockerfile.indexOf('COPY CHANGELOG.md ./')).toBeGreaterThan(
+      dockerfile.indexOf('COPY package.json ./')
+    );
+    expect(dockerfile.indexOf('COPY CHANGELOG.md ./')).toBeLessThan(
+      dockerfile.indexOf('COPY src ./src')
+    );
+    const ignoreLines = readFileSync(join(ROOT, '.dockerignore'), 'utf8')
+      .split(/\r?\n/)
+      .map((line) => line.trim());
+    expect(ignoreLines).not.toContain('CHANGELOG.md');
+    expect(ignoreLines).not.toContain('/CHANGELOG.md');
+  });
+
   test('every licenseFile is served at /licenses/<file> with 200 text/plain, no-cache and disk content; unknown is 404', async () => {
     const handle = createFetchHandler(null);
     const get = (path) => handle(new Request('http://localhost' + path));

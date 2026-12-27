@@ -701,7 +701,7 @@ Rules:
   the single version number (`MAJOR.MINOR.PATCH`: MAJOR = user/operator action
   or irreversible upgrade, MINOR = features, PATCH = fixes). Every
   user-visible change bumps it and adds an entry in the same change to
-  `src/client/CHANGELOG.md` — the single changelog source, in a constrained
+  root `CHANGELOG.md` — the single changelog source, in a constrained
   Markdown dialect (newest first; `## [x.y.z] - YYYY-MM-DD — Title` with an em
   dash and title ≤ 80; `### Added|Changed|Fixed|Security` sections omitted when
   empty; single-line `- ` bullets; no nested lists/links/HTML or other
@@ -713,7 +713,10 @@ Rules:
   Docs/tests/CI-only changes do not bump or add entries. `GET /api/session`
   returns `version` (read once from `package.json` at startup, authenticated
   or not). Static responses carry `Cache-Control: no-cache` (API stays
-  `no-store`). Client side: `util/release.js` (numeric semver compare, pure
+  `no-store`). Root `CHANGELOG.md` is served only via the explicit allowlisted
+  `GET`/`HEAD /CHANGELOG.md` route (constant root file, `text/markdown;
+  charset=utf-8`, `no-cache`); never serve the repository root generally —
+  other root files/traversals stay `404`. Client side: `util/release.js` (numeric semver compare, pure
   Markdown parser to `{releases:[{version,date,title,added,changed,fixed,
   security}]}`, unread selection), `components/whats-new.js`,
   `whats-new-modal.hbs`, `update-banner.hbs`; `#whats-new-modal` opens after
@@ -736,7 +739,10 @@ Rules:
   source; see §License) is public: usable signed in (sidebar) or out (login
   and join auth panel). `components/about.js` + `templates/about-modal.hbs`
   render `#about-modal` from `src/client/licenses/manifest.json` (loaded via
-  the `text` plugin): app name, `v<version>` from `session.version`
+  the `text` plugin); the What's new and About modal dialogs carry
+  `app-modal-wide` (wider than other modals, responsive up to 1120px on wide
+  screens) and the What's new footer icon is a megaphone `#icon-whats-new`.
+  The modal shows app name, `v<version>` from `session.version`
   (fallback: changelog latest), description, zero-knowledge/offline note, and
   a **Software used** list (Buujai AGPL-3.0-or-later, the five vendored frontend
   libraries MIT with their pinned package.json versions, Bun MIT, SQLite
@@ -1160,7 +1166,8 @@ patterns (`.env*`, `*.pem`, `*.key`, `*.log`), while keeping
   current version/digest — so Dependabot bumps pass `bun test` without test
   edits; docs may lag until a follow-up doc update. CI keeps
   `bun-version: "1.x"`. The Dockerfile is a simple single-stage image:
-  `WORKDIR /app`, `COPY package.json ./`, `COPY src ./src`, `ENV PORT=3000`,
+  `WORKDIR /app`, `COPY package.json ./`, `COPY CHANGELOG.md ./` (`032`),
+  `COPY src ./src`, `ENV PORT=3000`,
   `ENV BUUJAI_DB=/data/buujai.sqlite`, `EXPOSE 3000`,
   `CMD ["bun", "src/server/index.js"]` — no `bun install`, no `node_modules`,
   no `bun.lock`/`scripts` COPY, no vendor stage. Generated

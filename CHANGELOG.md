@@ -13,6 +13,7 @@ All notable user-visible changes to Buujai are recorded here, newest first.
 
 - The What's new, About and GitHub source buttons now share one bottom-right footer group on the sidebar and sign-in pages.
 - The What's new button moved from the account menu to the footer and no longer shows a version badge; the current version is shown in the About panel.
+- The What's new and About windows now use a wider layout on larger screens, and the What's new button has a megaphone icon.
 
 ## [0.2.0] - 2026-12-26 — Accounts and release notes
 

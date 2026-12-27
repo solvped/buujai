@@ -73,7 +73,7 @@ define(function () {
   }
 
   /**
-   * Parse the constrained-Markdown `src/client/CHANGELOG.md` dialect. Returns
+   * Parse the constrained-Markdown root `CHANGELOG.md` dialect. Returns
    * `null` on any format violation so callers can silently skip the release UI.
    * @param {unknown} raw
    * @returns {{releases: Array<object>}|null}

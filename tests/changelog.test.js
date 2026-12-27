@@ -12,7 +12,7 @@ const loader = createAmdLoader({
 const release = loader.load('util/release');
 
 const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const changelogPath = path.join(ROOT, 'src/client/CHANGELOG.md');
+const changelogPath = path.join(ROOT, 'CHANGELOG.md');
 const raw = readFileSync(changelogPath, 'utf8');
 
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
@@ -49,7 +49,7 @@ describe('032 CHANGELOG.md/version guard', () => {
     expect(pkg.version).toMatch(VERSION_RE);
   });
 
-  test('src/client/CHANGELOG.md parses with util/release and has a title and intro', () => {
+  test('root CHANGELOG.md parses with util/release and has a title and intro', () => {
     expect(raw.startsWith('# Changelog\n')).toBe(true);
     expect(raw).toContain('All notable user-visible changes to Buujai are recorded here, newest first.');
     const parsed = release.parseChangelog(raw);
@@ -160,7 +160,8 @@ describe('032 CHANGELOG.md/version guard', () => {
     }
   });
 
-  test('src/client/changelog.json no longer exists', () => {
+  test('old changelog locations no longer exist', () => {
     expect(existsSync(path.join(ROOT, 'src/client/changelog.json'))).toBe(false);
+    expect(existsSync(path.join(ROOT, 'src/client/CHANGELOG.md'))).toBe(false);
   });
 });

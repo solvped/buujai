@@ -21,10 +21,10 @@ there is **no CLA** and no copyright assignment.
   `package.json.version` (`MAJOR.MINOR.PATCH` per semantic versioning: MAJOR for
   a required user/operator action or irreversible upgrade, MINOR for features,
   PATCH for fixes) and adds a matching release entry at the top of
-  `src/client/CHANGELOG.md` (newest first) in the same change. Docs, tests and
+  `CHANGELOG.md` (newest first) in the same change. Docs, tests and
   CI-only changes do not bump the version. A user-visible change without both
   updates is incomplete.
-- **Writing changelog entries:** `src/client/CHANGELOG.md` is the single source
+- **Writing changelog entries:** `CHANGELOG.md` is the single source
   (no `changelog.json`, no second copy) in a constrained Markdown format:
   `## [x.y.z] - YYYY-MM-DD — Title` (em dash, title ≤ 80), then
   `### Added`, `### Changed`, `### Fixed`, `### Security` sections (omit empty
