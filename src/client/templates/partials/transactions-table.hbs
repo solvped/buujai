@@ -12,14 +12,14 @@
     <tbody>
       {{#each transactions}}
         <tr data-transaction-id="{{this.id}}">
-          <td class="text-nowrap" data-label="Date">{{this.occurredOn}}</td>
-          <td data-label="Title">{{this.title}}</td>
-          <td class="text-end text-nowrap{{#if this.income}} text-success{{/if}}" data-label="Amount">{{this.amountDisplay}}</td>
-          <td data-label="Tags"><span data-tags-for="{{this.id}}">{{#each this.tags}}{{> tag-chip}}{{/each}}</span></td>
+          <td class="text-nowrap app-cell-date" data-label="Date">{{this.occurredOn}}</td>
+          <td class="app-cell-title" data-label="Title">{{this.title}}</td>
+          <td class="text-end text-nowrap app-cell-amount{{#if this.income}} text-success{{/if}}" data-label="Amount">{{this.amountDisplay}}</td>
+          <td class="app-cell-tags" data-label="Tags"><span data-tags-for="{{this.id}}">{{#each this.tags}}{{> tag-chip}}{{/each}}</span></td>
           <td class="text-end text-nowrap app-col-actions" data-label="">
             <div class="dropdown app-row-menu">
               <button type="button" class="btn btn-sm btn-outline-secondary app-row-menu-toggle"
-                      data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false"
+                      data-bs-toggle="dropdown" aria-expanded="false"
                       aria-label="Transaction actions" title="Actions">
                 <svg class="app-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-more"></use></svg>
               </button>

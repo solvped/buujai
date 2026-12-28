@@ -23,10 +23,6 @@
         <th scope="row">Net</th>
         {{#each months}}<td class="text-end text-nowrap {{#if this.empty}}text-body-tertiary{{/if}}" data-month="{{this.month}}">{{this.netDisplay}}</td>{{/each}}
       </tr>
-      <tr data-metric="count">
-        <th scope="row">Count</th>
-        {{#each months}}<td class="text-end text-nowrap {{#if this.empty}}text-body-tertiary{{/if}}" data-month="{{this.month}}">{{this.transactionCount}}</td>{{/each}}
-      </tr>
     </tbody>
   </table>
 </div>

@@ -12,6 +12,8 @@ import {
   uploadCsv,
 } from './fixtures.js';
 import { ensureFixtureVault } from './crypto-fixtures.js';
+import { createSession } from '../../src/server/services/auth.js';
+import { seedUser } from '../helpers/auth.js';
 
 const YEAR = new Date().getFullYear();
 const MONTH_NAMES = [
@@ -92,79 +94,56 @@ describe('036 env viewport support', () => {
   });
 });
 
-describe('036 shell navigation and footer relocation', () => {
-  test('phone bottom bar keeps six labelled tabs and moves #nav-footer-links into the account dropdown', async () => {
-    const env = await createEnv({ width: 390, hash: '#/reports/' + YEAR });
-    await env.waitFor(() => env.$('#app-topbar .dropdown-menu') && footerNode(env), {
-      label: 'authenticated shell',
-    });
+describe('038 shell navigation and footer links', () => {
+  test('footer links live in the account dropdown at 1024 and 390, never in #app-nav', async () => {
+    for (const width of [1024, 390]) {
+      const env = await createEnv({ width, hash: '#/reports/' + YEAR });
+      await env.waitFor(() => env.$('#app-topbar .dropdown-menu') && footerNode(env), {
+        label: 'authenticated shell at ' + width,
+      });
 
-    const menu = env.$('#app-topbar .dropdown-menu');
-    const item = menu.querySelector('li.app-account-footer-item');
-    expect(item).toBeTruthy();
-    expect(menu.lastElementChild).toBe(item);
-    const footer = footerNode(env);
-    expect(item.contains(footer)).toBe(true);
-    expect(env.$$('#nav-footer-links').length).toBe(1);
-    for (const id of footerIds()) expect(env.$(id)).toBeTruthy();
-
-    expect(env.$('#app-nav .app-brand')).toBeTruthy();
-    const links = env.$$('#app-nav .app-nav-link');
-    expect(links.length).toBe(6);
-    expect(links.map((link) => link.querySelector('.app-nav-label').textContent.trim())).toEqual([
-      'Overview',
-      'Transactions',
-      'Import',
-      'Tags',
-      'Rules',
-      'Redaction',
-    ]);
-    expect(links.every((link) => link.getAttribute('aria-label') && link.getAttribute('title'))).toBe(
-      true
-    );
+      const menu = env.$('#app-topbar .dropdown-menu');
+      const item = menu.querySelector('li.app-account-footer-item');
+      expect(item).toBeTruthy();
+      expect(menu.lastElementChild).toBe(item);
+      const footer = footerNode(env);
+      expect(item.contains(footer)).toBe(true);
+      expect(env.$$('#nav-footer-links').length).toBe(1);
+      expect(env.$('#app-nav #nav-footer-links')).toBeNull();
+      expect(Array.from(footer.children).map((el) => el.id)).toEqual([
+        'nav-whats-new',
+        'nav-about',
+        'nav-source-link',
+      ]);
+      for (const id of footerIds()) expect(env.$(id)).toBeTruthy();
+      expect(env.$('#nav-settings-link')).toBeTruthy();
+      expect(env.$('#logout-button')).toBeTruthy();
+    }
   });
 
-  test('resizing 390 -> 1024 -> 390 moves the single footer node back and forth without a route change', async () => {
-    const env = await createEnv({ width: 390, hash: '#/reports/' + YEAR });
-    await env.waitFor(() => env.$('#app-topbar .app-account-footer-item'), { label: 'phone footer' });
+  test('resizing keeps the same footer node in the account menu without a route change', async () => {
+    const env = await createEnv({ width: 1024, hash: '#/reports/' + YEAR });
+    await env.waitFor(() => env.$('#app-topbar .app-account-footer-item'), { label: 'account footer' });
     const footer = footerNode(env);
     const hashBefore = env.window.location.hash;
     const content = env.$('#reports-content');
 
-    env.setViewportWidth(1024);
-    expect(env.$$('#nav-footer-links').length).toBe(1);
-    expect(footerNode(env)).toBe(footer);
-    expect(footer.parentElement.id).toBe('app-nav');
-    expect(env.$('#app-nav').lastElementChild).toBe(footer);
-    expect(env.$('.app-account-footer-item')).toBeNull();
-    expect(env.window.location.hash).toBe(hashBefore);
-    expect(env.$('#reports-content')).toBe(content);
-
     env.setViewportWidth(390);
     expect(env.$$('#nav-footer-links').length).toBe(1);
     expect(footerNode(env)).toBe(footer);
-    const menu = env.$('#app-topbar .dropdown-menu');
-    const item = menu.querySelector('li.app-account-footer-item');
-    expect(item).toBeTruthy();
-    expect(menu.lastElementChild).toBe(item);
-    expect(item.contains(footer)).toBe(true);
+    expect(footer.closest('#app-topbar .dropdown-menu > li.app-account-footer-item')).toBeTruthy();
+    expect(env.window.location.hash).toBe(hashBefore);
+    expect(env.$('#reports-content')).toBe(content);
+
+    env.setViewportWidth(1024);
+    expect(env.$$('#nav-footer-links').length).toBe(1);
+    expect(footerNode(env)).toBe(footer);
+    expect(footer.closest('#app-topbar .dropdown-menu > li.app-account-footer-item')).toBeTruthy();
     expect(env.window.location.hash).toBe(hashBefore);
     expect(env.$('#reports-content')).toBe(content);
   });
 
-  test('desktop width keeps #nav-footer-links at the end of #app-nav and has no account footer item', async () => {
-    const env = await createEnv({ width: 1024, hash: '#/reports/' + YEAR });
-    await env.waitFor(() => env.$('#app-topbar .dropdown-menu') && footerNode(env), {
-      label: 'desktop shell',
-    });
-    const footer = footerNode(env);
-    expect(footer.parentElement.id).toBe('app-nav');
-    expect(env.$('#app-nav').lastElementChild).toBe(footer);
-    expect(env.$('.app-account-footer-item')).toBeNull();
-    expect(env.$$('#nav-footer-links').length).toBe(1);
-  });
-
-  test('route changes on a phone re-apply the footer relocation without duplicating the node', async () => {
+  test('route changes keep one #nav-footer-links in the new topbar dropdown', async () => {
     const { db } = await seedFullListDb();
     const env = await createEnv({ width: 390, hash: '#/transactions', db });
     await env.waitFor(() => env.$('tr[data-transaction-id]'), { label: 'transactions list' });
@@ -180,14 +159,41 @@ describe('036 shell navigation and footer relocation', () => {
     for (const id of footerIds()) expect(env.$(id)).toBeTruthy();
   });
 
-  test('auth login page at phone width keeps #auth-footer-links untouched and has no account footer item', async () => {
+  test('clicking a footer link inside the account dropdown closes it and opens the modal', async () => {
+    const env = await createEnv({ width: 1024, hash: '#/reports/' + YEAR });
+    await env.waitFor(() => env.$('#app-topbar .dropdown-menu'), { label: 'account menu' });
+    const menu = env.$('#app-topbar .dropdown-menu');
+    const menuButton = env.$('#nav-user-menu');
+
+    menu.classList.add('show');
+    menuButton.setAttribute('aria-expanded', 'true');
+    env.click(env.$('#nav-about'));
+    const about = await env.waitFor(() => env.$('#about-modal'), { label: 'about modal' });
+    expect(menu.classList.contains('show')).toBe(false);
+    expect(menuButton.getAttribute('aria-expanded')).toBe('false');
+    env.click(about.querySelector('#about-close'));
+    await env.waitFor(() => env.$('#about-modal') === null, { label: 'about closed' });
+
+    menu.classList.add('show');
+    menuButton.setAttribute('aria-expanded', 'true');
+    env.click(env.$('#nav-whats-new'));
+    const whatsNew = await env.waitFor(() => env.$('#whats-new-modal'), { label: 'whats new modal' });
+    expect(menu.classList.contains('show')).toBe(false);
+    expect(menuButton.getAttribute('aria-expanded')).toBe('false');
+    env.click(whatsNew.querySelector('#whats-new-close'));
+    await env.waitFor(() => env.$('#whats-new-modal') === null, { label: 'whats new closed' });
+  });
+
+  test('auth login page at phone width keeps #auth-footer-links as the last child of .auth-panel', async () => {
     const env = await createEnv({ width: 390, hash: '#/login', auth: false });
     await env.waitFor(() => env.$('#login-form'), { label: 'login form' });
+    const panel = env.$('.auth-panel');
     const authFooter = env.$('#auth-footer-links');
     expect(authFooter).toBeTruthy();
-    expect(authFooter.closest('.auth-panel')).toBeTruthy();
-    expect(env.$('.app-account-footer-item')).toBeNull();
+    expect(panel.lastElementChild).toBe(authFooter);
     expect(env.$('#nav-footer-links')).toBeNull();
+    expect(env.$('#app-nav').textContent.trim()).toBe('');
+    expect(env.$('#app-nav #nav-footer-links')).toBeNull();
   });
 });
 
@@ -209,6 +215,11 @@ describe('036 phone/narrow months table', () => {
       { label: 'mobile month rows' }
     );
     expect(env.$('#months-card table.app-month-table')).toBeNull();
+    const headerCells = Array.from(
+      env.$$('#months-card table.app-month-rows-table thead th'),
+      (th) => th.textContent.trim()
+    );
+    expect(headerCells).toEqual(['Month', 'Expenses', 'Income', 'Net']);
     const rows = env.$$('tr[data-month-row]');
     expect(rows.length).toBe(12);
     rows.forEach((row, index) => {
@@ -222,11 +233,30 @@ describe('036 phone/narrow months table', () => {
       expect(button.textContent.trim()).toBe(MONTH_NAMES[index]);
       expect(button.getAttribute('aria-label')).toContain(MONTH_NAMES[index] + ' ' + YEAR);
       const cells = Array.from(row.querySelectorAll('td')).map((cell) => cell.textContent.trim());
-      expect(cells.length).toBe(4);
+      expect(cells.length).toBe(3);
       if (month === 3) {
-        expect(cells).toEqual(['$42.10', '$0.00', '\u2212$42.10', '1']);
+        expect(cells).toEqual(['$42.10', '$0.00', '\u2212$42.10']);
       }
     });
+    expect(env.$('#months-card').textContent).not.toMatch(/\bCount\b/);
+  });
+
+  test('desktop yearly report shows only expense/income/net metrics without Count', async () => {
+    const env = await createEnv({ width: 1024, hash: '#/reports/' + YEAR, db: await seedMarchDb() });
+    await env.waitFor(() => env.$('#months-card table.app-month-table'), { label: 'desktop month table' });
+    expect(env.$$('tr[data-metric]').map((tr) => tr.getAttribute('data-metric'))).toEqual([
+      'expense',
+      'income',
+      'net',
+    ]);
+    expect(
+      env.$$('tr[data-metric] th[scope="row"]').map((th) => th.textContent.trim())
+    ).toEqual(['Expenses', 'Income', 'Net']);
+    expect(env.$('tr[data-metric="count"]')).toBeNull();
+    expect(env.$('#months-card').textContent).not.toMatch(/\bCount\b/);
+    expect(env.$('tr[data-metric="expense"] td[data-month="3"]').textContent.trim()).toBe('$42.10');
+    expect(env.$('tr[data-metric="income"] td[data-month="3"]').textContent.trim()).toBe('$0.00');
+    expect(env.$('tr[data-metric="net"] td[data-month="3"]').textContent.trim()).toBe('\u2212$42.10');
   });
 
   test('clicking a month row link navigates to the March monthly report', async () => {
@@ -305,7 +335,7 @@ describe('036 row action menus', () => {
     const toggle = menu.querySelector('.app-row-menu-toggle');
     expect(toggle).toBeTruthy();
     expect(toggle.getAttribute('data-bs-toggle')).toBe('dropdown');
-    expect(toggle.getAttribute('data-bs-display')).toBe('static');
+    expect(toggle.hasAttribute('data-bs-display')).toBe(false);
     expect(toggle.getAttribute('aria-label')).toBe('Transaction actions');
     expect(toggle.getAttribute('title')).toBe('Actions');
     expect(toggle.querySelector('use').getAttribute('href')).toBe('#icon-more');
@@ -349,6 +379,8 @@ describe('036 row action menus', () => {
       const rows = env.$$('#rules-table tr[data-rule-id]');
       for (const row of rows) {
         expect(row.querySelectorAll('.app-row-menu').length).toBe(1);
+        expect(row.querySelectorAll('.btn-group.btn-group-sm').length).toBe(1);
+        expect(row.querySelector('.app-row-menu-toggle').hasAttribute('data-bs-display')).toBe(false);
         expect(row.querySelector('.app-row-menu-toggle').getAttribute('aria-label')).toBe('Rule actions');
         const buttons = Array.from(row.querySelectorAll('.btn-group.btn-group-sm button'));
         expect(buttons.map((b) => b.querySelector('.app-action-label').textContent)).toEqual([
@@ -375,6 +407,8 @@ describe('036 row action menus', () => {
       const redactionRows = env.$$('tr[data-redaction-rule-id]');
       for (const row of redactionRows) {
         expect(row.querySelectorAll('.app-row-menu').length).toBe(1);
+        expect(row.querySelectorAll('.btn-group.btn-group-sm').length).toBe(1);
+        expect(row.querySelector('.app-row-menu-toggle').hasAttribute('data-bs-display')).toBe(false);
         expect(row.querySelector('.app-row-menu-toggle').getAttribute('aria-label')).toBe(
           'Redaction rule actions'
         );
@@ -401,6 +435,8 @@ describe('036 row action menus', () => {
     const env = await createEnv({ hash: '#/tags', db });
     await env.waitFor(() => env.$('tr[data-tag-id]'), { label: 'tag row' });
     const row = env.$('tr[data-tag-id]');
+    expect(row.querySelectorAll('.btn-group.btn-group-sm').length).toBe(1);
+    expect(row.querySelector('.app-row-menu-toggle').hasAttribute('data-bs-display')).toBe(false);
     expect(row.querySelector('.app-row-menu-toggle').getAttribute('aria-label')).toBe('Tag actions');
     const buttons = Array.from(row.querySelectorAll('.btn-group.btn-group-sm button'));
     expect(buttons.map((b) => b.querySelector('.app-action-label').textContent)).toEqual([
@@ -423,6 +459,8 @@ describe('036 row action menus', () => {
     const env = await createEnv({ hash: '#/settings', db });
     await env.waitFor(() => env.$('#sessions-table tr[data-session-id]'), { label: 'session row' });
     const row = env.$('#sessions-table tr[data-session-id]');
+    expect(row.querySelectorAll('.btn-group.btn-group-sm').length).toBe(1);
+    expect(row.querySelector('.app-row-menu-toggle').hasAttribute('data-bs-display')).toBe(false);
     expect(row.querySelector('.app-row-menu-toggle').getAttribute('aria-label')).toBe('Session actions');
     const buttons = Array.from(row.querySelectorAll('.btn-group.btn-group-sm button'));
     expect(buttons.map((b) => b.querySelector('.app-action-label').textContent)).toEqual([
@@ -449,6 +487,8 @@ describe('036 row action menus', () => {
       label: 'passkey row',
     });
     const passkeyRow = passkeyEnv.$('#passkeys-table tr[data-passkey-id]');
+    expect(passkeyRow.querySelectorAll('.btn-group.btn-group-sm').length).toBe(1);
+    expect(passkeyRow.querySelector('.app-row-menu-toggle').hasAttribute('data-bs-display')).toBe(false);
     expect(passkeyRow.querySelector('.app-row-menu-toggle').getAttribute('aria-label')).toBe(
       'Passkey actions'
     );
@@ -490,11 +530,15 @@ describe('036 stacked tables on phone', () => {
       label: 'transaction row',
     });
     expect(transactionEnv.$('table.app-stack-table')).toBeTruthy();
+    expect(transactionEnv.$('table.app-stack-table.app-selectable-table')).toBeTruthy();
     const txRow = transactionEnv.$('tr[data-transaction-id="' + tx + '"]');
     const txLabels = Array.from(txRow.querySelectorAll('td[data-label]')).map((td) => td.getAttribute('data-label'));
     expect(txLabels).toEqual(['Date', 'Title', 'Amount', 'Tags', '']);
     expect(txRow.querySelector('td.app-col-actions').getAttribute('data-label')).toBe('');
     expect(txRow.querySelector('td.app-col-select').hasAttribute('data-label')).toBe(false);
+    for (const cls of ['app-cell-date', 'app-cell-title', 'app-cell-amount', 'app-cell-tags']) {
+      expect(txRow.querySelectorAll('td.' + cls).length).toBe(1);
+    }
     for (const table of transactionEnv.$$('table')) {
       expect(table.classList.contains('app-stack-table')).toBe(true);
     }
@@ -507,6 +551,11 @@ describe('036 stacked tables on phone', () => {
     );
     expect(tagLabels).toEqual(['Name', 'Transactions', 'Rules', '']);
     expect(tagsEnv.$('tr[data-tag-id] td.app-col-color').hasAttribute('data-label')).toBe(false);
+    const tagRow = tagsEnv.$('tr[data-tag-id]');
+    expect(tagRow.querySelectorAll('td.app-cell-name').length).toBe(1);
+    expect(tagRow.querySelectorAll('td.app-cell-count').length).toBe(2);
+    expect(tagRow.querySelector('td.app-cell-sub').textContent.trim()).toBe('1 transaction \u00b7 1 rule');
+    expect(tagRow.querySelector('td.app-cell-sub').hasAttribute('data-label')).toBe(false);
     for (const table of tagsEnv.$$('table')) expect(table.classList.contains('app-stack-table')).toBe(true);
 
     const rulesEnv = await createEnv({ width: 390, hash: '#/rules', db });
@@ -516,6 +565,10 @@ describe('036 stacked tables on phone', () => {
       rulesEnv.$('#rules-table tr[data-rule-id]').querySelectorAll('td[data-label]')
     ).map((td) => td.getAttribute('data-label'));
     expect(ruleLabels).toEqual(['Tag', 'Match', 'Pattern', 'Enabled', '']);
+    const ruleRow = rulesEnv.$('#rules-table tr[data-rule-id]');
+    for (const cls of ['app-cell-tag', 'app-cell-match', 'app-cell-pattern', 'app-cell-enabled']) {
+      expect(ruleRow.querySelectorAll('td.' + cls).length).toBe(1);
+    }
     for (const table of rulesEnv.$$('table')) expect(table.classList.contains('app-stack-table')).toBe(true);
 
     const redactionEnv = await createEnv({ width: 390, hash: '#/redaction', db });
@@ -527,6 +580,10 @@ describe('036 stacked tables on phone', () => {
       redactionEnv.$('#redaction-rules-table tr[data-redaction-rule-id]').querySelectorAll('td[data-label]')
     ).map((td) => td.getAttribute('data-label'));
     expect(redactionLabels).toEqual(['Match', 'Pattern', 'Replacement', '']);
+    const redactionRow = redactionEnv.$('#redaction-rules-table tr[data-redaction-rule-id]');
+    for (const cls of ['app-cell-match', 'app-cell-pattern', 'app-cell-replacement']) {
+      expect(redactionRow.querySelectorAll('td.' + cls).length).toBe(1);
+    }
     for (const table of redactionEnv.$$('table')) {
       expect(table.classList.contains('app-stack-table')).toBe(true);
     }
@@ -549,6 +606,14 @@ describe('036 stacked tables on phone', () => {
       settingsEnv.$('#passkeys-table tr[data-passkey-id]').querySelectorAll('td[data-label]')
     ).map((td) => td.getAttribute('data-label'));
     expect(passkeyLabels).toEqual(['Name', 'Added', 'Last used', '']);
+    const sessionRow = settingsEnv.$('#sessions-table tr[data-session-id]');
+    for (const cls of ['app-cell-session-browser', 'app-cell-signed-in', 'app-cell-last-active']) {
+      expect(sessionRow.querySelectorAll('td.' + cls).length).toBe(1);
+    }
+    const passkeyRow = settingsEnv.$('#passkeys-table tr[data-passkey-id]');
+    for (const cls of ['app-cell-passkey-name', 'app-cell-passkey-added', 'app-cell-passkey-used']) {
+      expect(passkeyRow.querySelectorAll('td.' + cls).length).toBe(1);
+    }
     for (const table of settingsEnv.$$('table')) {
       expect(table.classList.contains('app-stack-table')).toBe(true);
     }
@@ -562,6 +627,7 @@ describe('036 stacked tables on phone', () => {
     });
     const emptyCell = env.$('td[colspan]');
     expect(emptyCell.hasAttribute('data-label')).toBe(false);
+    expect(Array.from(emptyCell.classList).some((c) => c.indexOf('app-cell-') === 0)).toBe(false);
     expect(env.$('table.app-stack-table')).toBeTruthy();
     const importEnv = await createEnv({ width: 390, hash: '#/import', db });
     await importEnv.waitFor(() => importEnv.$('#file-input'), { label: 'import file step' });
@@ -571,6 +637,164 @@ describe('036 stacked tables on phone', () => {
     for (const table of previewTables) {
       expect(table.classList.contains('app-stack-table')).toBe(false);
     }
+  });
+});
+
+describe('038 compact card details and friendly sessions', () => {
+  test('tags subline uses singular and plural statsLabel values', async () => {
+    const db = openDatabase(':memory:');
+    const alpha = await seedTag(db, 'Alpha', '#198754');
+    const beta = await seedTag(db, 'Beta', '#0d6efd');
+    await seedRule(db, { tagId: alpha, pattern: 'ALPHA' });
+    const a1 = await seedTransaction(db, {
+      occurredOn: YEAR + '-10-01',
+      title: 'ALPHA one',
+      amountMinor: -100,
+    });
+    await assignTag(db, a1, alpha, 'manual');
+    const b1 = await seedTransaction(db, {
+      occurredOn: YEAR + '-10-02',
+      title: 'Beta one',
+      amountMinor: -200,
+    });
+    const b2 = await seedTransaction(db, {
+      occurredOn: YEAR + '-10-03',
+      title: 'Beta two',
+      amountMinor: -300,
+    });
+    await assignTag(db, b1, beta, 'manual');
+    await assignTag(db, b2, beta, 'manual');
+
+    const env = await createEnv({ width: 390, hash: '#/tags', db });
+    await env.waitFor(() => env.$$('tr[data-tag-id]').length === 2, { label: 'two tag rows' });
+    expect(
+      env.$('tr[data-tag-id="' + alpha + '"] .app-cell-sub').textContent.trim()
+    ).toBe('1 transaction \u00b7 1 rule');
+    expect(
+      env.$('tr[data-tag-id="' + beta + '"] .app-cell-sub').textContent.trim()
+    ).toBe('2 transactions \u00b7 0 rules');
+  });
+
+  test('sessions at phone width show friendly browser labels, raw UA title and raw UA in revoke modal', async () => {
+    const otherAgent =
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
+    const db = openDatabase(':memory:');
+    const user = seedUser(db, { email: 'sessions@example.com' });
+    const other = createSession(db, user.id, otherAgent);
+    const env = await createEnv({ width: 390, hash: '#/settings', db });
+    await env.waitFor(() => env.$$('#sessions-table tr[data-session-id]').length === 2, {
+      label: 'two session rows',
+    });
+    const browserLabel = env.loader.load('util/browser-label').browserLabel;
+    const currentRow = env.$('#sessions-table tr[data-current="true"]');
+    const otherRow = env.$('tr[data-session-id="' + other.id + '"]');
+    const rawCurrent = env.window.navigator.userAgent;
+    const currentAgent = currentRow.querySelector('[data-session-user-agent]');
+    expect(currentAgent.textContent.trim()).toBe(browserLabel(rawCurrent));
+    expect(currentAgent.textContent.trim()).not.toBe(rawCurrent);
+    expect(currentAgent.getAttribute('title')).toBe(rawCurrent);
+    const otherAgentEl = otherRow.querySelector('[data-session-user-agent]');
+    expect(otherAgentEl.textContent.trim()).toBe('Chrome on Android');
+    expect(otherAgentEl.getAttribute('title')).toBe(otherAgent);
+    expect(env.$$('#current-session-badge').length).toBe(1);
+    expect(currentRow.querySelector('#current-session-badge')).toBeTruthy();
+    expect(otherRow.querySelector('#current-session-badge')).toBeNull();
+
+    env.click(otherRow.querySelector('[data-action="signout"]'));
+    await env.waitFor(() => env.$('#session-revoke-modal'), { label: 'revoke modal' });
+    expect(env.$('#session-revoke-target').textContent).toBe(otherAgent);
+  });
+});
+
+describe('038 transaction row selection at all widths', () => {
+  async function selectableEnv(width) {
+    const { db, tx } = await seedFullListDb();
+    const env = await createEnv({ width, hash: '#/transactions', db });
+    await env.waitFor(() => env.$('tr[data-transaction-id="' + tx + '"]'), {
+      label: 'transaction row at ' + width,
+    });
+    return { env, tx };
+  }
+
+  test('desktop row click toggles selection, checkbox toggles once, interactive targets do not toggle', async () => {
+    const { env, tx } = await selectableEnv(1024);
+    const row = env.$('tr[data-transaction-id="' + tx + '"]');
+    const checkbox = row.querySelector('input[data-action="select-transaction"]');
+    const bulk = env.$('#bulk-delete-button');
+
+    expect(row.querySelector('td.app-col-select').contains(checkbox)).toBe(true);
+    expect(row.querySelector('td.app-col-select').hasAttribute('hidden')).toBe(false);
+    expect(checkbox.checked).toBe(false);
+    expect(bulk.disabled).toBe(true);
+
+    env.click(row.querySelector('.app-cell-title'));
+    expect(checkbox.checked).toBe(true);
+    expect(row.classList.contains('app-row-selected')).toBe(true);
+    expect(bulk.disabled).toBe(false);
+    expect(bulk.textContent.trim()).toBe('Delete selected (1)');
+
+    env.click(row.querySelector('.app-cell-date'));
+    expect(checkbox.checked).toBe(false);
+    expect(row.classList.contains('app-row-selected')).toBe(false);
+    expect(bulk.disabled).toBe(true);
+    expect(bulk.textContent.trim()).toBe('Delete selected');
+
+    env.click(checkbox);
+    expect(checkbox.checked).toBe(true);
+    expect(row.classList.contains('app-row-selected')).toBe(true);
+    expect(bulk.textContent.trim()).toBe('Delete selected (1)');
+    env.click(checkbox);
+    expect(checkbox.checked).toBe(false);
+    expect(row.classList.contains('app-row-selected')).toBe(false);
+
+    env.click(row.querySelector('.app-row-menu-toggle'));
+    expect(checkbox.checked).toBe(false);
+    expect(row.classList.contains('app-row-selected')).toBe(false);
+
+    env.click(row.querySelector('[data-action="edit-transaction"]'));
+    await env.waitFor(() => env.$('#transaction-edit-modal'), { label: 'edit modal opened' });
+    expect(checkbox.checked).toBe(false);
+    expect(row.classList.contains('app-row-selected')).toBe(false);
+    expect(bulk.textContent.trim()).toBe('Delete selected');
+  });
+
+  test('phone row click toggles selection the same way and keeps the checkbox input in the hidden select cell', async () => {
+    const { env, tx } = await selectableEnv(390);
+    const row = env.$('tr[data-transaction-id="' + tx + '"]');
+    const selectCell = row.querySelector('td.app-col-select');
+    const checkbox = selectCell.querySelector('input[data-action="select-transaction"]');
+    expect(selectCell).toBeTruthy();
+    expect(checkbox).toBeTruthy();
+
+    env.click(row.querySelector('.app-cell-title'));
+    expect(checkbox.checked).toBe(true);
+    expect(row.classList.contains('app-row-selected')).toBe(true);
+    expect(env.$('#bulk-delete-button').disabled).toBe(false);
+    expect(env.$('#bulk-delete-button').textContent.trim()).toBe('Delete selected (1)');
+
+    env.click(row.querySelector('.app-cell-title'));
+    expect(checkbox.checked).toBe(false);
+    expect(row.classList.contains('app-row-selected')).toBe(false);
+    expect(env.$('#bulk-delete-button').disabled).toBe(true);
+  });
+
+  test('monthly report transaction rows have no selection state', async () => {
+    const db = openDatabase(':memory:');
+    await seedTransaction(db, {
+      occurredOn: YEAR + '-03-05',
+      title: 'March groceries',
+      amountMinor: -4210,
+    });
+    const env = await createEnv({ width: 1024, hash: '#/reports/' + YEAR + '/03', db });
+    await env.waitFor(() => env.$('#monthly-transactions-card tr[data-transaction-id]'), {
+      label: 'monthly transactions row',
+    });
+    const row = env.$('#monthly-transactions-card tr[data-transaction-id]');
+    expect(env.$('#monthly-transactions-card input[data-action="select-transaction"]')).toBeNull();
+    expect(env.$('#bulk-delete-button')).toBeNull();
+    env.click(row.querySelector('.app-cell-title'));
+    expect(row.classList.contains('app-row-selected')).toBe(false);
+    expect(env.$('#monthly-transactions-card input[type="checkbox"]')).toBeNull();
   });
 });
 

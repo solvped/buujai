@@ -2,6 +2,19 @@
 
 All notable user-visible changes to Buujai are recorded here, newest first.
 
+## [0.5.0] - 2026-12-28 — Compact mobile cards and account menu links
+
+### Added
+
+- Compact cards for transactions, tags, tagging rules, redaction rules, sessions and passkeys on small screens, with the browser name shown in plain language.
+- Tapping or clicking a transaction row now selects it for bulk actions at every screen width.
+
+### Changed
+
+- The What's new, About and GitHub source buttons are now always inside the account menu, on every screen size.
+- The phone bottom navigation bar now shows icons only, and the yearly Months table no longer shows a transaction count row.
+- Row action menus on phones open as a popup over the list instead of expanding inside the card.
+
 ## [0.4.0] - 2026-12-28 — Mobile and small-screen layout
 
 ### Added

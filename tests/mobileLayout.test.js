@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { createAmdLoader } from './browser/amd.js';
 
 const ROOT = path.resolve(import.meta.dir, '..');
 const CLIENT = path.join(ROOT, 'src/client');
@@ -98,13 +99,18 @@ function expectRowMenu(block, expectedLabels, expectedAriaLabel) {
   const groupClasses = classesWith('btn-group')[0];
   expect(groupClasses).toContain('btn-group-sm');
   expect(block).toContain('data-bs-toggle="dropdown"');
-  expect(block).toContain('data-bs-display="static"');
+  expect(block).not.toContain('data-bs-display="static"');
   expect(block).toContain('aria-label="' + expectedAriaLabel + '"');
+  expect(block).toContain('title="Actions"');
   expect(actionLabels(block)).toEqual(expectedLabels);
 }
 
-describe('036 CSS breakpoints and shell', () => {
-  test('phone block defines bottom bar, shell padding, visible labels, hidden brand, row menu, stacked cards, charts, toast and fullscreen modal rules', () => {
+function requireClass(tagSource, className, label) {
+  expect(classListOf(tagSource), label + ' classes').toContain(className);
+}
+
+describe('038 CSS breakpoints and shell', () => {
+  test('phone block makes the bottom bar icon-only, popup row menus, hidden checkbox column and keeps charts, modal and toast rules', () => {
     const css = readFileSync(CSS_PATH, 'utf8');
     const phoneBlocks = mediaBlocks(css).filter(
       (block) => /max-width:\s*575\.98px/.test(block.condition) && !/min-width/.test(block.condition)
@@ -114,32 +120,30 @@ describe('036 CSS breakpoints and shell', () => {
 
     expectRule(phone, '\\.app-shell', /padding\s*:\s*8px\s+8px\s+calc\(72px\s*\+\s*env\(safe-area-inset-bottom\)\)/, 'phone');
     expectRule(phone, '\\.app-sidebar-host', /position\s*:\s*fixed/, 'phone');
-    expectRule(phone, '\\.app-sidebar-host', /top\s*:\s*auto/, 'phone');
-    expectRule(phone, '\\.app-sidebar-host', /left\s*:\s*0/, 'phone');
-    expectRule(phone, '\\.app-sidebar-host', /right\s*:\s*0/, 'phone');
     expectRule(phone, '\\.app-sidebar-host', /bottom\s*:\s*0/, 'phone');
-    expectRule(phone, '\\.app-sidebar-host', /width\s*:\s*100%/, 'phone');
     expectRule(phone, '\\.app-sidebar-host', /z-index\s*:\s*1030/, 'phone');
     expectRule(phone, '\\.app-sidebar-host', /flex-direction\s*:\s*row/, 'phone');
-    expectRule(phone, '\\.app-sidebar-host', /padding\s*:[^;]*env\(safe-area-inset-bottom\)/, 'phone');
-    expectRule(phone, '\\.app-sidebar-host', /box-shadow\s*:\s*0\s+-2px\s+12px\s+rgba\(16,\s*24,\s*40,\s*0\.08\)/, 'phone');
-    expectRule(phone, '\\.app-nav-label', /display\s*:\s*block/, 'phone');
+    expectRule(phone, '\\.app-nav-link', /min-height\s*:\s*48px/, 'phone');
+    expectRule(phone, '\\.app-nav-link', /padding\s*:\s*0\.35rem\s+0\.25rem/, 'phone');
+    expectRule(phone, '\\.app-nav-link', /gap\s*:\s*0/, 'phone');
+    expectRule(phone, '\\.app-nav-label', /display\s*:\s*none/, 'phone');
     expectRule(phone, '\\.app-brand', /display\s*:\s*none/, 'phone');
+    expectRule(phone, '\\.app-col-select', /display\s*:\s*none/, 'phone');
     expectRule(phone, '\\.app-row-menu-toggle', /display\s*:\s*inline-flex/, 'phone');
     expectRule(phone, '\\.app-row-menu-toggle', /min-width\s*:\s*44px/, 'phone');
     expectRule(phone, '\\.app-row-menu-toggle', /min-height\s*:\s*44px/, 'phone');
     expectRule(phone, '\\.app-row-menu \\.app-row-menu-list', /display\s*:\s*none/, 'phone');
+    expectRule(phone, '\\.app-row-menu \\.app-row-menu-list', /position\s*:\s*absolute/, 'phone');
+    expectRule(phone, '\\.app-row-menu \\.app-row-menu-list', /box-shadow\s*:\s*var\(--buu-shadow-pop\)/, 'phone');
+    expectRule(phone, '\\.app-row-menu \\.app-row-menu-list', /z-index\s*:\s*1040/, 'phone');
     expectRule(phone, '\\.app-row-menu \\.app-row-menu-list\\.show', /display\s*:\s*block/, 'phone');
-    expectRule(phone, '\\.app-stack-table tbody tr', /border\s*:\s*1px\s+solid\s+var\(--buu-border\)/, 'phone');
-    expectRule(phone, '\\.app-stack-table thead', /display\s*:\s*none/, 'phone');
-    expectRule(phone, '\\.app-stack-table tbody td', /display\s*:\s*flex/, 'phone');
     expectRule(phone, '\\.report-chart--tall', /height\s*:\s*220px/, 'phone');
     expectRule(phone, '\\.report-chart--doughnut', /height\s*:\s*180px/, 'phone');
     expectRule(phone, '#toast-container', /bottom\s*:\s*calc\(64px\s*\+\s*env\(safe-area-inset-bottom\)\)/, 'phone');
     expectRule(phone, '\\.modal-fullscreen-sm-down', /max-width\s*:\s*none\s*!important/, 'phone');
   });
 
-  test('narrow (<=767.98px) rules cover stacked cards, month rows, sticky topbar and statically shown row menus', () => {
+  test('narrow (<=767.98px) compact grid cards replace the data-label label/value system and style every list table', () => {
     const css = readFileSync(CSS_PATH, 'utf8');
     const narrowBlocks = mediaBlocks(css).filter(
       (block) => /max-width:\s*767\.98px/.test(block.condition) && !/min-width/.test(block.condition)
@@ -147,15 +151,27 @@ describe('036 CSS breakpoints and shell', () => {
     expect(narrowBlocks.length).toBeGreaterThan(0);
     const narrow = narrowBlocks.map((block) => block.body).join('\n');
 
+    expect(narrow).toMatch(
+      /\.app-stack-table,\s*\.app-stack-table tbody,\s*\.app-stack-table tr,\s*\.app-stack-table td\s*\{[^}]*display\s*:\s*block/
+    );
     expectRule(narrow, '\\.app-stack-table thead', /display\s*:\s*none/, 'narrow');
+    expectRule(narrow, '\\.app-stack-table tbody tr', /display\s*:\s*grid/, 'narrow');
     expectRule(narrow, '\\.app-stack-table tbody tr', /border\s*:\s*1px\s+solid\s+var\(--buu-border\)/, 'narrow');
-    expectRule(narrow, '\\.app-stack-table tbody td', /display\s*:\s*flex/, 'narrow');
-    expectRule(narrow, '\\.app-stack-table tbody td::before', /content\s*:\s*attr\(data-label\)/, 'narrow');
+    expectRule(narrow, '\\.app-stack-table tbody tr', /padding\s*:\s*0\.65rem\s+0\.75rem/, 'narrow');
+    expectRule(narrow, '\\.app-stack-table tbody td::before', /content\s*:\s*none/, 'narrow');
+    expect(narrow).not.toMatch(/\.app-stack-table tbody td::before\s*\{[^}]*attr\(data-label\)/);
+    expectRule(narrow, '\\.app-stack-table tbody tr\\.app-row-selected', /border-color\s*:\s*var\(--buu-accent\)/, 'narrow');
+    expectRule(narrow, '\\.app-stack-table tbody tr\\.app-row-selected', /background-color\s*:\s*var\(--buu-accent-soft\)/, 'narrow');
+    expectRule(narrow, '\\.app-stack-table tbody td\\.app-col-select', /display\s*:\s*none/, 'narrow');
+    expectRule(narrow, '\\.app-stack-table tbody tr\\[data-transaction-id\\]', /grid-template-areas/, 'narrow');
+    expectRule(narrow, '\\.app-stack-table tbody tr\\[data-tag-id\\]', /grid-template-areas/, 'narrow');
+    expectRule(narrow, '\\.app-stack-table tbody tr\\[data-rule-id\\]', /grid-template-areas/, 'narrow');
+    expectRule(narrow, '\\.app-stack-table tbody tr\\[data-redaction-rule-id\\]', /grid-template-areas/, 'narrow');
+    expectRule(narrow, '\\.app-stack-table tbody tr\\[data-session-id\\]', /grid-template-areas/, 'narrow');
+    expectRule(narrow, '\\.app-stack-table tbody tr\\[data-passkey-id\\]', /grid-template-areas/, 'narrow');
     expectRule(narrow, '\\.app-month-rows-table th\\[scope="row"\\]', /text-align\s*:\s*left/, 'narrow');
     expectRule(narrow, '\\.app-topbar', /position\s*:\s*sticky/, 'narrow');
     expectRule(narrow, '\\.app-topbar', /top\s*:\s*0/, 'narrow');
-    expectRule(narrow, '\\.app-row-menu', /display\s*:\s*inline-block/, 'narrow');
-    expectRule(narrow, '\\.app-row-menu \\.app-row-menu-list', /display\s*:\s*block/, 'narrow');
   });
 
   test('576-991.98px icon-only row buttons have 44px targets and visually hidden labels', () => {
@@ -174,56 +190,90 @@ describe('036 CSS breakpoints and shell', () => {
     expectRule(body, '\\.app-row-menu \\.app-action-label', /clip\s*:\s*rect\(0 0 0 0\)/, 'icon');
   });
 
-  test('existing footer-link CSS blocks and rail width stay intact', () => {
+  test('account-menu footer rules are base, sidebar footer rules are gone and rail width is unchanged', () => {
     const css = readFileSync(CSS_PATH, 'utf8');
-    const blocks = Array.from(
-      css.matchAll(/\.app-sidebar-host\s*>\s*\.app-footer-links,\s*#nav-footer-links\s*\{([^}]*)\}/g),
-      (match) => match[1]
+
+    expect(css).not.toMatch(/\.app-sidebar-host\s*>\s*\.app-footer-links/);
+
+    const item = blockRule(css, '\\.app-account-footer-item');
+    expect(item).toBeTruthy();
+    expect(item).toMatch(/margin-top\s*:\s*0\.25rem/);
+    expect(item).toMatch(/padding-top\s*:\s*0\.25rem/);
+    expect(item).toMatch(/border-top\s*:\s*1px\s+solid\s+var\(--buu-border\)/);
+
+    const group = blockRule(css, '\\.app-account-footer-item #nav-footer-links');
+    expect(group).toBeTruthy();
+    expect(group).toMatch(/margin\s*:\s*0/);
+    expect(group).toMatch(/align-self\s*:\s*auto/);
+    expect(group).toMatch(/justify-content\s*:\s*flex-start/);
+    expect(group).toMatch(/padding\s*:\s*0\.15rem\s+0\.35rem/);
+
+    const icons = blockRule(
+      css,
+      '\\.app-account-footer-item \\.app-footer-icon,\\s*\\.app-account-footer-item \\.app-source-link'
     );
-    expect(blocks.length).toBe(2);
-    expect(blocks[0]).toMatch(/margin-top\s*:\s*auto/);
-    expect(blocks[0]).toMatch(/align-self\s*:\s*flex-end/);
-    expect(blocks[0]).toMatch(/margin-right\s*:\s*0\.9rem/);
-    for (const block of blocks) {
-      expect(block).not.toMatch(/align-self\s*:\s*(center|flex-start)/);
-      expect(block).not.toMatch(/margin-left\s*:/);
-    }
-    expect(blocks[blocks.length - 1]).toMatch(/margin-right\s*:\s*0\.35rem/);
+    expect(icons).toBeTruthy();
+    expect(icons).toMatch(/width\s*:\s*44px/);
+    expect(icons).toMatch(/height\s*:\s*44px/);
+
+    // Base (all-widths) placement: the rules must exist outside any @media block.
+    const topLevel = css.replace(/@media\b[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
+    expect(blockRule(topLevel, '\\.app-account-footer-item')).toBeTruthy();
+    expect(blockRule(topLevel, '\\.app-account-footer-item #nav-footer-links')).toBeTruthy();
+    expect(blockRule(topLevel, '\\.app-account-footer-item \\.app-footer-icon,\\s*\\.app-account-footer-item \\.app-source-link')).toBeTruthy();
+
     expect(css).toMatch(/--buu-rail-width\s*:\s*64px\s*;/);
   });
-});
 
-describe('036 icons', () => {
-  test('icons.js defines the new action symbols and keeps existing names with no clip paths', () => {
-    const icons = read('js/util/icons.js');
-    const required = [
-      'edit',
-      'trash',
-      'arrow-up',
-      'arrow-down',
-      'more',
-      'merge',
-      'link-off',
-      'tags',
-      'logout',
-      'privacy',
-      'github',
-    ];
-    const namesMatch = /var ICON_NAMES = \[([\s\S]*?)\];/.exec(icons);
-    expect(namesMatch).toBeTruthy();
-    for (const name of required) {
-      expect(namesMatch[1]).toContain("'" + name + "'");
-      expect(icons).toContain('<symbol id="icon-' + name + '"');
-    }
-    expect(icons).toMatch(/id="icon-arrow-up"[\s\S]*?M6 15l6-6 6 6/);
-    expect(icons).toMatch(/id="icon-arrow-down"[\s\S]*?M6 9l6 6 6-6/);
-    expect(icons).toMatch(/id="icon-more"[\s\S]*?cx="5"[\s\S]*?cx="12"[\s\S]*?cx="19"/);
-    expect(icons).not.toContain('<clipPath');
-    expect(icons).not.toContain('clip-path');
+  test('popup menu items override button-group border/background and row selection highlight/cursor rules exist', () => {
+    const css = readFileSync(CSS_PATH, 'utf8');
+    const phoneBlocks = mediaBlocks(css).filter(
+      (block) => /max-width:\s*575\.98px/.test(block.condition) && !/min-width/.test(block.condition)
+    );
+    const phone = phoneBlocks.map((block) => block.body).join('\n');
+    const item = blockRule(phone, '\\.app-row-menu-list \\.btn');
+    expect(item).toBeTruthy();
+    expect(item).toMatch(/border\s*:\s*0/);
+    expect(item).toMatch(/background\s*:\s*transparent/);
+
+    expectRule(css, '\\.app-selectable-table tbody tr\\[data-transaction-id\\]', /cursor\s*:\s*pointer/, 'base');
+    expectRule(css, '\\.app-stack-table tbody tr\\.app-row-selected > td', /background-color\s*:\s*var\(--buu-accent-soft\)\s*!important/, 'base');
+    expectRule(css, '\\.app-cell-sub', /display\s*:\s*none/, 'base');
   });
 });
 
-describe('036 modal templates', () => {
+describe('038 months templates', () => {
+  test('month-table has only expense/income/net metrics and month-rows has four columns with no Count', () => {
+    const table = read('templates/partials/month-table.hbs');
+    expect(
+      Array.from(table.matchAll(/<tr data-metric="([^"]+)">/g), (match) => match[1])
+    ).toEqual(['expense', 'income', 'net']);
+    expect(
+      Array.from(table.matchAll(/<th scope="row">([^<]+)<\/th>/g), (match) => match[1].trim())
+    ).toEqual(['Expenses', 'Income', 'Net']);
+    expect(table).not.toMatch(/\bCount\b/i);
+    expect(table).not.toContain('transactionCount');
+
+    const rows = read('templates/partials/month-rows.hbs');
+    const head = /<thead>([\s\S]*?)<\/thead>/.exec(rows);
+    expect(head).toBeTruthy();
+    const headerCells = Array.from(head[1].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g));
+    expect(headerCells).toHaveLength(4);
+    expect(headerCells.map((cell) => cell[1].trim())).toEqual(['Month', 'Expenses', 'Income', 'Net']);
+    expect(headerCells.slice(1).every((cell) => /class="[^"]*text-end/.test(cell[0]))).toBe(true);
+    expect(rows).not.toMatch(/\bCount\b/i);
+    expect(rows).not.toContain('transactionCount');
+
+    const monthRows = Array.from(rows.matchAll(/<tr data-month-row[\s\S]*?<\/tr>/g), (match) => match[0]);
+    expect(monthRows.length).toBeGreaterThan(0);
+    // Each month row renders one month th and exactly three td display cells.
+    const templateRow = monthRows[monthRows.length - 1];
+    expect(templateRow.match(/<th /g)).toHaveLength(1);
+    expect(templateRow.match(/<td /g)).toHaveLength(3);
+  });
+});
+
+describe('038 modal templates', () => {
   test('every .modal-dialog carries modal-fullscreen-sm-down and modal-dialog-scrollable and keeps wide modal regex', () => {
     const templates = walk(path.join(CLIENT, 'templates'), '.hbs');
     let checked = 0;
@@ -254,40 +304,89 @@ describe('036 modal templates', () => {
   });
 });
 
-describe('036 list templates — stacked tables and row action menus', () => {
-  test('transactions list and monthly transactions partial carry stack classes, labels and row menus', () => {
+describe('038 shell templates and footer links', () => {
+  test('footer links live only in the account dropdown and shell-layout.js is gone', () => {
+    const nav = read('templates/partials/app-nav.hbs');
+    expect(nav).not.toContain('footer-links');
+    expect(nav).not.toContain('nav-source-link');
+    expect(nav).toContain('aria-label="{{label}}"');
+    expect(nav).toContain('title="{{label}}"');
+    expect(nav).toContain('class="app-nav-label"');
+
+    const topbar = read('templates/partials/app-topbar.hbs');
+    const menu = /<ul class="dropdown-menu dropdown-menu-end">([\s\S]*?)<\/ul>/.exec(topbar);
+    expect(menu).toBeTruthy();
+    const menuBody = menu[1].trim();
+    expect(menuBody).toMatch(
+      /<li><button[^>]*id="nav-settings-link"[^>]*>Settings<\/button><\/li>\s*<li><button[^>]*id="logout-button"[^>]*>Log out<\/button><\/li>\s*<li class="app-account-footer-item">\{\{>\s*footer-links\s+prefix="nav"\s+sourceId="nav-source-link"\}\}<\/li>$/
+    );
+    expect(existsSync(path.join(CLIENT, 'js/components/shell-layout.js'))).toBe(false);
+    const router = read('js/router.js');
+    expect(router).not.toContain('shell-layout');
+    expect(router).not.toContain('shellLayout');
+    expect(router).toContain('hbs!templates/partials/footer-links');
+  });
+});
+
+describe('038 list templates — compact cards, cell classes and row action menus', () => {
+  test('transactions list and monthly transactions partial carry cell classes and selectable table only on the list', () => {
     for (const rel of ['templates/transactions-list.hbs', 'templates/partials/transactions-table.hbs']) {
       const block = extractTableBlock(read(rel), null);
       const opening = /<table[^>]*>/.exec(block)[0];
       expect(classListOf(opening), rel + ' class').toContain('app-stack-table');
+      if (rel === 'templates/transactions-list.hbs') {
+        expect(classListOf(opening), rel + ' selectable').toContain('app-selectable-table');
+      } else {
+        expect(classListOf(opening), rel + ' selectable').not.toContain('app-selectable-table');
+      }
+      for (const cls of ['app-cell-date', 'app-cell-title', 'app-cell-amount', 'app-cell-tags']) {
+        expect(block, rel + ' ' + cls).toContain(cls);
+      }
       expect(dataLabels(block), rel + ' labels').toEqual(['Date', 'Title', 'Amount', 'Tags', '']);
       expectRowMenu(block, ['Edit', 'Edit tags', 'Delete'], 'Transaction actions');
     }
+    const monthly = extractTableBlock(read('templates/partials/transactions-table.hbs'), null);
+    expect(classListOf(/<table[^>]*>/.exec(monthly)[0])).not.toContain('app-selectable-table');
   });
 
-  test('tags, rules and redaction list templates carry stack classes, labels and row menus', () => {
+  test('tags, rules and redaction templates carry compact classes, stats subline and row menus', () => {
     const tags = extractTableBlock(read('templates/tags-list.hbs'), null);
     expect(classListOf(/<table[^>]*>/.exec(tags)[0])).toContain('app-stack-table');
     expect(dataLabels(tags)).toEqual(['Name', 'Transactions', 'Rules', '']);
     expect(tags).toContain('app-col-color');
+    expect(tags.match(/app-cell-count/g)).toHaveLength(2);
+    expect(tags).toContain('app-cell-name');
+    expect(tags).toContain('<td class="app-cell-sub">{{this.statsLabel}}</td>');
+    expect(tags).toContain('colspan="5"');
     expectRowMenu(tags, ['Edit', 'Merge into\u2026', 'Delete'], 'Tag actions');
 
     const rules = extractTableBlock(read('templates/rules-list.hbs'), 'rules-table');
     expect(classListOf(/<table[^>]*>/.exec(rules)[0])).toContain('app-stack-table');
     expect(dataLabels(rules)).toEqual(['Tag', 'Match', 'Pattern', 'Enabled', '']);
+    for (const cls of ['app-cell-tag', 'app-cell-match', 'app-cell-pattern', 'app-cell-enabled']) {
+      expect(rules).toContain(cls);
+    }
     expectRowMenu(rules, ['Move up', 'Move down', 'Edit', 'Delete'], 'Rule actions');
 
     const redaction = extractTableBlock(read('templates/privacy.hbs'), 'redaction-rules-table');
     expect(classListOf(/<table[^>]*>/.exec(redaction)[0])).toContain('app-stack-table');
     expect(dataLabels(redaction)).toEqual(['Match', 'Pattern', 'Replacement', '']);
+    for (const cls of ['app-cell-match', 'app-cell-pattern', 'app-cell-replacement']) {
+      expect(redaction).toContain(cls);
+    }
     expectRowMenu(redaction, ['Move up', 'Move down', 'Edit', 'Delete'], 'Redaction rule actions');
   });
 
-  test('settings sessions and passkeys tables carry stack classes, labels and row menus', () => {
+  test('settings sessions and passkeys tables carry compact classes, friendly labels and row menus', () => {
     const settings = read('templates/settings.hbs');
     const sessions = extractTableBlock(settings, 'sessions-table');
     expect(classListOf(/<table[^>]*>/.exec(sessions)[0])).toContain('app-stack-table');
     expect(dataLabels(sessions)).toEqual(['Browser', 'Signed in', 'Last active', '']);
+    for (const cls of ['app-cell-session-browser', 'app-cell-signed-in', 'app-cell-last-active']) {
+      expect(sessions).toContain(cls);
+    }
+    expect(sessions).toContain('data-session-user-agent title="{{this.userAgent}}">{{this.browserLabel}}</span>');
+    expect(sessions).toContain('id="current-session-badge"');
     expectRowMenu(sessions, ['Sign out', 'Forget device'], 'Session actions');
     expect(sessions).toContain('id="forget-device-button"');
     expect(sessions).toContain('data-action="forget-device"');
@@ -295,17 +394,117 @@ describe('036 list templates — stacked tables and row action menus', () => {
     const passkeys = extractTableBlock(settings, 'passkeys-table');
     expect(classListOf(/<table[^>]*>/.exec(passkeys)[0])).toContain('app-stack-table');
     expect(dataLabels(passkeys)).toEqual(['Name', 'Added', 'Last used', '']);
+    for (const cls of ['app-cell-passkey-name', 'app-cell-passkey-added', 'app-cell-passkey-used']) {
+      expect(passkeys).toContain(cls);
+    }
     expectRowMenu(passkeys, ['Remove'], 'Passkey actions');
   });
 
-  test('import preview stays scrollable without app-stack-table', () => {
+  test('empty-state rows have no data-label and import preview stays scrollable without app-stack-table', () => {
+    for (const rel of [
+      'templates/transactions-list.hbs',
+      'templates/tags-list.hbs',
+      'templates/rules-list.hbs',
+      'templates/privacy.hbs',
+      'templates/settings.hbs',
+    ]) {
+      const source = read(rel);
+      for (const match of source.matchAll(/<td colspan="\d+"[^>]*>/g)) {
+        expect(match[0], rel + ' empty cell').not.toContain('data-label');
+      }
+    }
     const preview = read('templates/import-step-preview.hbs');
     expect(preview).toContain('preview-table');
     expect(preview).not.toContain('app-stack-table');
   });
+
+  test('every row menu toggle uses dropdown without data-bs-display=static', () => {
+    const files = [
+      'templates/transactions-list.hbs',
+      'templates/partials/transactions-table.hbs',
+      'templates/tags-list.hbs',
+      'templates/rules-list.hbs',
+      'templates/privacy.hbs',
+      'templates/settings.hbs',
+    ];
+    for (const rel of files) {
+      const source = read(rel);
+      expect(source, rel).not.toContain('data-bs-display="static"');
+      const toggles = Array.from(
+        source.matchAll(/<button[^>]*app-row-menu-toggle[^>]*>/g),
+        (match) => match[0]
+      );
+      expect(toggles.length, rel + ' toggles').toBeGreaterThan(0);
+      for (const toggle of toggles) {
+        expect(toggle).toContain('data-bs-toggle="dropdown"');
+        expect(toggle).toContain('aria-expanded="false"');
+        expect(toggle).toMatch(/aria-label="[^"]+ actions"/);
+        expect(toggle).toContain('title="Actions"');
+      }
+    }
+  });
 });
 
-describe('036 report chart wrappers', () => {
+describe('038 views and browser-label utility', () => {
+  test('tags view source builds the statsLabel singular/plural format', () => {
+    const tagsJs = read('js/views/tags.js');
+    expect(tagsJs).toContain('statsLabel:');
+    expect(tagsJs).toContain("' transaction'");
+    expect(tagsJs).toContain("' transactions'");
+    expect(tagsJs).toContain("' rule'");
+    expect(tagsJs).toContain("' rules'");
+  });
+
+  test('util/browser-label maps browsers and operating systems, handles fallbacks and truncation', () => {
+    const loader = createAmdLoader({
+      jsDir: path.join(CLIENT, 'js'),
+      templatesDir: path.join(CLIENT, 'templates'),
+      handlebars: { compile() { throw new Error('templates not needed'); } },
+    });
+    const { browserLabel } = loader.load('util/browser-label');
+
+    expect(
+      browserLabel(
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'
+      )
+    ).toBe('Chrome on Android');
+    expect(
+      browserLabel('Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0')
+    ).toBe('Firefox on Linux');
+    expect(
+      browserLabel(
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0'
+      )
+    ).toBe('Edge on Windows');
+    expect(
+      browserLabel(
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'
+      )
+    ).toBe('Safari on macOS');
+    expect(
+      browserLabel(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
+      )
+    ).toBe('Safari on iOS');
+    expect(
+      browserLabel(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/130.0.0.0 Mobile/15E148 Safari/604.1'
+      )
+    ).toBe('Chrome on iOS');
+    expect(
+      browserLabel(
+        'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/129.0.0.0 Mobile Safari/537.36'
+      )
+    ).toBe('Samsung Internet on Android');
+    expect(browserLabel('')).toBe('Unknown browser');
+    expect(browserLabel()).toBe('Unknown browser');
+    expect(browserLabel('Mozilla/5.0 Other Browser')).toBe('Mozilla/5.0 Other Browser');
+    expect(browserLabel('x'.repeat(70))).toBe('x'.repeat(47) + '\u2026');
+    expect(browserLabel('x'.repeat(48))).toBe('x'.repeat(48));
+  });
+});
+
+describe('038 report chart wrappers', () => {
   test('yearly and monthly report chart wrappers use height classes and no inline height', () => {
     for (const rel of ['templates/reports-yearly.hbs', 'templates/reports-monthly.hbs']) {
       const source = read(rel);

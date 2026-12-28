@@ -135,20 +135,21 @@ describe('024/035 license — footer links and Source code UI acceptance', () =>
     expectNoGithubFetchOrImg(env);
   });
 
-  test('authenticated shell renders #nav-footer-links at the end of #app-nav across route changes', async () => {
+  test('authenticated shell renders #nav-footer-links in the account dropdown across route changes', async () => {
     const env = await createEnv({ hash: '#/reports' });
     await env.waitFor(() => env.$('#report-year'), { label: 'reports view' });
-    const group = await env.waitFor(() => env.$('#app-nav #nav-footer-links'), {
-      label: 'nav footer links',
-    });
+    const group = await env.waitFor(
+      () => env.$('#app-topbar .dropdown-menu > li.app-account-footer-item #nav-footer-links'),
+      { label: 'account menu footer links' }
+    );
     expectFooterGroup(env, group, 'nav');
 
-    const nav = env.$('#app-nav');
-    const navEl = nav.querySelector('nav.app-nav');
-    expect(navEl).toBeTruthy();
-    expect(nav.lastElementChild).toBe(group);
-    const children = Array.prototype.slice.call(nav.children);
-    expect(children.indexOf(group)).toBeGreaterThan(children.indexOf(navEl));
+    const menu = env.$('#app-topbar .dropdown-menu');
+    const item = group.closest('li.app-account-footer-item');
+    expect(menu.lastElementChild).toBe(item);
+    expect(env.$('#app-nav').textContent).not.toContain('Source code on GitHub');
+    expect(env.$('#app-nav #nav-footer-links')).toBeNull();
+    expect(env.$$('#nav-footer-links').length).toBe(1);
 
     await env.goto('#/transactions');
     await env.waitFor(
@@ -157,11 +158,15 @@ describe('024/035 license — footer links and Source code UI acceptance', () =>
         env.$('#app-topbar-title').textContent.trim() === 'Transactions',
       { label: 'transactions route rendered' }
     );
-    const afterGroup = await env.waitFor(() => env.$('#app-nav #nav-footer-links'), {
-      label: 'nav footer links after route change',
-    });
+    const afterGroup = await env.waitFor(
+      () => env.$('#app-topbar .dropdown-menu > li.app-account-footer-item #nav-footer-links'),
+      { label: 'account menu footer links after route change' }
+    );
     expectFooterGroup(env, afterGroup, 'nav');
-    expect(env.$('#app-nav').lastElementChild).toBe(afterGroup);
+    expect(env.$('#app-topbar .dropdown-menu').lastElementChild).toBe(
+      afterGroup.closest('li.app-account-footer-item')
+    );
+    expect(env.$$('#nav-footer-links').length).toBe(1);
     await sleep(30);
     expectNoGithubFetchOrImg(env);
   });

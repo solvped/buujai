@@ -27,9 +27,10 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     await env.waitFor(() => env.$('#nav-user-menu'), { label: 'account menu' });
     const items = env.$$('#app-topbar .dropdown-menu .dropdown-item').map((el) => el.id);
     expect(items).toEqual(['nav-settings-link', 'logout-button']);
-    expect(env.$('#app-topbar #nav-whats-new')).toBeNull();
+    expect(env.$('#app-topbar #nav-whats-new')).toBeTruthy();
     expect(env.$('#app-topbar #nav-whats-new-version')).toBeNull();
     expect(env.$('#nav-whats-new').closest('#nav-footer-links')).toBeTruthy();
+    expect(env.$('#nav-whats-new').closest('#app-topbar .dropdown-menu')).toBeTruthy();
     expect(env.$('#nav-settings-link').textContent.trim()).toBe('Settings');
     expect(env.$$('#app-nav a.app-nav-link').length).toBe(6);
     env.click(env.$('#nav-settings-link'));
@@ -67,9 +68,17 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     expect(currentRow).toBeTruthy();
     expect(otherRow).toBeTruthy();
     expect(currentRow.querySelector('#current-session-badge').textContent.trim()).toBe('This browser');
-    expect(currentRow.querySelector('[data-session-user-agent]').textContent).toBe(env.window.navigator.userAgent);
+    expect(currentRow.querySelector('[data-session-user-agent]').textContent).toBe(
+      env.loader.load('util/browser-label').browserLabel(env.window.navigator.userAgent)
+    );
+    expect(currentRow.querySelector('[data-session-user-agent]').getAttribute('title')).toBe(
+      env.window.navigator.userAgent
+    );
     expect(otherRow.querySelector('#current-session-badge')).toBeNull();
     expect(otherRow.querySelector('[data-session-user-agent]').textContent).toBe('Mozilla/5.0 Other Browser');
+    expect(otherRow.querySelector('[data-session-user-agent]').getAttribute('title')).toBe(
+      'Mozilla/5.0 Other Browser'
+    );
     expect(currentRow.getAttribute('data-session-id')).not.toBe(String(other.id));
     for (const row of rows) {
       const cells = row.querySelectorAll('td');
@@ -459,6 +468,9 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     await env.goto('#/settings');
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'settings session row' });
     expect(env.$('tr[data-current="true"] [data-session-user-agent]').textContent).toBe(
+      env.loader.load('util/browser-label').browserLabel(env.window.navigator.userAgent)
+    );
+    expect(env.$('tr[data-current="true"] [data-session-user-agent]').getAttribute('title')).toBe(
       env.window.navigator.userAgent
     );
   }, 30000);

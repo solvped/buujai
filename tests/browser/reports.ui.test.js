@@ -51,7 +51,7 @@ describe('007 report overview — yearly overview', () => {
     expect(bar).toBeTruthy();
     expect(bar.data.labels).toEqual(['July', 'August', 'September', 'October', 'November', 'December']);
 
-    // Transposed month table: 12 month columns and 4 metric rows.
+    // Transposed month table: 12 month columns and 3 metric rows.
     expect(env.$$('th[data-month]').map((th) => Number(th.getAttribute('data-month')))).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
     ]);
@@ -59,8 +59,8 @@ describe('007 report overview — yearly overview', () => {
       'expense',
       'income',
       'net',
-      'count',
     ]);
+    expect(env.$('tr[data-metric="count"]')).toBeNull();
     expect(env.$('#months-card')).toBeTruthy();
     expect(env.$('#months-card table.app-month-table')).toBeTruthy();
     for (const row of env.$$('tr[data-metric]')) {
@@ -69,7 +69,7 @@ describe('007 report overview — yearly overview', () => {
     }
     expect(
       env.$$('tr[data-metric] th[scope="row"]').map((th) => th.textContent.trim())
-    ).toEqual(['Expenses', 'Income', 'Net', 'Count']);
+    ).toEqual(['Expenses', 'Income', 'Net']);
 
     const doughnut = env.Chart.instances.find((c) => c.type === 'doughnut');
     expect(doughnut).toBeTruthy();
@@ -91,7 +91,6 @@ describe('007 report overview — yearly overview', () => {
 
     expect(env.$('tr[data-metric="expense"] td[data-month="3"]').textContent.trim()).toBe('$42.10');
     expect(env.$('tr[data-metric="net"] td[data-month="3"]').textContent.trim()).toBe('−$42.10');
-    expect(env.$('tr[data-metric="count"] td[data-month="3"]').textContent.trim()).toBe('1');
     expect(env.$('tr[data-metric="expense"] td[data-month="2"]').textContent.trim()).toBe('$0.00');
     // Empty month column is muted but still clickable.
     expect(env.$('th[data-month="2"]').classList.contains('text-body-tertiary')).toBe(true);

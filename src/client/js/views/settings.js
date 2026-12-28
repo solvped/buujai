@@ -22,6 +22,7 @@ define([
   '../components/row-actions',
   '../components/modal-focus',
   '../util/theme',
+  '../util/browser-label',
   'bootstrap',
   'hbs!templates/settings',
   'hbs!templates/forget-device-modal',
@@ -50,6 +51,7 @@ define([
   rowActions,
   modalFocus,
   theme,
+  browserLabelUtil,
   bootstrap,
   settingsTpl,
   forgetDeviceTpl,
@@ -172,10 +174,12 @@ define([
     var settings = accountSettings.get();
     var themePref = theme.getPreference();
     var sessions = state.sessions.map(function (item) {
+      var userAgent = item.userAgent || 'Unknown browser';
       return {
         id: item.id,
         current: !!item.current,
-        userAgent: item.userAgent || 'Unknown browser',
+        userAgent: userAgent,
+        browserLabel: browserLabelUtil.browserLabel(userAgent),
         createdAt: item.createdAt,
         lastSeenAt: item.lastSeenAt,
         createdAtDisplay: format.formatDateTime(item.createdAt),

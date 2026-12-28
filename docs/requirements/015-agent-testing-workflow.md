@@ -19,6 +19,13 @@
 > or DOM snapshots into the conversation and never use an interactive browser
 > MCP.
 >
+> **Revised by `038-mobile-layout-refinements.md`** — `tests/e2e/lib/seed.js#seedSession`
+> registers a context init script that stores
+> `localStorage['buujai.seenRelease.v1.<userId>'] = <current version>` for the
+> seeded account (when absent) before the app boots, so the automatic What's
+> new modal from `032` no longer blocks clicks in unrelated e2e scenarios;
+> scenarios that test the modal can override storage in their own context.
+>
 > **Revised by `034-readme-screenshots-git-lfs.md`** — the six committed README
 > screenshots (`docs/screenshots/*.png`) are Git LFS–tracked. A fresh checkout
 > needs `git lfs install` once and `git lfs pull` before `bun test`; the CI

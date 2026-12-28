@@ -71,9 +71,17 @@ define([
       ruleCounts[rule.tagId] = (ruleCounts[rule.tagId] || 0) + 1;
     });
     var views = tags.map(function (tag) {
+      var transactionCount = counts[tag.id] || 0;
+      var ruleCount = ruleCounts[tag.id] || 0;
       return Object.assign({}, tag, {
-        transactionCount: counts[tag.id] || 0,
-        ruleCount: ruleCounts[tag.id] || 0,
+        transactionCount: transactionCount,
+        ruleCount: ruleCount,
+        statsLabel:
+          transactionCount +
+          (transactionCount === 1 ? ' transaction' : ' transactions') +
+          ' \u00b7 ' +
+          ruleCount +
+          (ruleCount === 1 ? ' rule' : ' rules'),
       });
     });
     views.sort(function (a, b) {

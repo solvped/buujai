@@ -5,6 +5,7 @@
  * vault and plain-database record fixtures from the existing test helpers.
  * No happy-dom browser environment is created.
  */
+import { readFileSync } from 'node:fs';
 import { COOKIE_NAME, hashPassword } from '../../../src/server/services/auth.js';
 import { seedAuth } from '../../helpers/auth.js';
 import {
@@ -34,6 +35,10 @@ export {
 export const FIXTURE_PASSWORD = FIXTURE_PASSWORD_DEFAULT;
 export const DEFAULT_EMAIL = 'test@example.com';
 
+const APP_VERSION = JSON.parse(
+  readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')
+).version;
+
 /**
  * Seed the single account with a real password hash and session, ensure the
  * fixture v3 vault, and optionally add the browser context cookie and seed the
@@ -58,6 +63,21 @@ export async function seedSession(state, opts = {}) {
     userId: auth.userId,
   });
   if (!fixture) throw new Error('e2e seed: fixture vault unavailable');
+
+  // Seed the seen-release key (032/038) so the automatic What's new modal does
+  // not block unrelated scenarios; scenarios that test it can override storage.
+  await context.addInitScript(
+    (payload) => {
+      try {
+        if (window.localStorage && window.localStorage.getItem(payload.key) === null) {
+          window.localStorage.setItem(payload.key, payload.version);
+        }
+      } catch {
+        /* storage unavailable on this document */
+      }
+    },
+    { key: 'buujai.seenRelease.v1.' + auth.userId, version: APP_VERSION }
+  );
 
   if (withAuth) {
     await context.addCookies([

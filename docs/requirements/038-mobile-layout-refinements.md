@@ -597,9 +597,10 @@ define(function () {
 Rules (case-insensitive unless noted):
 
 - **Browser** (first match): `Edg/` or `Edge/` → `Edge`; `OPR/` or `Opera` →
-  `Opera`; `FxiOS/` or `Firefox/` → `Firefox`; `CriOS/` or `Chrome/` or
-  `Chromium/` → `Chrome`; `SamsungBrowser/` → `Samsung Internet`;
-  `Safari/` → `Safari`; else `null`.
+  `Opera`; `FxiOS/` or `Firefox/` → `Firefox`; `SamsungBrowser/` →
+  `Samsung Internet`; `CriOS/` or `Chrome/` or `Chromium/` → `Chrome`;
+  `Safari/` → `Safari`; else `null`. (`SamsungBrowser/` must be checked
+  before `Chrome/` because Samsung Internet UAs also contain `Chrome/`.)
 - **OS** (first match): `Android` → `Android`; `iPhone|iPad|iPod` → `iOS`;
   `Windows` → `Windows`; `CrOS` → `ChromeOS`; `Mac OS X|Macintosh` → `macOS`;
   `Linux` → `Linux`; else `null`.
@@ -728,9 +729,10 @@ Rules (case-insensitive unless noted):
       Android Chrome UA → `Chrome on Android`; Linux Firefox UA →
       `Firefox on Linux`; Windows Edge UA → `Edge on Windows`;
       macOS Safari UA → `Safari on macOS`; iPhone Safari UA → `Safari on iOS`;
-      iPhone Chrome (`CriOS/`) UA → `Chrome on iOS`; `''`/missing →
-      `Unknown browser`; `Mozilla/5.0 Other Browser` unchanged; a 70-char
-      unknown UA becomes 47 chars + `…`.
+      iPhone Chrome (`CriOS/`) UA → `Chrome on iOS`; Samsung Internet UA
+      (`SamsungBrowser/... Chrome/...`) → `Samsung Internet on Android`;
+      `''`/missing → `Unknown browser`; `Mozilla/5.0 Other Browser` unchanged;
+      a 70-char unknown UA becomes 47 chars + `…`.
 - [ ] `[unit]` Given `tests/license.test.js` (updated for 038), then it
       asserts the account-menu footer placement, the `#auth-footer-links`
       auth-panel rules and the `AGENTS.md` License section wording; no
@@ -839,6 +841,10 @@ Rules (case-insensitive unless noted):
       header / desktop table); at 768 and 1280 row buttons are icon-only at
       768 and text at 1280; the phone menu toggle is hidden at both; the
       sidebar/rail has no footer links at any width.
+- [ ] `[e2e]` Given `bun run e2e` (Firefox, full suite), then every
+      non-Chromium scenario passes (passkey scenarios report `SKIP`); no
+      scenario times out with `#whats-new-modal` open; `mobile-layout` and
+      `layout-shell` pass.
 - [ ] `[browser-manual]` Given a real phone browser: bottom bar keyboard /
       safe-area behaviour and compact card readability.
 
@@ -865,6 +871,19 @@ Rules (case-insensitive unless noted):
 - Update `tests/e2e/scenarios/mobile-layout.e2e.js` for the `[e2e]`
   criteria above (keep one scenario; screenshots at 390 yearly report and
   390 transactions).
+- **E2E seed seen-release (`015`/`032`):** seeded e2e sessions have no
+  `localStorage` `buujai.seenRelease.v1.<userId>` entry, so the automatic
+  What's new modal opens on first render and its backdrop blocks `page.click`
+  actions in unrelated scenarios (they time out after 30 s). Update
+  `tests/e2e/lib/seed.js#seedSession` to register a context init script
+  (after `seedAuth` gives `auth.userId`, read `package.json.version` or the
+  latest `CHANGELOG.md` version) that sets
+  `localStorage['buujai.seenRelease.v1.<userId>'] = <current version>` when
+  absent. Scenarios that exercise the modal can override it in their own
+  context; `mobile-layout`'s tolerant `dismissWhatsNew` helper still works
+  when no modal opens. Amend `015` with this seed note. Full
+  `bun run e2e` (Firefox) must pass all non-Chromium scenarios (passkey
+  scenarios skip).
 - Version-coupled updates for `0.5.0` (`032`).
 
 ## Task breakdown
@@ -878,7 +897,8 @@ Rules (case-insensitive unless noted):
      §7 responsive).
    - Bump `package.json` to `0.5.0` and add the `CHANGELOG.md` entry (`032`).
 2. **Pure utils & view models**
-   - Add `util/browser-label.js` (+ unit tests).
+   - Add `util/browser-label.js` (+ unit tests, including Samsung Internet
+     before Chrome).
    - `views/settings.js`: `browserLabel` on sessions; `settings.hbs` browser
      cell text/title and compact classes.
    - `views/tags.js`: `statsLabel`; `tags-list.hbs` subline cell + classes.
@@ -902,8 +922,10 @@ Rules (case-insensitive unless noted):
    - Update `tests/mobileLayout.test.js`, `tests/browser/mobile.ui.test.js`,
      affected existing suites, `tests/e2e/scenarios/mobile-layout.e2e.js`,
      screenshot/scene assertions.
-   - Run `bun test`, `bun run e2e -- --only=mobile-layout,layout-shell`, and
-     optionally `bun run shot -- --route='#/reports/2026' --viewport=390x844`
+   - Seed the seen-release key in `tests/e2e/lib/seed.js#seedSession` so the
+     What's new modal does not block unrelated e2e scenarios.
+   - Run `bun test`, full `bun run e2e`, and optionally
+     `bun run shot -- --route='#/reports/2026' --viewport=390x844`
      plus `--route='#/transactions'` and a 1280 route for a visual check.
 
 ## Open questions

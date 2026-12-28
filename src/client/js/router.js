@@ -28,7 +28,6 @@ define(
     './components/step-up',
     './components/whats-new',
     './components/about',
-    './components/shell-layout',
     './api',
     'hbs!templates/partials/source-link',
     'hbs!templates/partials/footer-links',
@@ -57,7 +56,6 @@ define(
     stepUp,
     whatsNew,
     about,
-    shellLayout,
     api,
     sourceLinkTpl,
     footerLinksTpl,
@@ -105,7 +103,6 @@ define(
     var renderSeq = 0;
     var handlingUnauthenticated = false;
     var mountElRef = null;
-    var shellLayoutUnsubscribe = null;
     var watcher = {
       active: false,
       intervalId: null,
@@ -251,9 +248,20 @@ define(
             window.location.hash = '#/settings';
           });
         }
+        var accountMenu = topbarEl.querySelector('.dropdown-menu');
+        if (accountMenu) {
+          accountMenu.addEventListener('click', function (event) {
+            var target = event && event.target;
+            if (
+              target &&
+              typeof target.closest === 'function' &&
+              target.closest('.app-account-footer-item')
+            ) {
+              closeAccountMenu();
+            }
+          });
+        }
       }
-
-      shellLayout.sync();
     }
 
     function writeLogoutStorage(at) {
@@ -427,9 +435,6 @@ define(
       watcher.win = win;
       watcher.doc = doc;
       watcher.generation++;
-      if (typeof shellLayoutUnsubscribe !== 'function') {
-        shellLayoutUnsubscribe = shellLayout.start();
-      }
       watcher.focusHandler = function () {
         checkSession();
       };
@@ -465,11 +470,6 @@ define(
       watcher.visibilityHandler = null;
       watcher.checking = null;
       watcher.active = false;
-      if (typeof shellLayoutUnsubscribe === 'function') {
-        var unsubscribe = shellLayoutUnsubscribe;
-        shellLayoutUnsubscribe = null;
-        unsubscribe();
-      }
     }
 
     function syncWatcher(hash) {

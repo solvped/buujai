@@ -27,13 +27,13 @@
         <tbody>
           {{#each rules}}
             <tr data-redaction-rule-id="{{this.id}}">
-              <td data-label="Match"><code>{{this.match}}</code>{{#if this.isRegex}} <span class="text-muted">/{{this.flags}}</span>{{/if}}</td>
-              <td data-label="Pattern"><span data-redaction-pattern>{{this.pattern}}</span></td>
-              <td data-label="Replacement"><code>{{this.replacement}}</code></td>
+              <td class="app-cell-match" data-label="Match"><code>{{this.match}}</code>{{#if this.isRegex}} <span class="text-muted">/{{this.flags}}</span>{{/if}}</td>
+              <td class="app-cell-pattern" data-label="Pattern"><span data-redaction-pattern>{{this.pattern}}</span></td>
+              <td class="app-cell-replacement" data-label="Replacement"><code>{{this.replacement}}</code></td>
               <td class="text-end app-col-actions" data-label="">
                 <div class="dropdown app-row-menu">
                   <button type="button" class="btn btn-sm btn-outline-secondary app-row-menu-toggle"
-                          data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false"
+                          data-bs-toggle="dropdown" aria-expanded="false"
                           aria-label="Redaction rule actions" title="Actions">
                     <svg class="app-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-more"></use></svg>
                   </button>

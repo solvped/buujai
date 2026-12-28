@@ -1,8 +1,10 @@
 /**
- * E2E scenario `mobile-layout` (036): real-browser checks for the phone,
- * narrow and compact tiers — bottom tab bar, stacked cards, row action menus,
- * month rows, full-width report filters, chart heights/canvas pixels,
- * full-screen modals, toast offset and tier switches.
+ * E2E scenario `mobile-layout` (036, refined by 038): real-browser checks for
+ * the phone, narrow and compact tiers — icon-only bottom tab bar, compact grid
+ * row cards, popup row action menus, row selection at all widths, month rows,
+ * account-menu footer links, friendly session labels, full-width report
+ * filters, chart heights/canvas pixels, full-screen modals, toast offset and
+ * tier switches.
  */
 const CSV_CONTENT = ['Date,Description,Amount', '2026-03-01,REWE Supermarket,-42.10', '2026-03-02,Cafe Central,-3.50', ''].join('\n');
 
@@ -61,18 +63,31 @@ export default {
         const row = document.querySelector(sel);
         if (!row) return null;
         const table = row.closest('table');
+        const firstCell = row.querySelector('td');
         return {
           rowDisplay: getComputedStyle(row).display,
-          theadDisplay: table && table.querySelector('thead')
-            ? getComputedStyle(table.querySelector('thead')).display
-            : null,
+          theadDisplay:
+            table && table.querySelector('thead')
+              ? getComputedStyle(table.querySelector('thead')).display
+              : null,
+          pseudoContent:
+            firstCell && typeof getComputedStyle(firstCell, '::before').content === 'string'
+              ? getComputedStyle(firstCell, '::before').content
+              : null,
           stack: table ? table.classList.contains('app-stack-table') : false,
         };
       }, rowSelector);
       assert.ok(info, route + ': row exists');
       assert.ok(info.stack, route + ': row table has app-stack-table');
-      assert.equal(info.rowDisplay, 'block', route + ': row is a block card');
+      assert.equal(info.rowDisplay, 'grid', route + ': row is a grid card');
       assert.equal(info.theadDisplay, 'none', route + ': thead is hidden');
+      assert.ok(
+        info.pseudoContent === null ||
+          info.pseudoContent === '' ||
+          info.pseudoContent === 'none' ||
+          info.pseudoContent === 'normal',
+        route + ': td::before label pseudo-element is not rendered (' + info.pseudoContent + ')'
+      );
 
       const row = page.locator(rowSelector).first();
       const toggle = row.locator('.app-row-menu-toggle');
@@ -85,10 +100,51 @@ export default {
           (toggleBox ? toggleBox.width + 'x' + toggleBox.height : 'missing') +
           ')'
       );
+      const heightBefore = (await row.boundingBox()).height;
       await toggle.click();
       const list = row.locator('.app-row-menu-list.show');
-      await ctx.waitFor(list, route + ': row menu opens inline', { timeout: 5000 });
+      await ctx.waitFor(list, route + ': row menu popup opens', { timeout: 5000 });
       assert.ok(await list.isVisible(), route + ': row menu list is visible');
+
+      const popup = await page.evaluate((sel) => {
+        const rowEl = document.querySelector(sel);
+        const listEl = rowEl ? rowEl.querySelector('.app-row-menu-list.show') : null;
+        if (!listEl) return null;
+        const rect = listEl.getBoundingClientRect();
+        const style = getComputedStyle(listEl);
+        return {
+          position: style.position,
+          left: rect.left,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+        };
+      }, rowSelector);
+      assert.ok(popup, route + ': popup rendered');
+      assert.equal(popup.position, 'absolute', route + ': popup is positioned absolute');
+      assert.ok(
+        popup.left >= -1 &&
+          popup.top >= -1 &&
+          popup.right <= popup.innerWidth + 1 &&
+          popup.bottom <= popup.innerHeight + 1,
+        route +
+          ': popup stays inside the viewport (' +
+          [popup.left, popup.top, popup.right, popup.bottom].join(',') +
+          ')'
+      );
+      const heightAfter = (await row.boundingBox()).height;
+      assert.ok(
+        heightAfter <= heightBefore + 1,
+        route +
+          ': opening the popup does not increase row card height (' +
+          heightAfter +
+          ' <= ' +
+          heightBefore +
+          ')'
+      );
+
       const items = await row.locator('.app-row-menu-list.show .btn-group .btn').all();
       assert.ok(items.length > 0, route + ': row menu has action items');
       for (const item of items) {
@@ -98,6 +154,29 @@ export default {
           route + ': row menu item is at least 44px tall (' + (box ? box.height : 'missing') + ')'
         );
       }
+      await toggle.click();
+      await ctx.waitFor(
+        (selector) => !document.querySelector(selector + ' .app-row-menu-list.show'),
+        route + ': row menu popup closes',
+        { timeout: 5000, arg: rowSelector }
+      );
+    }
+
+    async function accountMenuFooterInfo() {
+      return page.evaluate(() => {
+        const menu = document.querySelector('#app-topbar .dropdown-menu');
+        const item = menu ? menu.querySelector('li.app-account-footer-item') : null;
+        const links = document.querySelector('#nav-footer-links');
+        const nav = document.querySelector('#app-nav');
+        return {
+          itemExists: !!item,
+          linksInside: !!item && item.contains(links) && !!menu && menu.contains(links),
+          itemLast: !!item && menu.lastElementChild === item,
+          count: document.querySelectorAll('#nav-footer-links').length,
+          navHasFooter: !!(nav && nav.querySelector('#nav-footer-links')),
+          navHasFooterGroup: !!(nav && nav.querySelector('.app-footer-links')),
+        };
+      });
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -155,13 +234,19 @@ export default {
       const shellStyle = getComputedStyle(document.querySelector('#app-shell'));
       const labels = Array.from(nav.querySelectorAll('.app-nav-label')).map((label) => {
         const lr = label.getBoundingClientRect();
+        const ls = getComputedStyle(label);
         return {
           text: label.textContent.trim(),
-          display: getComputedStyle(label).display,
+          display: ls.display,
           width: lr.width,
           height: lr.height,
         };
       });
+      const links = Array.from(nav.querySelectorAll('.app-nav-link')).map((link) => ({
+        ariaLabel: link.getAttribute('aria-label'),
+        title: link.getAttribute('title'),
+        current: link.getAttribute('aria-current'),
+      }));
       return {
         position: style.position,
         top: rect.top,
@@ -173,6 +258,7 @@ export default {
         innerHeight: window.innerHeight,
         shellPaddingBottom: parseFloat(shellStyle.paddingBottom),
         labels: labels,
+        links: links,
       };
     });
     assert.equal(bottomBar.position, 'fixed', 'bottom bar is fixed');
@@ -189,14 +275,24 @@ export default {
         ')'
     );
     assert.deepEqual(
+      bottomBar.links.map((link) => link.ariaLabel),
+      ['Overview', 'Transactions', 'Import', 'Tags', 'Rules', 'Redaction'],
+      'six bottom bar links keep their aria-labels'
+    );
+    assert.deepEqual(
+      bottomBar.links.map((link) => link.title),
+      ['Overview', 'Transactions', 'Import', 'Tags', 'Rules', 'Redaction'],
+      'six bottom bar links keep their titles'
+    );
+    assert.deepEqual(
       bottomBar.labels.map((label) => label.text),
       ['Overview', 'Transactions', 'Import', 'Tags', 'Rules', 'Redaction'],
-      'bottom bar shows all six labels'
+      'all six nav labels remain in the DOM'
     );
     for (const label of bottomBar.labels) {
       assert.ok(
-        label.display !== 'none' && label.width > 0 && label.height > 0,
-        'bottom bar label ' + label.text + ' is visible'
+        label.display === 'none' || label.width <= 0.5 || label.height <= 0.5,
+        'bottom bar label ' + label.text + ' is hidden on phones (display ' + label.display + ')'
       );
     }
 
@@ -211,19 +307,7 @@ export default {
     ];
     for (const [hash, selector] of routes) {
       await gotoHash(hash, selector);
-      const info = await page.evaluate(() => ({
-        scrollWidth: document.documentElement.scrollWidth,
-        innerWidth: window.innerWidth,
-      }));
-      assert.ok(
-        info.scrollWidth <= info.innerWidth,
-        hash +
-          ': no horizontal overflow (scrollWidth ' +
-          info.scrollWidth +
-          ' <= innerWidth ' +
-          info.innerWidth +
-          ')'
-      );
+      await assertNoOverflow(hash);
     }
 
     // Import route with a seeded mapping/preview step; performed last because
@@ -245,9 +329,9 @@ export default {
     await dismissWhatsNew(1000);
     await gotoHash('#/reports/2026', '#months-card table.app-month-rows-table');
 
-    // --- Phase 2: stacked cards, row menus and phone month rows ------------
+    // --- Phase 2: grid cards, popup row menus and phone month rows --------
     await checkStackedRow('#/transactions', 'tr[data-transaction-id]');
-    await assertNoOverflow('#/transactions menu open');
+    await assertNoOverflow('#/transactions');
     await ctx.screenshot('transactions-390');
     await checkStackedRow('#/tags', 'tr[data-tag-id]');
     await checkStackedRow('#/rules', 'tr[data-rule-id]');
@@ -255,18 +339,35 @@ export default {
     await gotoHash('#/reports/2026', '#months-card table.app-month-rows-table');
     const monthsInfo = await page.evaluate(() => {
       const table = document.querySelector('#months-card table.app-month-rows-table');
+      const headerCells = table
+        ? Array.from(table.querySelectorAll('thead th'), (th) => th.textContent.trim())
+        : [];
       const rows = document.querySelectorAll('#months-card tr[data-month-row]');
+      const firstRow = rows[0]
+        ? {
+            th: rows[0].querySelectorAll('th').length,
+            td: rows[0].querySelectorAll('td').length,
+          }
+        : null;
       const wrapper = document.querySelector('#months-card .table-responsive');
       return {
         hasRowsTable: !!table,
+        headerCells: headerCells,
         rowCount: rows.length,
+        firstRow: firstRow,
         hasDesktopTable: !!document.querySelector('#months-card table.app-month-table'),
         scrollWidth: wrapper ? wrapper.scrollWidth : null,
         clientWidth: wrapper ? wrapper.clientWidth : null,
       };
     });
     assert.ok(monthsInfo.hasRowsTable, 'phone months card renders table.app-month-rows-table');
+    assert.deepEqual(
+      monthsInfo.headerCells,
+      ['Month', 'Expenses', 'Income', 'Net'],
+      'phone months table has four columns'
+    );
     assert.equal(monthsInfo.rowCount, 12, 'phone months table has 12 month rows');
+    assert.deepEqual(monthsInfo.firstRow, { th: 1, td: 3 }, 'month rows have month th and three td cells');
     assert.ok(!monthsInfo.hasDesktopTable, 'phone months card has no transposed table');
     assert.ok(
       monthsInfo.scrollWidth <= monthsInfo.clientWidth,
@@ -276,9 +377,78 @@ export default {
         monthsInfo.clientWidth +
         ')'
     );
-    await ctx.screenshot('yearly-390');
 
-    // --- Phase 3: filter controls, chart heights and canvas pixels ---------
+    // --- Phase 3: transaction row selection on phone and desktop -----------
+    await gotoHash('#/transactions', 'tr[data-transaction-id]');
+    const phoneSelect = await page.evaluate(() => {
+      const row = document.querySelector('#app table tbody tr[data-transaction-id]');
+      const cell = row.querySelector('td.app-col-select');
+      const checkbox = cell.querySelector('input[type="checkbox"]');
+      return {
+        cellDisplay: cell ? getComputedStyle(cell).display : null,
+        checkboxExists: !!checkbox,
+        checkboxWidth: checkbox ? checkbox.getBoundingClientRect().width : 0,
+      };
+    });
+    assert.equal(phoneSelect.cellDisplay, 'none', 'phone checkbox cell is hidden');
+    assert.ok(phoneSelect.checkboxExists, 'phone checkbox input still exists in td.app-col-select');
+    const phoneRow = page.locator('#app table tbody tr[data-transaction-id]').first();
+    await phoneRow.locator('.app-cell-title').click();
+    await ctx.waitFor(
+      () => {
+        const row = document.querySelector('#app table tbody tr[data-transaction-id]');
+        const button = document.querySelector('#bulk-delete-button');
+        return (
+          row &&
+          row.classList.contains('app-row-selected') &&
+          button &&
+          !button.disabled &&
+          (button.textContent || '').includes('(1)')
+        );
+      },
+      'phone row click selects the transaction',
+      { timeout: 5000 }
+    );
+    await phoneRow.locator('.app-cell-title').click();
+    await ctx.waitFor(
+      () => {
+        const row = document.querySelector('#app table tbody tr[data-transaction-id]');
+        const button = document.querySelector('#bulk-delete-button');
+        return row && !row.classList.contains('app-row-selected') && button && button.disabled;
+      },
+      'phone row second click deselects the transaction',
+      { timeout: 5000 }
+    );
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(150);
+    const desktopSelect = await page.evaluate(() => {
+      const row = document.querySelector('#app table tbody tr[data-transaction-id]');
+      const cell = row.querySelector('td.app-col-select');
+      const checkbox = cell.querySelector('input[type="checkbox"]');
+      const rect = checkbox.getBoundingClientRect();
+      return {
+        cellDisplay: getComputedStyle(cell).display,
+        checkboxVisible: rect.width > 0 && rect.height > 0 && getComputedStyle(checkbox).display !== 'none',
+      };
+    });
+    assert.notEqual(desktopSelect.cellDisplay, 'none', 'desktop checkbox cell is visible');
+    assert.ok(desktopSelect.checkboxVisible, 'desktop checkbox is visible');
+    await page.locator('#app table tbody tr[data-transaction-id] .app-cell-title').first().click();
+    await ctx.waitFor(
+      () => {
+        const row = document.querySelector('#app table tbody tr[data-transaction-id]');
+        return row && row.classList.contains('app-row-selected');
+      },
+      'desktop row click selects the transaction',
+      { timeout: 5000 }
+    );
+
+    // --- Phase 4: reports, filters, chart heights, modal, toast, footer ----
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(150);
+    await gotoHash('#/reports/2026', '#months-card table.app-month-rows-table');
+    await ctx.screenshot('yearly-390');
     await ctx.waitFor(page.locator('#monthly-bar'), 'monthly bar canvas', { timeout: 15000 });
     await ctx.waitFor(page.locator('#tag-doughnut'), 'tag doughnut canvas', { timeout: 15000 });
     const filterInfo = await page.evaluate(() => {
@@ -383,36 +553,7 @@ export default {
       'doughnut canvas pixel height matches the wrapper height'
     );
 
-    // --- Phase 4: account menu footer, full-screen modal, toast ------------
-    await page.click('#nav-user-menu');
-    await ctx.waitFor(page.locator('#app-topbar .dropdown-menu.show'), 'account menu open', {
-      timeout: 5000,
-    });
-    const accountFooter = await page.evaluate(() => {
-      const menu = document.querySelector('#app-topbar .dropdown-menu');
-      const item = menu.querySelector('li.app-account-footer-item');
-      const links = document.querySelector('#nav-footer-links');
-      return {
-        itemExists: !!item,
-        linksInside: !!item && item.contains(links) && menu.contains(links),
-        itemLast: !!item && menu.lastElementChild === item,
-        count: document.querySelectorAll('#nav-footer-links').length,
-      };
-    });
-    assert.ok(accountFooter.itemExists, 'account menu has the footer item');
-    assert.ok(accountFooter.linksInside, '#nav-footer-links is inside the account dropdown');
-    assert.ok(accountFooter.itemLast, 'footer item is the last account menu child');
-    assert.equal(accountFooter.count, 1, 'exactly one #nav-footer-links exists');
-    for (const selector of ['#nav-whats-new', '#nav-about', '#nav-source-link']) {
-      const box = await page.locator(selector).boundingBox();
-      assert.ok(
-        box && box.width >= 43.5 && box.height >= 43.5,
-        selector + ' is at least 44x44 in the account menu (' + (box ? box.width + 'x' + box.height : 'missing') + ')'
-      );
-    }
-    await page.click('#app-topbar-title');
-    await page.keyboard.press('Escape');
-
+    // Full-screen New tag modal at phone width.
     await gotoHash('#/tags', 'tr[data-tag-id]');
     await page.click('#new-tag');
     await ctx.waitFor(page.locator('#tag-save'), 'new tag modal', { timeout: 10000 });
@@ -471,6 +612,7 @@ export default {
       { timeout: 5000 }
     );
 
+    // Toast sits above the phone bottom bar.
     await gotoHash('#/redaction', '#new-redaction-rule');
     await page.click('#new-redaction-rule');
     await ctx.waitFor(page.locator('#redaction-pattern'), 'redaction rule form', { timeout: 10000 });
@@ -506,6 +648,30 @@ export default {
     );
     assert.ok(toastInfo.toastBottom <= toastInfo.navTop + 1, 'toast sits above the bottom bar');
 
+    // Account menu footer links at 1280 (and no footer links in the nav).
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(150);
+    await gotoHash('#/reports/2026', '#report-context');
+    await page.click('#nav-user-menu');
+    await ctx.waitFor(page.locator('#app-topbar .dropdown-menu.show'), 'account menu open', {
+      timeout: 5000,
+    });
+    const accountFooter = await accountMenuFooterInfo();
+    assert.ok(accountFooter.itemExists, 'account menu has the footer item');
+    assert.ok(accountFooter.linksInside, '#nav-footer-links is inside the account dropdown');
+    assert.ok(accountFooter.itemLast, 'footer item is the last account menu child');
+    assert.equal(accountFooter.count, 1, 'exactly one #nav-footer-links exists');
+    assert.ok(!accountFooter.navHasFooter, '#app-nav contains no footer links');
+    assert.ok(!accountFooter.navHasFooterGroup, '#app-nav contains no footer group');
+    for (const selector of ['#nav-whats-new', '#nav-about', '#nav-source-link']) {
+      const box = await page.locator(selector).boundingBox();
+      assert.ok(
+        box && box.width >= 43.5 && box.height >= 43.5,
+        selector + ' is at least 44x44 in the account menu (' + (box ? box.width + 'x' + box.height : 'missing') + ')'
+      );
+    }
+    await page.keyboard.press('Escape');
+
     // --- Phase 5: tier switches at 576, 768 and 1280 -----------------------
     await gotoHash('#/transactions', 'tr[data-transaction-id]');
     await page.setViewportSize({ width: 576, height: 800 });
@@ -537,7 +703,8 @@ export default {
         iconDisplay: getComputedStyle(icon).display,
         iconWidth: icon.getBoundingClientRect().width,
         iconHeight: icon.getBoundingClientRect().height,
-        footerParent: footer ? footer.parentElement.id : null,
+        navFooter: !!document.querySelector('#app-nav #nav-footer-links') || !!document.querySelector('#app-nav .app-footer-links'),
+        footerParent: footer ? footer.parentElement.className : null,
       };
     });
     assert.ok(
@@ -545,7 +712,7 @@ export default {
       '576px sidebar is the 64px rail (got ' + narrowTier.navWidth + ')'
     );
     assert.equal(narrowTier.labelDisplay, 'none', '576px rail hides nav labels');
-    assert.equal(narrowTier.rowDisplay, 'block', '576px tables are stacked cards');
+    assert.equal(narrowTier.rowDisplay, 'grid', '576px tables are compact grid cards');
     assert.equal(narrowTier.theadDisplay, 'none', '576px table thead is hidden');
     assert.ok(
       narrowTier.btnWidth >= 43.5 && narrowTier.btnHeight >= 43.5,
@@ -567,7 +734,11 @@ export default {
     assert.equal(narrowTier.labelPosition, 'absolute', '576px label is clipped/positioned away');
     assert.notEqual(narrowTier.iconDisplay, 'none', '576px row action icons are shown');
     assert.ok(narrowTier.iconWidth > 0 && narrowTier.iconHeight > 0, '576px row action icon has a visible size');
-    assert.equal(narrowTier.footerParent, 'app-nav', '576px footer links return to the rail');
+    assert.ok(!narrowTier.navFooter, '576px rail has no footer links');
+    assert.ok(
+      narrowTier.footerParent && narrowTier.footerParent.includes('app-account-footer-item'),
+      '576px footer links live in the account menu item'
+    );
 
     await page.setViewportSize({ width: 768, height: 900 });
     await page.waitForTimeout(150);
@@ -595,6 +766,7 @@ export default {
         iconDisplay: getComputedStyle(icon).display,
         iconWidth: icon.getBoundingClientRect().width,
         iconHeight: icon.getBoundingClientRect().height,
+        navFooter: !!document.querySelector('#app-nav #nav-footer-links') || !!document.querySelector('#app-nav .app-footer-links'),
       };
     });
     assert.equal(compactTier.rowDisplay, 'table-row', '768px table rows render as table rows');
@@ -615,6 +787,7 @@ export default {
     );
     assert.notEqual(compactTier.iconDisplay, 'none', '768px row action icons are shown');
     assert.ok(compactTier.iconWidth > 0 && compactTier.iconHeight > 0, '768px row action icon has a visible size');
+    assert.ok(!compactTier.navFooter, '768px sidebar has no footer links');
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForTimeout(150);
@@ -639,6 +812,7 @@ export default {
         labelDisplay: getComputedStyle(labelSpan).display,
         labelText: labelSpan.textContent.trim(),
         iconDisplay: getComputedStyle(icon).display,
+        navFooter: !!document.querySelector('#app-nav #nav-footer-links') || !!document.querySelector('#app-nav .app-footer-links'),
       };
     });
     assert.equal(desktopTier.rowDisplay, 'table-row', '1280px table rows render as table rows');
@@ -653,5 +827,6 @@ export default {
     assert.notEqual(desktopTier.labelDisplay, 'none', '1280px row action label display is visible');
     assert.equal(desktopTier.labelText, 'Edit', '1280px row action label text is Edit');
     assert.equal(desktopTier.iconDisplay, 'none', '1280px row action icons are hidden');
+    assert.ok(!desktopTier.navFooter, '1280px sidebar has no footer links');
   },
 };

@@ -159,6 +159,26 @@ define([
       });
     });
 
+    var selectableBody = el.querySelector('table.app-selectable-table tbody');
+    if (selectableBody) {
+      selectableBody.addEventListener('click', function (event) {
+        var target = event && event.target;
+        if (!target || typeof target.closest !== 'function') return;
+        if (target.closest('button, a, input, label, select, textarea, .app-row-menu, [data-bs-toggle]')) return;
+        var row = target.closest('tr[data-transaction-id]');
+        if (!row) return;
+        var id = row.getAttribute('data-transaction-id');
+        if (!id) return;
+        if (state.selected.has(id)) state.selected.delete(id);
+        else state.selected.add(id);
+        var checkbox = el.querySelector(
+          'input[data-action="select-transaction"][data-transaction-id="' + id + '"]'
+        );
+        if (checkbox) checkbox.checked = state.selected.has(id);
+        updateSelectionUi();
+      });
+    }
+
     var selectAll = el.querySelector('#select-all-transactions');
     if (selectAll) {
       selectAll.addEventListener('change', function () {
@@ -220,6 +240,11 @@ define([
     Array.prototype.forEach.call(el.querySelectorAll('input[data-action=select-transaction]'), function (checkbox) {
       var id = checkbox.getAttribute('data-transaction-id');
       checkbox.checked = state.selected.has(id);
+    });
+
+    Array.prototype.forEach.call(el.querySelectorAll('tr[data-transaction-id]'), function (row) {
+      var id = row.getAttribute('data-transaction-id');
+      row.classList.toggle('app-row-selected', state.selected.has(id));
     });
 
     var selectAll = el.querySelector('#select-all-transactions');
