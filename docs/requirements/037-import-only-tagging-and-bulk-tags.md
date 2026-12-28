@@ -468,10 +468,11 @@ media query.
       `home` is checked with `data-state="all"`, and `#bulk-tags-save` is
       disabled.
 - [ ] `[browser]` Given the modal above, when only `groceries` is clicked to
-      checked and Save clicked, then both transactions gain `groceries`
-      (`source: 'manual'` where added), `travel` stays absent on both, the
-      selection clears, the list reloads with the new chips, and a toast reads
-      `2 transactions updated`.
+      checked and Save clicked, then the transaction without `groceries` gains
+      it with `source: 'manual'` and the one that already had it keeps its
+      `source: 'rule'` assignment, `travel` stays absent on both, the selection
+      clears, the list reloads with the new chips, and a toast reads
+      `1 transaction updated` (only the changed transaction is counted).
 - [ ] `[browser]` Given a checked tag whose assignments include `source:
       'rule'` and `source: 'manual'`, when it is toggled to unchecked and
       saved, then both transactions lose that tag.

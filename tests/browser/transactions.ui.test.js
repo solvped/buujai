@@ -363,8 +363,8 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     env.click(env.$('#bulk-tags-save'));
     await env.waitFor(() => env.$('#bulk-tags-modal') === null, { label: 'bulk tag modal closed' });
     await env.waitFor(
-      () => toastTexts(env).some((t) => t === '2 transactions updated') || toastTexts(env).some((t) => t === '1 transaction updated'),
-      { label: 'bulk tag toast' }
+      () => toastTexts(env).some((t) => t === '1 transaction updated'),
+      { label: '1 transaction updated toast' }
     );
     const newWrites = recordWrites(env).slice(writesBefore);
     expect(newWrites.length).toBe(1);
