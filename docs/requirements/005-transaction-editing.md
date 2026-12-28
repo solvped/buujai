@@ -19,6 +19,10 @@
 > `update-titles`, removed); edit/delete/bulk-delete/setTags/scrub validation,
 > fingerprint and rule-tag semantics stay as specified here, implemented in the
 > browser over decrypted records.
+> Superseded in part by: `037-import-only-tagging-and-bulk-tags.md` — editing
+> a transaction title (and scrubbing titles) no longer re-evaluates rule tags;
+> `applySetTags` replaces the whole tag set (rule-sourced tags are editable);
+> the transactions list gains a bulk tag modal with tri-state checkboxes.
 
 ## Summary & motivation
 

@@ -81,7 +81,8 @@ Plain prose, then resume:
   down **by month**.
 - Transactions are assigned **tags automatically** using **user-defined rules**
   matched against the transaction title (regex and/or simpler matching such as
-  contains / starts-with / equals / case sensitivity).
+  contains / starts-with / equals / case sensitivity). Rules apply **only
+  during CSV import** (`037`); after import every tag is editable by hand.
 - Summaries (tables/charts) are grouped or filterable by tag.
 
 ## License
@@ -509,8 +510,28 @@ Rules:
   `modal.show()`, except `components/idle.js` which keeps its
   `#idle-stay-button` focus) — explicit `[data-autofocus]` wins, otherwise the
   first usable text/select/textarea field in DOM order; checkbox/radio-only
-  modals (transaction tags editor, recovery kit) and field-less modals are a
-  no-op.
+  modals (transaction tags editor, recovery kit, bulk tags modal) and field-less
+  modals are a no-op. **Import-only tag rules & bulk tagging (`037`):** tagging
+  rules are evaluated **only during CSV import** — creating/editing/deleting/
+  enabling/reordering rules and merging tags never touch existing transactions,
+  and there is no re-apply button, reapply dialog, or rule re-evaluation on
+  transaction edit/scrub. The rule form keeps a read-only debounced preview
+  (`#rule-simulate`, `ruleActions.previewRule`) reading `Matches N existing
+  transaction(s).` plus `Rules apply to new imports only; existing transactions
+  are not changed.` (disabled: `This rule is disabled. It will not tag future
+  imports.`). Rule save/enable/delete toasts read `Rule saved` / `Rule enabled`
+  / `Rule disabled` / `Rule deleted`. All tag assignments are editable per
+  transaction regardless of `source` (no rule badge/lock in
+  `transaction-tags-editor`; `applySetTags` replaces the whole tag set). The
+  transactions list toolbar has `#bulk-tag-button` (`Tag selected`) left of
+  `#bulk-delete-button`; `#bulk-tags-modal` (in `#transactions-modals`,
+  `modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down`,
+  `036`) lists every tag with a
+  tri-state checkbox (`data-state="all|none|mixed"`, `indeterminate` for
+  `mixed`): clicking goes `all` → `none`, `none`/`mixed` → `all`; only tags
+  whose desired state differs from the initial state are applied on
+  `#bulk-tags-save` (add = `source: 'manual'`, remove = any `source`), then
+  selection clears and the toast reads `N transactions updated`. See `037`.
 - **Lists, pagination & report layout (see `007-report-overview-refinements.md`,
   `008-list-pagination-and-actions.md` and `016-report-live-updates.md`).**
   Paginated lists use

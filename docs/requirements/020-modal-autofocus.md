@@ -12,6 +12,9 @@
 > Related: `002` (tag/rule forms), `005` (transaction edit modal), `009`
 > (redaction rule form), `010`/`011` (recovery kit modal), `017` (delete
 > data/account modals).
+> Superseded in part by: `037-import-only-tagging-and-bulk-tags.md` — the
+> reapply dialog is removed; the new `#bulk-tags-modal` is checkbox-only
+> (no-op, like the transaction tags editor).
 
 ## Summary & motivation
 
