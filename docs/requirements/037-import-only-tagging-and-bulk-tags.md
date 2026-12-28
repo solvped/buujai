@@ -135,9 +135,11 @@ does not change are left exactly as they are.
    - `all` — every selected transaction carries the tag → checked;
    - `none` — no selected transaction carries it → unchecked;
    - `mixed` — some do → unchecked with `indeterminate = true` and
-     `aria-checked="mixed"`. The indeterminate box uses the app accent fill
-     (`--buu-accent` background and border, white dash) — the same orange as
-     `:checked`, never Bootstrap's default blue; see `docs/style-guide.md`.
+     `aria-checked="mixed"`. The indeterminate box uses a **tinted orange**:
+     `--buu-accent-soft-2` fill, `--buu-accent-strong` border, and an
+     `--buu-accent-strong`-coloured dash — visibly lighter/hollow compared to
+     the solid `--buu-accent` fill + white check of `all`, never Bootstrap's
+     default blue; see `docs/style-guide.md`.
 4. Clicking a tag checkbox toggles its desired state: from `all` to `none`, and
    from `none` or `mixed` to `all`. A tag is **changed** when its desired state
    (`all` or `none`) differs from its initial state; an untouched `mixed` tag
@@ -308,13 +310,19 @@ media query.
   `<label for>` with the tag chip text; `mixed` sets `indeterminate` and
   `aria-checked="mixed"`; `all` sets `checked`; `none` sets
   `aria-checked="false"`. `app.css` styles
-  `.form-check-input[type="checkbox"]:indeterminate` with
-  `background-color: var(--buu-accent)` and `border-color: var(--buu-accent)`
-  (Bootstrap's selector is more specific than the existing
-  `.form-check-input:checked` override, so without this rule the box is
-  Bootstrap blue `#0d6efd`); the white dash glyph stays Bootstrap's
-  `--bs-form-check-bg-image`. Checked and mixed therefore share the one app
-  accent orange. Modal autofocus uses
+  `.form-check-input[type="checkbox"]:indeterminate` as the **tinted orange**
+  partial state (Bootstrap's selector is more specific than the existing
+  `.form-check-input:checked` override):
+  - `background-color: var(--buu-accent-soft-2)`,
+  - `border-color: var(--buu-accent-strong)`,
+  - `--bs-form-check-bg-image` overridden with the same 20×20 dash SVG as
+    Bootstrap but stroke matching `--buu-accent-strong` (`%23c94812` in the
+    default light theme; `%23f06a2e` under
+    `[data-bs-theme="dark"] .form-check-input[type="checkbox"]:indeterminate`).
+  `:checked` stays solid `var(--buu-accent)` with the white check. The two
+  states are therefore distinguishable at a glance (solid orange = all
+  selected have the tag; tinted box with orange dash = mixed), while using one
+  accent hue. Modal autofocus uses
   `modalFocus.show(modal, modalEl)` (checkbox-only modal → no-op, like the
   transaction tags editor).
 
@@ -344,7 +352,7 @@ media query.
 | `js/components/transaction-actions.js` | Call `updateTransaction` without rules |
 | `js/views/privacy.js` | Call `updateTransactionTitles` without rules |
 | `js/components/reapply-dialog.js` | Delete |
-| `css/app.css` | Add `.form-check-input[type="checkbox"]:indeterminate` accent-coloured fill/border (`var(--buu-accent)`) so mixed boxes are orange, not Bootstrap blue |
+| `css/app.css` | Add `.form-check-input[type="checkbox"]:indeterminate` tinted-orange fill (`--buu-accent-soft-2`), accent border and matching dash (`--buu-accent-strong`, per-theme SVG stroke) so mixed differs from solid-orange checked and is never Bootstrap blue |
 
 ## Edge cases
 
@@ -364,8 +372,9 @@ media query.
   selected rows stay checked and `#bulk-tag-button` keeps `Tag selected (N)`
   so a second bulk operation (e.g. adding another tag) does not require
   reselecting.
-- Bulk modal `mixed` checkbox renders in the app accent orange, not Bootstrap
-  blue (see §Accessibility & tri-state colour).
+- Bulk modal `mixed` checkbox renders tinted orange (soft fill, accent border
+  and dash), clearly distinct from the solid-orange `all` checkbox and never
+  Bootstrap blue (see §Accessibility & tri-state colour).
 - Rule preview with an invalid regex/flags/pattern → inline validation error,
   no crash, no write.
 - Rule preview with no transactions → `Matches 0 existing transactions.`
@@ -508,8 +517,9 @@ media query.
       transactions are written.
 - [ ] `[browser]` Given the bulk modal's `mixed` checkbox, then `indeterminate`
       is `true`, `aria-checked` is `mixed`, and `app.css` styles the
-      indeterminate checkbox with `--buu-accent` (the Bootstrap blue override is
-      replaced).
+      indeterminate checkbox with tinted-orange `--buu-accent-soft-2` fill,
+      `--buu-accent-strong` border and accent stroke (distinct from `:checked`
+      `--buu-accent`; the Bootstrap blue override is replaced).
 - [ ] `[unit]` Given `templates/bulk-tags-modal.hbs`, then its `.modal-dialog`
       class list contains `modal-dialog-centered`, `modal-dialog-scrollable`
       and `modal-fullscreen-sm-down` (satisfies the `036` template test).
@@ -525,9 +535,10 @@ media query.
       with a scrollable `.modal-body` (content taller than the body),
       `#bulk-tags-save` is reachable without horizontal scrolling and its
       bounding box is at least 44px tall, the modal's mixed tag checkbox has
-      the same computed `background-color` as a checked tag checkbox (app
-      accent orange, not Bootstrap blue `rgb(13, 110, 253)`), and there are no
-      page or console errors.
+      the computed `--buu-accent-soft-2` fill and `--buu-accent-strong` border
+      (different from the checked tag checkbox's `--buu-accent` fill, and not
+      Bootstrap blue `rgb(13, 110, 253)`), and there are no page or console
+      errors.
 
 ## Task breakdown
 

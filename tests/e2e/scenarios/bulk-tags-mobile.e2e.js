@@ -146,12 +146,24 @@ export default {
       const bodyStyle = getComputedStyle(body);
       const mixedBox = modal.querySelector('input[type="checkbox"][data-initial-state="mixed"]');
       const checkedBox = modal.querySelector('input[type="checkbox"][data-initial-state="all"]');
+      function resolveToken(name) {
+        const probe = document.createElement('span');
+        probe.style.backgroundColor = 'var(' + name + ')';
+        document.body.appendChild(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      }
       return {
         innerWidth: window.innerWidth,
         innerHeight: window.innerHeight,
         scrollWidth: document.documentElement.scrollWidth,
         mixedBg: mixedBox ? getComputedStyle(mixedBox).backgroundColor : null,
         checkedBg: checkedBox ? getComputedStyle(checkedBox).backgroundColor : null,
+        mixedBorder: mixedBox ? getComputedStyle(mixedBox).borderColor : null,
+        accentSoft2: resolveToken('--buu-accent-soft-2'),
+        accentStrong: resolveToken('--buu-accent-strong'),
+        accent: resolveToken('--buu-accent'),
         dialog: {
           left: dialogRect.left,
           top: dialogRect.top,
@@ -223,11 +235,30 @@ export default {
     );
     assert.equal(
       modalMetrics.mixedBg,
-      modalMetrics.checkedBg,
-      'mixed tag checkbox uses the same accent fill as a checked tag checkbox (' +
+      modalMetrics.accentSoft2,
+      'mixed tag checkbox uses the tinted --buu-accent-soft-2 fill (' +
         modalMetrics.mixedBg +
         ' vs ' +
-        modalMetrics.checkedBg +
+        modalMetrics.accentSoft2 +
+        ')'
+    );
+    assert.equal(
+      modalMetrics.checkedBg,
+      modalMetrics.accent,
+      'checked tag checkbox uses the solid --buu-accent fill'
+    );
+    assert.notEqual(
+      modalMetrics.mixedBg,
+      modalMetrics.checkedBg,
+      'mixed tag checkbox is visually distinct from the solid checked checkbox'
+    );
+    assert.equal(
+      modalMetrics.mixedBorder,
+      modalMetrics.accentStrong,
+      'mixed tag checkbox uses the --buu-accent-strong border (' +
+        modalMetrics.mixedBorder +
+        ' vs ' +
+        modalMetrics.accentStrong +
         ')'
     );
     assert.notEqual(

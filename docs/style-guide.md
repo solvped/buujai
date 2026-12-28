@@ -441,10 +441,12 @@ their existing `.alert`s until migrated.
   long tag list scrolls inside the dialog). The bulk tags modal lists each tag
   as a `form-check` row with its tag chip; tri-state `mixed` uses the checkbox
   `indeterminate` property plus `data-state="mixed"` and `aria-checked="mixed"`.
-  The indeterminate checkbox uses the app accent fill (`--buu-accent` background
-  and border, white dash) exactly like `:checked` — `app.css` overrides
-  Bootstrap's blue `[type="checkbox"]:indeterminate` rule; never leave a
-  Bootstrap-blue checkbox in the UI.
+  The indeterminate checkbox uses the tinted-orange partial state — fill
+  `--buu-accent-soft-2`, border `--buu-accent-strong`, dash stroke
+  `--buu-accent-strong` (`#c94812` light / `#f06a2e` dark) — while `:checked`
+  stays solid `--buu-accent` with a white check; `app.css` overrides Bootstrap's
+  blue `[type="checkbox"]:indeterminate` rule. Never leave a Bootstrap-blue
+  checkbox in the UI, and do not use the same solid fill for mixed and checked.
 - **Modal autofocus (`020`):** every modal with editable fields opens with
   focus on its primary field. Views/components call
   `modalFocus.show(modal, modalEl)` (from `js/components/modal-focus.js`)

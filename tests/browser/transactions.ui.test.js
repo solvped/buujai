@@ -411,11 +411,18 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     expect(box.getAttribute('data-state')).toBe('mixed');
 
     const css = fs.readFileSync(path.join(ROOT, 'src/client/css/app.css'), 'utf8');
-    const rule = /\.form-check-input\[type="checkbox"\]:indeterminate\s*\{([^}]*)\}/.exec(css);
+    const rule = /(?:^|\n)\.form-check-input\[type="checkbox"\]:indeterminate\s*\{([^}]*)\}/.exec(css);
     expect(rule).toBeTruthy();
-    expect(rule[1]).toContain('background-color: var(--buu-accent)');
-    expect(rule[1]).toContain('border-color: var(--buu-accent)');
+    expect(rule[1]).toContain('background-color: var(--buu-accent-soft-2)');
+    expect(rule[1]).toContain('border-color: var(--buu-accent-strong)');
+    expect(rule[1]).not.toContain('background-color: var(--buu-accent);');
+    expect(rule[1]).toContain('--bs-form-check-bg-image');
+    expect(rule[1]).toContain("stroke='%23c94812'");
     expect(rule[1]).not.toContain('#0d6efd');
+    const darkRule = /\[data-bs-theme="dark"\]\s+\.form-check-input\[type="checkbox"\]:indeterminate\s*\{([^}]*)\}/.exec(css);
+    expect(darkRule).toBeTruthy();
+    expect(darkRule[1]).toContain('--bs-form-check-bg-image');
+    expect(darkRule[1]).toContain("stroke='%23f06a2e'");
   });
 
   test('bulk tag removal removes assignments regardless of source', async () => {
