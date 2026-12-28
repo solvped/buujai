@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import fs from 'node:fs';
 import path from 'node:path';
 import { createAmdLoader } from './browser/amd.js';
 
@@ -89,7 +90,6 @@ describe('updateTransaction', () => {
     const updated = await txUtil.updateTransaction(
       tx(),
       { occurredOn: '2026-03-02', title: 'REWE Markt', amountMinor: -4230 },
-      [],
       NOW
     );
     expect(updated.occurredOn).toBe('2026-03-02');
@@ -100,38 +100,60 @@ describe('updateTransaction', () => {
     );
   });
 
-  test('re-evaluates rule tags and preserves manual tags', async () => {
-    const tags = [tag(TAG1, 'groceries'), tag(TAG2, 'manual')];
-    const rules = [rule({ tagId: TAG1, pattern: 'REWE' })];
-    let updated = await txUtil.updateTransaction(
-      tx({ title: 'Cafe', tags: [] }),
+  test('title edits never add or remove tags even when a rule matches the new title', async () => {
+    const originalTags = [
+      { tagId: TAG1, source: 'rule', createdAt: NOW },
+      { tagId: TAG2, source: 'manual', createdAt: '2026-02-01T00:00:00.000Z' },
+    ];
+    const before = tx({ title: 'Cafe', tags: originalTags });
+    const snapshot = JSON.stringify(before);
+    const updated = await txUtil.updateTransaction(
+      before,
       { occurredOn: '2026-03-01', title: 'REWE Markt', amountMinor: -1000 },
-      rules,
       NOW
     );
-    expect(updated.tags).toEqual([{ tagId: TAG1, source: 'rule', createdAt: NOW }]);
-
-    updated = await txUtil.updateTransaction(
-      tx({ title: 'REWE Einkauf', tags: [{ tagId: TAG1, source: 'rule', createdAt: NOW }] }),
+    expect(updated.title).toBe('REWE Markt');
+    expect(updated.fingerprint).not.toBe(before.fingerprint);
+    expect(updated.tags).toEqual(originalTags);
+    expect(JSON.stringify(before)).toBe(snapshot);
+    // Matching a rule that previously matched and now stops matching also leaves tags alone.
+    const reverted = await txUtil.updateTransaction(
+      updated,
       { occurredOn: '2026-03-01', title: 'Cafe', amountMinor: -1000 },
-      rules,
       NOW
     );
-    expect(updated.tags).toEqual([]);
-
-    updated = await txUtil.updateTransaction(
-      tx({ title: 'Cafe', tags: [{ tagId: TAG1, source: 'manual', createdAt: NOW }] }),
-      { occurredOn: '2026-03-01', title: 'REWE Markt', amountMinor: -1000 },
-      rules,
-      NOW
-    );
-    expect(updated.tags).toEqual([{ tagId: TAG1, source: 'manual', createdAt: NOW }]);
-    expect(tags.length).toBe(2);
+    expect(reverted.tags).toEqual(originalTags);
   });
 });
 
 describe('applySetTags', () => {
-  test('replaces manual assignments, keeps rule assignments and validates tag ids', () => {
+  test('replaces the entire tag set, keeping requested sources/createdAt and adding new manual tags', () => {
+    const oldRuleStamp = '2026-01-01T00:00:00.000Z';
+    const oldManualStamp = '2026-02-01T00:00:00.000Z';
+    const tags = [tag(TAG1, 'a'), tag(TAG2, 'b'), tag(TAG3, 'c')];
+    const current = tx({
+      tags: [
+        { tagId: TAG1, source: 'rule', createdAt: oldRuleStamp },
+        { tagId: TAG2, source: 'manual', createdAt: oldManualStamp },
+      ],
+    });
+    const updated = txUtil.applySetTags(current, [TAG2, TAG3], tags, NOW);
+    expect(updated.tags).toEqual([
+      { tagId: TAG2, source: 'manual', createdAt: oldManualStamp },
+      { tagId: TAG3, source: 'manual', createdAt: NOW },
+    ]);
+    expect(updated.tags.some((t) => t.tagId === TAG1)).toBe(false);
+    expect(current.tags.map((t) => t.tagId)).toEqual([TAG1, TAG2]);
+  });
+
+  test('keeps a requested rule-sourced tag with its source and createdAt', () => {
+    const stamp = '2026-01-01T00:00:00.000Z';
+    const current = tx({ tags: [{ tagId: TAG1, source: 'rule', createdAt: stamp }] });
+    const updated = txUtil.applySetTags(current, [TAG1], [tag(TAG1, 'a')], NOW);
+    expect(updated.tags).toEqual([{ tagId: TAG1, source: 'rule', createdAt: stamp }]);
+  });
+
+  test('validates tag ids and never mutates input', () => {
     const tags = [tag(TAG1, 'a'), tag(TAG2, 'b')];
     const current = tx({
       tags: [
@@ -139,13 +161,99 @@ describe('applySetTags', () => {
         { tagId: TAG2, source: 'manual', createdAt: NOW },
       ],
     });
-    const updated = txUtil.applySetTags(current, [TAG1, TAG2, TAG3], [tag(TAG1, 'a'), tag(TAG2, 'b'), tag(TAG3, 'c')], NOW);
-    expect(updated.tags.find((t) => t.tagId === TAG1).source).toBe('rule');
-    expect(updated.tags.find((t) => t.tagId === TAG2).source).toBe('manual');
-    expect(updated.tags.find((t) => t.tagId === TAG3).source).toBe('manual');
+    const snapshot = JSON.stringify(current);
+    const updated = txUtil.applySetTags(current, [TAG1, TAG1, TAG2], tags, NOW);
+    expect(updated).not.toBe(current);
+    expect(updated.tags).not.toBe(current.tags);
+    expect(JSON.stringify(current)).toBe(snapshot);
     expectCode(() => txUtil.applySetTags(current, ['9'.repeat(32)], tags, NOW), 'TAG_NOT_FOUND');
     expectCode(() => txUtil.applySetTags(current, 'x', tags, NOW), 'INVALID_TAG_IDS');
     expectCode(() => txUtil.applySetTags(current, new Array(101).fill(TAG1), tags, NOW), 'INVALID_TAG_IDS');
+  });
+});
+
+describe('bulkTagStates', () => {
+  test('reports all/none/mixed sorted by name, counts and empty selection', () => {
+    const tags = [tag(TAG3, 'travel'), tag(TAG1, 'Groceries'), tag(TAG2, 'home')];
+    const selected = [
+      tx({ id: 'a', tags: [{ tagId: TAG1, source: 'manual', createdAt: NOW }, { tagId: TAG2, source: 'rule', createdAt: NOW }] }),
+      tx({ id: 'b', tags: [{ tagId: TAG2, source: 'manual', createdAt: NOW }] }),
+    ];
+    const states = txUtil.bulkTagStates(selected, tags);
+    expect(states.map((s) => [s.name, s.state, s.count])).toEqual([
+      ['Groceries', 'mixed', 1],
+      ['home', 'all', 2],
+      ['travel', 'none', 0],
+    ]);
+    expect(states[0]).toEqual({ id: TAG1, name: 'Groceries', color: '#198754', state: 'mixed', count: 1 });
+    const empty = txUtil.bulkTagStates([], tags);
+    expect(empty.map((s) => s.state)).toEqual(['none', 'none', 'none']);
+  });
+});
+
+describe('applyBulkTags', () => {
+  test('adds missing tags as manual, removes any source and preserves unlisted tags', () => {
+    const tags = [tag(TAG1, 'a'), tag(TAG2, 'b'), tag(TAG3, 'c'), tag('4'.repeat(32), 'd')];
+    const TAG4 = '4'.repeat(32);
+    const transactions = [
+      tx({ id: 'a', tags: [{ tagId: TAG1, source: 'rule', createdAt: NOW }, { tagId: TAG3, source: 'manual', createdAt: NOW }] }),
+      tx({ id: 'b', tags: [{ tagId: TAG2, source: 'manual', createdAt: NOW }] }),
+    ];
+    const snapshot = JSON.stringify(transactions);
+    const result = txUtil.applyBulkTags(
+      transactions,
+      ['a', 'b'],
+      [{ tagId: TAG1, state: 'all' }, { tagId: TAG2, state: 'none' }, { tagId: TAG4, state: 'all' }],
+      tags,
+      NOW
+    );
+    expect(result.updated).toBe(2);
+    expect(result.updatedIds).toEqual(['a', 'b']);
+    expect(result.missingIds).toEqual([]);
+    const a = result.updatedTransactions.find((t) => t.id === 'a');
+    expect(a.tags).toEqual([
+      { tagId: TAG1, source: 'rule', createdAt: NOW },
+      { tagId: TAG3, source: 'manual', createdAt: NOW },
+      { tagId: TAG4, source: 'manual', createdAt: NOW },
+    ]);
+    const b = result.updatedTransactions.find((t) => t.id === 'b');
+    expect(b.tags).toEqual([{ tagId: TAG1, source: 'manual', createdAt: NOW }, { tagId: TAG4, source: 'manual', createdAt: NOW }]);
+    expect(JSON.stringify(transactions)).toBe(snapshot);
+  });
+
+  test('only reports changed transactions and lists missing ids', () => {
+    const tags = [tag(TAG1, 'a'), tag(TAG2, 'b')];
+    const transactions = [
+      tx({ id: 'a', tags: [{ tagId: TAG1, source: 'rule', createdAt: NOW }] }),
+      tx({ id: 'b', tags: [] }),
+    ];
+    const result = txUtil.applyBulkTags(transactions, ['a', 'b', 'ghost'], [{ tagId: TAG1, state: 'all' }], tags, NOW);
+    expect(result.updatedIds).toEqual(['b']);
+    expect(result.updated).toBe(1);
+    expect(result.missingIds).toEqual(['ghost']);
+    expect(result.updatedTransactions.map((t) => t.id)).toEqual(['b']);
+    expect(result.updatedTransactions[0]).not.toBe(transactions[1]);
+    expect(result.updatedTransactions[0].tags).not.toBe(transactions[1].tags);
+  });
+
+  test('validates ids, changes and tag existence', () => {
+    const tags = [tag(TAG1, 'a')];
+    const transactions = [tx({ id: 'a' })];
+    const base = [{ tagId: TAG1, state: 'all' }];
+    expectCode(() => txUtil.applyBulkTags(transactions, [], base, tags, NOW), 'INVALID_IDS');
+    expectCode(() => txUtil.applyBulkTags(transactions, 'a', base, tags, NOW), 'INVALID_IDS');
+    for (const bad of [
+      [],
+      [{}],
+      [{ tagId: TAG1, state: 'all', extra: 1 }],
+      [{ tagId: TAG1, state: 'mixed' }],
+      [{ tagId: TAG1, state: 'all' }, { tagId: TAG1, state: 'none' }],
+      [{ tagId: '', state: 'all' }],
+      new Array(101).fill({ tagId: TAG1, state: 'all' }),
+    ]) {
+      expectCode(() => txUtil.applyBulkTags(transactions, ['a'], bad, tags, NOW), 'INVALID_TAG_CHANGES');
+    }
+    expectCode(() => txUtil.applyBulkTags(transactions, ['a'], [{ tagId: '9'.repeat(32), state: 'all' }], tags, NOW), 'TAG_NOT_FOUND');
   });
 });
 
@@ -167,17 +275,17 @@ describe('deleteTransactions / updateTitles / list', () => {
     expectCode(() => txUtil.validateTitleUpdates([{ id: 'a', title: 'x'.repeat(513) }]), 'TITLE_TOO_LONG');
   });
 
-  test('updateTransactionTitles recomputes fingerprint, rule tags and preserves other fields', async () => {
+  test('updateTransactionTitles recomputes fingerprint, leaves tags unchanged and preserves other fields', async () => {
     const current = tx({
       id: 'a',
-      title: 'Payment John Smith',
+      title: 'Payment REWE',
       tags: [
         { tagId: TAG1, source: 'rule', createdAt: NOW },
         { tagId: TAG2, source: 'manual', createdAt: NOW },
       ],
     });
-    const rules = [rule({ tagId: TAG1, pattern: 'REWE' })];
-    const result = await txUtil.updateTransactionTitles([current], [{ id: 'a', title: 'Payment ***' }], rules, NOW);
+    const snapshot = JSON.stringify(current);
+    const result = await txUtil.updateTransactionTitles([current], [{ id: 'a', title: 'Payment ***' }], NOW);
     expect(result.updated).toBe(1);
     expect(result.updatedIds).toEqual(['a']);
     expect(result.missingIds).toEqual([]);
@@ -186,10 +294,14 @@ describe('deleteTransactions / updateTitles / list', () => {
     expect(updated.fingerprint).toBe(
       await importUtil.fingerprint({ occurredOn: current.occurredOn, title: 'Payment ***', amountMinor: current.amountMinor, currency: current.currency })
     );
-    expect(updated.tags).toEqual([{ tagId: TAG2, source: 'manual', createdAt: NOW }]);
+    expect(updated.tags).toEqual([
+      { tagId: TAG1, source: 'rule', createdAt: NOW },
+      { tagId: TAG2, source: 'manual', createdAt: NOW },
+    ]);
     expect(updated.occurredOn).toBe(current.occurredOn);
     expect(updated.amountMinor).toBe(current.amountMinor);
     expect(updated.createdAt).toBe(current.createdAt);
+    expect(JSON.stringify(current)).toBe(snapshot);
   });
 
   test('list filters year/month/tagIds/untagged/q and paginates', () => {
@@ -217,5 +329,17 @@ describe('deleteTransactions / updateTitles / list', () => {
     expectCode(() => txUtil.list(transactions, tags, { month: 3 }), 'INVALID_MONTH');
     expectCode(() => txUtil.list(transactions, tags, { year: 2026, month: 13 }), 'INVALID_MONTH');
     expectCode(() => txUtil.list(transactions, tags, { untagged: 'maybe' }), 'INVALID_TAG_FILTER');
+  });
+});
+
+describe('bulk-tags-modal template', () => {
+  test('uses the 036 centered scrollable full-screen-sm-down dialog classes', () => {
+    const source = fs.readFileSync(path.join(ROOT, 'src/client/templates/bulk-tags-modal.hbs'), 'utf8');
+    const match = /class="([^"]*modal-dialog[^"]*)"/.exec(source);
+    expect(match).toBeTruthy();
+    const classes = match[1].split(/\s+/).filter(Boolean);
+    expect(classes).toContain('modal-dialog-centered');
+    expect(classes).toContain('modal-dialog-scrollable');
+    expect(classes).toContain('modal-fullscreen-sm-down');
   });
 });

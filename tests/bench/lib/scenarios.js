@@ -128,7 +128,7 @@ export const SCENARIOS_META = [
   { id: 'domain.transactions.search', layer: 'domain', metric: 'transactionsUtil.list(q="market", limit 50)', unit: 'ms', profiles: ALL_PROFILES },
   { id: 'domain.reports.yearly', layer: 'domain', metric: 'reportsUtil.yearlyReport(year)', unit: 'ms', profiles: ALL_PROFILES },
   { id: 'domain.reports.monthly', layer: 'domain', metric: 'reportsUtil.monthlyReport(year, month 1)', unit: 'ms', profiles: ALL_PROFILES },
-  { id: 'domain.tagRules.diff', layer: 'domain', metric: 'tagRules.computeDiff over all rules', unit: 'ms', profiles: ALL_PROFILES },
+  { id: 'domain.tagRules.applyRules', layer: 'domain', metric: 'tagRules.applyRules over all transactions and rules', unit: 'ms', profiles: ALL_PROFILES },
   { id: 'domain.redaction.scrub', layer: 'domain', metric: 'apply all redaction rules to every title', unit: 'ms', profiles: ALL_PROFILES },
 
   { id: 'storage.expansion', layer: 'storage', metric: 'encrypted envelope chars / plaintext JSON chars', unit: 'ratio', profiles: ALL_PROFILES },
@@ -1179,19 +1179,22 @@ export function createScenarios(ctx) {
     };
   });
 
-  add('domain.tagRules.diff', async () => {
+  add('domain.tagRules.applyRules', async () => {
     const transactions = ctx.dataset.flat.transaction;
-    const tags = ctx.dataset.flat.tag;
     const rules = ctx.dataset.flat.tag_rule;
     const started = now();
-    const diff = ctx.tagRules.computeDiff({ transactions, tags, rules });
+    let tagMatches = 0;
+    for (const tx of transactions) {
+      const res = ctx.tagRules.applyRules(tx.title, rules);
+      tagMatches += res.tagIds.length;
+    }
     const ms = now() - started;
     return {
       sample: ms,
       details: {
         rules: rules.length,
         transactions: transactions.length,
-        changes: Array.isArray(diff.changes) ? diff.changes.length : 0,
+        tagMatches,
       },
     };
   });

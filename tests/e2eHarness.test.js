@@ -32,6 +32,7 @@ import {
 const VALID_IDS = [
   'auth-login',
   'auth-setup-recovery-kit',
+  'bulk-tags-mobile',
   'csv-import',
   'layout-shell',
   'modal-autofocus',

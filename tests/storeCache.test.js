@@ -765,11 +765,14 @@ describe('store load ordering, phase stats and concurrency', () => {
   });
 });
 
-describe('rule-actions view immutability', () => {
+describe('rule-actions preview and write-only mutations', () => {
   async function makeRuleActionsHarness() {
     const envelopes = new Map();
+    const writes = [];
     const apiStub = {
+      failPut: false,
       failBatch: false,
+      writes: writes,
       records: {
         list: function (payload) {
           const limit = (payload && payload.limit) || 500;
@@ -786,6 +789,12 @@ describe('rule-actions view immutability', () => {
           return Promise.resolve({ items, nextCursor });
         },
         put: function (payload) {
+          if (apiStub.failPut) {
+            const err = new Error('forced put failure');
+            err.code = 'INTERNAL_ERROR';
+            return Promise.reject(err);
+          }
+          writes.push({ kind: 'put', id: payload.id });
           envelopes.set(payload.id, {
             id: payload.id,
             iv: payload.iv,
@@ -795,6 +804,7 @@ describe('rule-actions view immutability', () => {
           return Promise.resolve(envelopes.get(payload.id));
         },
         delete: function (payload) {
+          writes.push({ kind: 'delete', id: payload.id });
           envelopes.delete(payload.id);
           return Promise.resolve(null);
         },
@@ -807,9 +817,13 @@ describe('rule-actions view immutability', () => {
           const puts = (payload && payload.puts) || [];
           const deletes = (payload && payload.deletes) || [];
           puts.forEach((put) => {
+            writes.push({ kind: 'put', id: put.id });
             envelopes.set(put.id, { id: put.id, iv: put.iv, ciphertext: put.ciphertext, updatedAt: STAMP });
           });
-          deletes.forEach((id) => envelopes.delete(id));
+          deletes.forEach((id) => {
+            writes.push({ kind: 'delete', id });
+            envelopes.delete(id);
+          });
           return Promise.resolve({ put: puts.length, deleted: deletes.length });
         },
       },
@@ -844,11 +858,59 @@ describe('rule-actions view immutability', () => {
       ],
       deletes: [],
     });
-    return { store, ruleActions, apiStub, ids: { tagA, tagB, rule1, rule2, tx1, tx2 } };
+    writes.length = 0;
+    return { store, ruleActions, apiStub, writes, ids: { tagA, tagB, rule1, rule2, tx1, tx2 } };
   }
 
-  test('reapplyAll/saveRule/setRuleEnabled/deleteRule/reorderRules never mutate returned views', async () => {
-    const { store, ruleActions, ids } = await makeRuleActionsHarness();
+  test('previewRule validates and counts matching transactions without writes', async () => {
+    const { store, ruleActions, writes, ids } = await makeRuleActionsHarness();
+    const beforeTx = store.getAll('transaction').map(deep);
+    const beforeRules = store.getAll('tag_rule').map(deep);
+    const preview = await ruleActions.previewRule(
+      { tagId: ids.tagA, match: 'contains', pattern: 'REWE', flags: null, caseSensitive: false, enabled: true },
+      null
+    );
+    expect(preview).toEqual({ enabled: true, matchCount: 1 });
+    const disabled = await ruleActions.previewRule(
+      { tagId: ids.tagA, match: 'contains', pattern: 'REWE', flags: null, caseSensitive: false, enabled: false },
+      null
+    );
+    expect(disabled).toEqual({ enabled: false, matchCount: 0 });
+    const edited = await ruleActions.previewRule(
+      { tagId: ids.tagB, match: 'contains', pattern: 'Cafe', flags: null, caseSensitive: false, enabled: true },
+      ids.rule1
+    );
+    expect(edited).toEqual({ enabled: true, matchCount: 1 });
+    for (const [input, code] of [
+      [{ tagId: ids.tagA, match: 'regex', pattern: '[', flags: 'i', caseSensitive: false, enabled: true }, 'INVALID_REGEX'],
+      [{ tagId: ids.tagA, match: 'contains', pattern: '', flags: null, caseSensitive: false, enabled: true }, 'INVALID_PATTERN'],
+      [{ tagId: ids.tagA, match: 'contains', pattern: 'x', flags: null, caseSensitive: false, enabled: true, priority: -1 }, 'INVALID_PRIORITY'],
+    ]) {
+      let caught = null;
+      try {
+        await ruleActions.previewRule(input, null);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught && caught.code).toBe(code);
+    }
+    let unknown = null;
+    try {
+      await ruleActions.previewRule(
+        { tagId: ids.tagA, match: 'contains', pattern: 'REWE', enabled: true },
+        'f'.repeat(32)
+      );
+    } catch (err) {
+      unknown = err;
+    }
+    expect(unknown && unknown.code).toBe('RULE_NOT_FOUND');
+    expect(writes).toEqual([]);
+    expect(store.getAll('transaction').map(deep)).toEqual(beforeTx);
+    expect(store.getAll('tag_rule').map(deep)).toEqual(beforeRules);
+  });
+
+  test('createRule/updateRule/setRuleEnabled/deleteRule/reorderRules write only rules, never mutate views', async () => {
+    const { store, ruleActions, writes, ids } = await makeRuleActionsHarness();
     const oldTx1 = store.get(ids.tx1);
     const oldTx2 = store.get(ids.tx2);
     const oldTagA = store.get(ids.tagA);
@@ -858,22 +920,6 @@ describe('rule-actions view immutability', () => {
     const snapshotTag = deep(oldTagA);
     const snapshotRule = deep(oldRule1);
 
-    // reapplyAll(false): both transactions gain rule tags.
-    const summary = await ruleActions.reapplyAll(false);
-    expect(summary.assignmentsAdded).toBe(2);
-    expect(oldTx1).toEqual(snapshotTx1);
-    expect(oldTx2).toEqual(snapshotTx2);
-    expect(store.get(ids.tx1)).not.toBe(oldTx1);
-    expect(store.get(ids.tx2)).not.toBe(oldTx2);
-    expect(store.get(ids.tx1).tags.find((a) => a.tagId === ids.tagA).source).toBe('rule');
-    expect(store.get(ids.tx2).tags.find((a) => a.tagId === ids.tagB).source).toBe('rule');
-    expect(store.get(ids.tagA)).toBe(oldTagA);
-    expect(oldTagA).toEqual(snapshotTag);
-    expect(oldRule1).toEqual(snapshotRule);
-
-    // createRule: add a third rule; old view objects stay untouched.
-    const oldTx1b = store.get(ids.tx1);
-    const snapshotTx1b = deep(oldTx1b);
     const created = await ruleActions.createRule({
       tagId: ids.tagB,
       match: 'contains',
@@ -883,104 +929,106 @@ describe('rule-actions view immutability', () => {
       enabled: true,
     });
     expect(created.rule.pattern).toBe('Einkauf');
-    expect(oldTx1b).toEqual(snapshotTx1b);
-    expect(store.get(ids.tx1)).not.toBe(oldTx1b);
-    expect(store.get(ids.tx1).tags.some((a) => a.tagId === ids.tagB)).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(created, 'reapply')).toBe(false);
+    expect(writes.slice()).toEqual([{ kind: 'put', id: created.rule.id }]);
+    writes.length = 0;
+    expect(oldTx1).toEqual(snapshotTx1);
+    expect(oldTx2).toEqual(snapshotTx2);
+    expect(store.get(ids.tx1)).toBe(oldTx1);
+    expect(store.get(ids.tx2)).toBe(oldTx2);
 
-    // updateRule: change pattern; no mutation of old views.
     const oldRuleCreated = store.get(created.rule.id);
     const snapshotOldRuleCreated = deep(oldRuleCreated);
-    const oldTx1BeforeUpdate = store.get(ids.tx1);
-    const snapshotTxBeforeUpdate = deep(oldTx1BeforeUpdate);
-    await ruleActions.updateRule(created.rule.id, {
+    const updated = await ruleActions.updateRule(created.rule.id, {
       tagId: ids.tagB,
       match: 'contains',
-      pattern: 'Einkauf',
+      pattern: 'Einkauf Plus',
       flags: null,
       caseSensitive: false,
       enabled: true,
     });
+    expect(updated.rule.pattern).toBe('Einkauf Plus');
+    expect(Object.prototype.hasOwnProperty.call(updated, 'reapply')).toBe(false);
+    expect(writes.slice()).toEqual([{ kind: 'put', id: created.rule.id }]);
+    writes.length = 0;
     expect(oldRuleCreated).toEqual(snapshotOldRuleCreated);
-    expect(oldTx1BeforeUpdate).toEqual(snapshotTxBeforeUpdate);
+    expect(store.get(ids.tx1)).toBe(oldTx1);
 
-    // setRuleEnabled: disable rule1; tx1 loses tagA via a new view object.
-    const oldTx1c = store.get(ids.tx1);
-    const snapshotTx1c = deep(oldTx1c);
     const oldRule1BeforeToggle = store.get(ids.rule1);
     const snapshotRule1BeforeToggle = deep(oldRule1BeforeToggle);
-    await ruleActions.setRuleEnabled(ids.rule1, false);
-    expect(oldTx1c).toEqual(snapshotTx1c);
+    const toggled = await ruleActions.setRuleEnabled(ids.rule1, false);
+    expect(toggled.rule.enabled).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(toggled, 'reapply')).toBe(false);
+    expect(writes.slice()).toEqual([{ kind: 'put', id: ids.rule1 }]);
+    writes.length = 0;
     expect(oldRule1BeforeToggle).toEqual(snapshotRule1BeforeToggle);
-    expect(store.get(ids.tx1)).not.toBe(oldTx1c);
     expect(store.get(ids.rule1).enabled).toBe(false);
-    expect(store.get(ids.tx1).tags.every((a) => a.tagId !== ids.tagA)).toBe(true);
+    expect(store.get(ids.tx1)).toBe(oldTx1);
+    expect(oldTx1).toEqual(snapshotTx1);
 
-    // reorderRules: swap order; old rule/tx view snapshots stay untouched.
     const rulesNow = store.getAll('tag_rule');
-    const oldTxBeforeReorder = store.get(ids.tx2);
-    const txBeforeReorderSnapshot = deep(oldTxBeforeReorder);
     const oldRulesSnapshots = new Map(rulesNow.map((r) => [r.id, deep(r)]));
-    await ruleActions.reorderRules(rulesNow.slice().reverse().map((r) => r.id));
-    expect(oldTxBeforeReorder).toEqual(txBeforeReorderSnapshot);
+    const reordered = await ruleActions.reorderRules(rulesNow.slice().reverse().map((r) => r.id));
+    expect(Object.prototype.hasOwnProperty.call(reordered, 'reapply')).toBe(false);
+    expect(reordered.items.length).toBe(rulesNow.length);
+    expect(reordered.items[0].priority).toBe(100);
+    expect(writes.every((w) => w.kind === 'put' && w.id !== ids.tx1 && w.id !== ids.tx2)).toBe(true);
+    expect(writes.length).toBe(2);
+    writes.length = 0;
     for (const r of rulesNow) {
       expect(r).toEqual(oldRulesSnapshots.get(r.id));
     }
+    expect(store.get(ids.tx1)).toBe(oldTx1);
+    expect(store.get(ids.tx2)).toBe(oldTx2);
 
-    // deleteRule: remove rule2; old views remain untouched and tx2 updates via a new view.
     const oldRuleToDelete = store.get(ids.rule2);
     const oldRuleSnapshot = deep(oldRuleToDelete);
-    const oldTxBeforeDelete = store.get(ids.tx2);
-    const oldTxSnapshot = deep(oldTxBeforeDelete);
-    await ruleActions.deleteRule(ids.rule2);
+    const deleted = await ruleActions.deleteRule(ids.rule2);
+    expect(deleted).toEqual({ deleted: ids.rule2 });
+    expect(Object.prototype.hasOwnProperty.call(deleted, 'reapply')).toBe(false);
+    expect(writes.slice()).toEqual([{ kind: 'delete', id: ids.rule2 }]);
     expect(oldRuleToDelete).toEqual(oldRuleSnapshot);
-    expect(oldTxBeforeDelete).toEqual(oldTxSnapshot);
     expect(store.get(ids.rule2)).toBeNull();
-    expect(store.get(ids.tx2)).not.toBe(oldTxBeforeDelete);
-    expect(store.get(ids.tx2).tags.every((a) => a.tagId !== ids.tagB)).toBe(true);
+    expect(store.get(ids.tx2)).toBe(oldTx2);
+    expect(oldTagA).toEqual(snapshotTag);
+    expect(oldRule1).toEqual(snapshotRule);
   });
 
   test('failed rule-actions persistence leaves views/cache unchanged and old views untouched', async () => {
     const { store, ruleActions, apiStub, ids } = await makeRuleActionsHarness();
-    // Seed rule tags first so a later enable/disable touches transactions too.
-    await ruleActions.reapplyAll(false);
     const txBefore = store.get(ids.tx1);
     const ruleBefore = store.get(ids.rule2);
     const snapshotTx = deep(txBefore);
     const snapshotRule = deep(ruleBefore);
-    const beforeTxIds = store.getAll('transaction').map((t) => t.id);
-    const beforeTagIds = store.getAll('tag').map((t) => t.id);
-    const beforeRuleIds = store.getAll('tag_rule').map((t) => t.id);
     const beforeSnapshots = {
       transactions: store.getAll('transaction').map(deep),
       tags: store.getAll('tag').map(deep),
       rules: store.getAll('tag_rule').map(deep),
     };
 
-    apiStub.failBatch = true;
+    apiStub.failPut = true;
     let caught = null;
     try {
       await ruleActions.setRuleEnabled(ids.rule2, false);
     } catch (err) {
       caught = err;
     } finally {
-      apiStub.failBatch = false;
+      apiStub.failPut = false;
     }
     expect(caught && caught.code).toBe('INTERNAL_ERROR');
     expect(txBefore).toEqual(snapshotTx);
     expect(ruleBefore).toEqual(snapshotRule);
     expect(store.get(ids.tx1)).toBe(txBefore);
     expect(store.get(ids.rule2)).toBe(ruleBefore);
-    expect(store.getAll('transaction').map((t) => t.id)).toEqual(beforeTxIds);
-    expect(store.getAll('tag').map((t) => t.id)).toEqual(beforeTagIds);
-    expect(store.getAll('tag_rule').map((t) => t.id)).toEqual(beforeRuleIds);
     expect(store.getAll('transaction').map(deep)).toEqual(beforeSnapshots.transactions);
     expect(store.getAll('tag').map(deep)).toEqual(beforeSnapshots.tags);
     expect(store.getAll('tag_rule').map(deep)).toEqual(beforeSnapshots.rules);
 
-    // Subsequent write succeeds off the unchanged state.
     const result = await ruleActions.setRuleEnabled(ids.rule2, false);
-    expect(result.reapply.transactionsChanged).toBe(1);
+    expect(result.rule.enabled).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(result, 'reapply')).toBe(false);
     expect(store.get(ids.rule2).enabled).toBe(false);
     expect(ruleBefore.enabled).toBe(true);
+    expect(store.get(ids.tx1)).toBe(txBefore);
   });
 });

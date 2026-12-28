@@ -87,10 +87,13 @@ describe('008 pagination — Transactions page (local)', () => {
     env.check(boxes[0], true);
     env.check(boxes[1], true);
     expect(env.$('#bulk-delete-button').textContent.trim()).toBe('Delete selected (2)');
+    expect(env.$('#bulk-tag-button').textContent.trim()).toBe('Tag selected (2)');
     env.click(env.$('#page-next'));
     await env.waitFor(() => env.$$('tr[data-transaction-id]').length === 10, { label: 'page 2' });
     expect(env.$('#bulk-delete-button').disabled).toBe(true);
     expect(env.$('#bulk-delete-button').textContent.trim()).toBe('Delete selected');
+    expect(env.$('#bulk-tag-button').disabled).toBe(true);
+    expect(env.$('#bulk-tag-button').textContent.trim()).toBe('Tag selected');
     for (const box of env.$$('input[data-action="select-transaction"]')) expect(box.checked).toBe(false);
   });
 

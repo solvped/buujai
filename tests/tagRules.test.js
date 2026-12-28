@@ -9,7 +9,7 @@ const loader = createAmdLoader({
   handlebars: null,
 });
 const tagRules = loader.load('util/tag-rules');
-const { validateRuleInput, matches, compileRule, computeDiff, runReapply, simulate, mergeTagState, reorderRules } = tagRules;
+const { validateRuleInput, matches, compileRule, mergeTagState, reorderRules } = tagRules;
 
 const NOW = '2026-03-01T10:00:00.000Z';
 const TAG1 = '1'.repeat(32);
@@ -143,76 +143,17 @@ describe('tag rule matching', () => {
   });
 });
 
-describe('tag rule re-application', () => {
-  test('adds all matching tags, dedupes same tag, ignores disabled, preserves manual', () => {
+describe('tag rule matching helpers', () => {
+  test('matchCount counts title matches regardless of existing tag assignments', () => {
     const transactions = [
-      tx('t1', 'REWE Einkauf'),
-      tx('t2', 'REWE Einkauf', [[TAG1, 'manual']]),
-      tx('t3', 'Cafe'),
+      tx('t1', 'REWE Einkauf', [[TAG1, 'rule']]),
+      tx('t2', 'REWE Markt', []),
+      tx('t3', 'Cafe', [[TAG1, 'manual']]),
     ];
-    const rules = [
-      rule({ id: 'r1', tagId: TAG1, pattern: 'REWE', priority: 100 }),
-      rule({ id: 'r2', tagId: TAG2, pattern: 'Einkauf', priority: 200 }),
-      rule({ id: 'r3', tagId: TAG3, pattern: 'Cafe', enabled: false, priority: 300 }),
-    ];
-    const summary = runReapply(transactions, TAGS, rules, { dryRun: false, now: NOW });
-    expect(summary.transactionsScanned).toBe(3);
-    expect(summary.transactionsChanged).toBe(2);
-    expect(summary.assignmentsAdded).toBe(3);
-    expect(transactions[0].tags.map((a) => a.tagId)).toEqual([TAG1, TAG2]);
-    expect(transactions[1].tags.map((a) => a.tagId)).toEqual([TAG1, TAG2]);
-    expect(transactions[1].tags[0].source).toBe('manual');
-    expect(transactions[1].tags[1].source).toBe('rule');
-    expect(transactions[2].tags).toEqual([]);
-    const again = runReapply(transactions, TAGS, rules, { dryRun: false, now: NOW });
-    expect(again.transactionsChanged).toBe(0);
-    expect(again.assignmentsAdded).toBe(0);
-  });
-
-  test('deleting/disabling a rule removes its rule assignments but keeps manual tags', () => {
-    const transactions = [tx('t1', 'REWE Einkauf', [[TAG1, 'rule'], [TAG2, 'manual']])];
-    const summary = runReapply(transactions, TAGS, [], { dryRun: false, now: NOW });
-    expect(summary.assignmentsRemoved).toBe(1);
-    expect(transactions[0].tags).toEqual([{ tagId: TAG2, source: 'manual', createdAt: NOW }]);
-  });
-
-  test('simulate writes nothing and reports changed counts', () => {
-    const transactions = [tx('t1', 'REWE Einkauf'), tx('t2', 'Cafe')];
-    const rules = [rule({ tagId: TAG1, pattern: 'REWE' })];
-    const before = JSON.stringify(transactions);
-    return simulate(transactions, TAGS, rules, {
-      change: { op: 'delete', rule: { id: 'r1' } },
-      limit: 5,
-    }).then((summary) => {
-      expect(summary.dryRun).toBe(true);
-      expect(summary.assignmentsRemoved).toBe(0); // no rule assignment currently stored
-      expect(JSON.stringify(transactions)).toBe(before);
-      return simulate(transactions, TAGS, [], {
-        change: { op: 'create', rule: { tagId: TAG1, match: 'contains', pattern: 'REWE' } },
-        limit: 5,
-      });
-    }).then((summary) => {
-      expect(summary.transactionsChanged).toBe(1);
-      expect(summary.assignmentsAdded).toBe(1);
-      expect(JSON.stringify(transactions)).toBe(before);
-    });
-  });
-
-  test('simulate delete reports current assignment count', () => {
-    const transactions = [tx('t1', 'REWE Einkauf', [[TAG1, 'rule']]), tx('t2', 'REWE Markt', [[TAG1, 'rule']])];
-    const rules = [rule({ tagId: TAG1, pattern: 'REWE' })];
-    return simulate(transactions, TAGS, rules, { change: { op: 'delete', rule: { id: 'r1' } } }).then((summary) => {
-      expect(summary.assignmentsRemoved).toBe(2);
-      expect(summary.transactionsChanged).toBe(2);
-    });
-  });
-
-  test('computeDiff reports tagCounts and change names', () => {
-    const transactions = [tx('t1', 'REWE Einkauf'), tx('t2', 'Cafe')];
-    const diff = computeDiff(transactions, TAGS, [rule({ tagId: TAG1, pattern: 'REWE' })]);
-    expect(diff.assignmentsAdded).toBe(1);
-    expect(diff.tagCounts).toEqual({ [TAG1]: 1 });
-    expect(diff.changes[0].added).toEqual(['groceries']);
+    const rules = [rule({ tagId: TAG1, pattern: 'REWE' }), rule({ id: 'r2', tagId: TAG2, pattern: 'Einkauf' })];
+    expect(tagRules.matchCount(transactions, rules[0])).toBe(2);
+    expect(tagRules.matchCount(transactions, rules[1])).toBe(1);
+    expect(tagRules.matchCount([], rules[0])).toBe(0);
   });
 
   test('reorderRules assigns (index + 1) * 100 priorities and validates the id set', () => {
@@ -257,6 +198,24 @@ describe('tag rule re-application', () => {
   });
 });
 
+describe('tag rule module exports', () => {
+  test('removed reapply/diff/simulate exports are absent', () => {
+    for (const name of [
+      'computeDiff',
+      'applyDiff',
+      'toSummary',
+      'runReapply',
+      'runReapplyDetailed',
+      'reapply',
+      'buildSimulatedRules',
+      'simulate',
+    ]) {
+      expect(Object.prototype.hasOwnProperty.call(tagRules, name), name).toBe(false);
+      expect(tagRules[name], name).toBeUndefined();
+    }
+  });
+});
+
 describe('tag merge helper', () => {
   test('moves/collapses assignments, repoints/dedupes rules and deletes source in dry-run and apply', () => {
     const transactions = [
@@ -282,6 +241,7 @@ describe('tag merge helper', () => {
     expect(dry.assignmentsCollapsed).toBe(1);
     expect(dry.rulesDropped).toBe(1);
     expect(dry.tags.map((t) => t.id)).toEqual([TAG2, TAG3]);
+    expect(Object.prototype.hasOwnProperty.call(dry, 'reapply')).toBe(false);
     expect(transactions[0].tags[0].tagId).toBe(TAG1); // pure preview does not mutate input
     const applied = mergeTagState({
       transactions,
@@ -292,8 +252,13 @@ describe('tag merge helper', () => {
       dryRun: false,
       now: NOW,
     });
+    expect(Object.prototype.hasOwnProperty.call(applied, 'reapply')).toBe(false);
     const t1 = applied.transactions.find((t) => t.id === 't1');
     expect(t1.tags).toEqual([{ tagId: TAG2, source: 'manual', createdAt: NOW }]);
+    const t4 = applied.transactions.find((t) => t.id === 't4');
+    expect(t4.tags).toEqual([]);
+    expect(applied.changedTransactionIds.slice().sort()).toEqual(['t1', 't2']);
+    expect(applied.changes.every((c) => c.transactionId !== 't4')).toBe(true);
     expect(applied.tags.some((t) => t.id === TAG1)).toBe(false);
     expect(applied.deletedTagId).toBe(TAG1);
   });

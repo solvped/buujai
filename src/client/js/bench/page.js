@@ -192,9 +192,9 @@ define([
       metric: 'reportsUtil.monthlyReport(year, month 1)',
       unit: 'ms',
     },
-    'domain.tagRules.diff': {
+    'domain.tagRules.applyRules': {
       layer: 'domain',
-      metric: 'tagRules.computeDiff over all rules',
+      metric: 'tagRules.applyRules over all transactions and rules',
       unit: 'ms',
     },
     'domain.redaction.scrub': {
@@ -1408,20 +1408,22 @@ define([
     });
 
     list.push({
-      id: 'domain.tagRules.diff',
+      id: 'domain.tagRules.applyRules',
       run: function () {
         var transactions = dataset.flat.transaction;
-        var tags = dataset.flat.tag;
         var rules = dataset.flat.tag_rule;
         var started = now();
-        var diff = tagRules.computeDiff({ transactions: transactions, tags: tags, rules: rules });
+        var tagMatches = 0;
+        transactions.forEach(function (tx) {
+          tagMatches += tagRules.applyRules(tx.title, rules).tagIds.length;
+        });
         var ms = now() - started;
         return {
           sample: ms,
           details: {
             rules: rules.length,
             transactions: transactions.length,
-            changes: Array.isArray(diff.changes) ? diff.changes.length : 0,
+            tagMatches: tagMatches,
           },
         };
       },

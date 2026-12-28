@@ -10,13 +10,14 @@ define([
   '../components/encrypted-store',
   '../components/account-settings',
   '../components/transaction-actions',
+  '../components/bulk-tags-modal',
   '../components/modal-focus',
   'bootstrap',
   'hbs!templates/transactions-list',
   'hbs!templates/transaction-delete-modal',
   'hbs!templates/partials/tag-chip',
   'hbs!templates/partials/pagination',
-], function (format, toast, pagination, transactionsUtil, store, accountSettings, transactionActions, modalFocus, bootstrap, listTpl, deleteTpl) {
+], function (format, toast, pagination, transactionsUtil, store, accountSettings, transactionActions, bulkTagsModal, modalFocus, bootstrap, listTpl, deleteTpl) {
   'use strict';
 
   /** @type {HTMLElement|null} */
@@ -177,6 +178,29 @@ define([
       });
     }
 
+    var bulkTagButton = el.querySelector('#bulk-tag-button');
+    if (bulkTagButton) {
+      bulkTagButton.addEventListener('click', function () {
+        if (state.selected.size === 0) return;
+        var ids = state.transactions
+          .filter(function (tx) {
+            return state.selected.has(tx.id);
+          })
+          .map(function (tx) {
+            return tx.id;
+          });
+        if (ids.length === 0) ids = Array.from(state.selected);
+        bulkTagsModal.open({
+          container: el.querySelector('#transactions-modals'),
+          ids: ids,
+          onApplied: function () {
+            state.selected = new Set();
+            load();
+          },
+        });
+      });
+    }
+
     var bulkButton = el.querySelector('#bulk-delete-button');
     if (bulkButton) {
       bulkButton.addEventListener('click', function () {
@@ -226,12 +250,14 @@ define([
       selectAll.checked = visibleIds.length > 0 && selectedVisible === visibleIds.length;
       selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visibleIds.length;
     }
-    var bulkButton = el.querySelector('#bulk-delete-button');
-    if (bulkButton) {
-      bulkButton.disabled = state.selected.size === 0;
-      bulkButton.textContent =
-        state.selected.size > 0 ? 'Delete selected (' + state.selected.size + ')' : 'Delete selected';
+    function updateBulkButton(button, label) {
+      if (!button) return;
+      button.disabled = state.selected.size === 0;
+      button.textContent =
+        state.selected.size > 0 ? label + ' (' + state.selected.size + ')' : label;
     }
+    updateBulkButton(el.querySelector('#bulk-tag-button'), 'Tag selected');
+    updateBulkButton(el.querySelector('#bulk-delete-button'), 'Delete selected');
   }
 
   function findTransaction(id) {

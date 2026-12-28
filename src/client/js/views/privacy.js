@@ -455,12 +455,10 @@ define([
     var updates = changes.map(function (change) {
       return { id: change.id, title: change.title };
     });
-    var tagRules = store.getAll('tag_rule');
     transactionsUtil
       .updateTransactionTitles(
         allTransactions,
         updates,
-        tagRules,
         new Date().toISOString(),
         accountSettings.get().currency
       )

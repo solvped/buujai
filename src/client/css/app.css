@@ -2098,6 +2098,11 @@ ul.app-stepper .nav-link.active .badge {
     max-width: calc(100vw - 1.5rem);
     padding: 0.65rem 0.85rem;
   }
+
+  .app-card-head .app-toolbar .btn,
+  .modal-footer .btn {
+    min-height: 44px;
+  }
 }
 
 /* ------------------------------------------------------------------------- */
