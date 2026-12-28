@@ -105,6 +105,8 @@ statuses, search, notifications, trends, or targets that Buujai does not have).
   (canvas, cards, radius, accent, sidebar/topbar, pill controls, table style,
   auth split) using only Buujai data.
 - **No JS-driven responsive menu.** Mobile sidebar collapse is pure CSS.
+  (`036` keeps the bottom bar pure CSS; only the footer-link relocation and
+  Months table orientation use `matchMedia`.)
 
 ## User stories & flows
 
@@ -116,7 +118,8 @@ statuses, search, notifications, trends, or targets that Buujai does not have).
 - As a user, I want the reports to read like a dashboard: summary stat cards,
   a clean chart card, and readable tables in rounded cards.
 - As a user on a phone, I want the sidebar to shrink to an icon rail so the
-  content keeps the width.
+  content keeps the width. (For phones `≤ 575.98px` this is replaced by the
+  bottom tab bar in `036`; the rail remains for `576–767.98px`.)
 - As a first-time user, I want a branded, trustworthy login/setup screen.
 
 ### Flow — app boot (authenticated)
@@ -586,6 +589,13 @@ omit `btn-sm` or use a different outline/size combination.
   remains sticky/full height with hidden scrollbar. Topbar title 1.2rem;
   `.app-user-email` hidden, avatar remains; content stacks single-column;
   tables scroll inside `.table-responsive`; no horizontal page overflow.
+  **Superseded in part by `036`:** at `≤ 575.98px` the rail becomes a fixed
+  bottom tab bar (labels visible, footer links moved into the account menu),
+  list tables render as stacked cards (`app-stack-table`) instead of scrolling,
+  row actions collapse into the "⋯" row menu, the Months table renders month
+  rows, and modals are full-screen; at `576–767.98px` the rail stays but list
+  tables still stack and row actions are icon-only. See
+  `036-mobile-and-small-screens.md` for the authoritative tiers.
 - Never rely on colour alone: active nav has `aria-current="page"` + class;
   tag chips show a colour dot plus the tag name; error/success text remains.
 - Exactly one `h1` per rendered page (topbar title on app routes; auth card
@@ -790,6 +800,9 @@ Tag every criterion with its verification tier (`[unit]`, `[api]`, `[browser]`,
 - [ ] Given a 390px-wide viewport, the sidebar is a 64px icon rail with labels
       hidden and `aria-label`/tooltips intact, content is single column, tables
       scroll horizontally, and there is no page-level horizontal scroll.
+      **Superseded by `036`:** the 390px viewport now shows the bottom tab bar
+      with visible labels, stacked row cards, and the month-rows table instead;
+      the 64px rail applies at `576–767.98px`.
 - [ ] Given `#/login` and `#/setup`, the split orange hero + white form panel
       renders with the brand, gradient, spacing, and rounded corners on desktop;
       at compact/mobile widths (`≤ 991px`) the hero is completely hidden and the
