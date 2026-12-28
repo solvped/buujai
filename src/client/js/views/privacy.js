@@ -10,6 +10,7 @@ define([
   '../util/transactions',
   '../components/encrypted-store',
   '../components/account-settings',
+  '../components/row-actions',
   '../components/modal-focus',
   'bootstrap',
   'hbs!templates/privacy',
@@ -25,6 +26,7 @@ define([
   transactionsUtil,
   store,
   accountSettings,
+  rowActions,
   modalFocus,
   bootstrap,
   privacyTpl,
@@ -194,6 +196,7 @@ define([
         render();
       });
     }
+    rowActions.wire(el);
   }
 
   function showModal(template, view, wire) {

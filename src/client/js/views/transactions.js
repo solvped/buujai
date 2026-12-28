@@ -10,13 +10,14 @@ define([
   '../components/encrypted-store',
   '../components/account-settings',
   '../components/transaction-actions',
+  '../components/row-actions',
   '../components/modal-focus',
   'bootstrap',
   'hbs!templates/transactions-list',
   'hbs!templates/transaction-delete-modal',
   'hbs!templates/partials/tag-chip',
   'hbs!templates/partials/pagination',
-], function (format, toast, pagination, transactionsUtil, store, accountSettings, transactionActions, modalFocus, bootstrap, listTpl, deleteTpl) {
+], function (format, toast, pagination, transactionsUtil, store, accountSettings, transactionActions, rowActions, modalFocus, bootstrap, listTpl, deleteTpl) {
   'use strict';
 
   /** @type {HTMLElement|null} */
@@ -318,6 +319,7 @@ define([
     });
     el.innerHTML = listTpl(Object.assign({ transactions: state.transactions }, model));
     bindListEvents();
+    rowActions.wire(el);
     updateSelectionUi();
   }
 

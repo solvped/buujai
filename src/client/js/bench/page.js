@@ -33,6 +33,7 @@ define([
   'hbs!templates/partials/report-filters',
   'hbs!templates/partials/totals-cards',
   'hbs!templates/partials/month-table',
+  'hbs!templates/partials/month-rows',
   'hbs!templates/partials/tag-legend',
   'hbs!templates/partials/transactions-table',
   'hbs!templates/partials/pagination',

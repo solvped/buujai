@@ -17,7 +17,7 @@
       <div class="text-center py-4"><span class="spinner-border" role="status" aria-label="Loading settings"></span></div>
     {{else}}
       <div class="table-responsive">
-        <table class="table table-hover align-middle" id="sessions-table">
+        <table class="table table-hover align-middle app-stack-table" id="sessions-table">
           <thead>
             <tr>
               <th>Browser</th>
@@ -29,22 +29,40 @@
           <tbody>
             {{#each sessions}}
               <tr data-session-id="{{this.id}}" data-current="{{#if this.current}}true{{else}}false{{/if}}">
-                <td>
+                <td data-label="Browser">
                   <span class="app-session-agent" data-session-user-agent title="{{this.userAgent}}">{{this.userAgent}}</span>
                   {{#if this.current}}
                     <span id="current-session-badge" class="badge rounded-pill app-session-badge">This browser</span>
                   {{/if}}
                 </td>
-                <td class="text-nowrap">{{this.createdAtDisplay}}</td>
-                <td class="text-nowrap">{{this.lastSeenAtDisplay}}</td>
-                <td class="text-end">
-                  <div class="btn-group btn-group-sm">
-                    <button type="button" class="btn btn-sm btn-outline-secondary" data-action="signout">Sign out</button>
-                    {{#if this.current}}
-                      <button type="button" class="btn btn-sm btn-outline-danger" id="forget-device-button" data-action="forget-device"{{#if @root.forgetDisabled}} disabled{{/if}}>Forget device</button>
-                    {{else}}
-                      <button type="button" class="btn btn-sm btn-outline-danger" data-action="forget-device-remote">Forget device</button>
-                    {{/if}}
+                <td class="text-nowrap" data-label="Signed in">{{this.createdAtDisplay}}</td>
+                <td class="text-nowrap" data-label="Last active">{{this.lastSeenAtDisplay}}</td>
+                <td class="text-end app-col-actions" data-label="">
+                  <div class="dropdown app-row-menu">
+                    <button type="button" class="btn btn-sm btn-outline-secondary app-row-menu-toggle"
+                            data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false"
+                            aria-label="Session actions" title="Actions">
+                      <svg class="app-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-more"></use></svg>
+                    </button>
+                    <div class="dropdown-menu dropdown-menu-end app-row-menu-list">
+                      <div class="btn-group btn-group-sm" role="group" aria-label="Row actions">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-action="signout" title="Sign out" aria-label="Sign out">
+                          <svg class="app-icon app-action-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-logout"></use></svg>
+                          <span class="app-action-label">Sign out</span>
+                        </button>
+                        {{#if this.current}}
+                          <button type="button" class="btn btn-sm btn-outline-danger" id="forget-device-button" data-action="forget-device" title="Forget device" aria-label="Forget device"{{#if @root.forgetDisabled}} disabled{{/if}}>
+                            <svg class="app-icon app-action-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-link-off"></use></svg>
+                            <span class="app-action-label">Forget device</span>
+                          </button>
+                        {{else}}
+                          <button type="button" class="btn btn-sm btn-outline-danger" data-action="forget-device-remote" title="Forget device" aria-label="Forget device">
+                            <svg class="app-icon app-action-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-link-off"></use></svg>
+                            <span class="app-action-label">Forget device</span>
+                          </button>
+                        {{/if}}
+                      </div>
+                    </div>
                   </div>
                 </td>
               </tr>
@@ -113,7 +131,7 @@
       <div class="text-center py-4"><span class="spinner-border" role="status" aria-label="Loading passkeys"></span></div>
     {{else}}
       <div class="table-responsive">
-        <table class="table table-hover align-middle" id="passkeys-table">
+        <table class="table table-hover align-middle app-stack-table" id="passkeys-table">
           <thead>
             <tr>
               <th>Name</th>
@@ -125,11 +143,25 @@
           <tbody>
             {{#each passkeys}}
               <tr data-passkey-id="{{this.id}}">
-                <td>{{this.name}}</td>
-                <td class="text-nowrap">{{this.createdAtDisplay}}</td>
-                <td class="text-nowrap">{{this.lastUsedAtDisplay}}</td>
-                <td class="text-end">
-                  <button type="button" class="btn btn-sm btn-outline-danger" data-action="remove-passkey">Remove</button>
+                <td data-label="Name">{{this.name}}</td>
+                <td class="text-nowrap" data-label="Added">{{this.createdAtDisplay}}</td>
+                <td class="text-nowrap" data-label="Last used">{{this.lastUsedAtDisplay}}</td>
+                <td class="text-end app-col-actions" data-label="">
+                  <div class="dropdown app-row-menu">
+                    <button type="button" class="btn btn-sm btn-outline-secondary app-row-menu-toggle"
+                            data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false"
+                            aria-label="Passkey actions" title="Actions">
+                      <svg class="app-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-more"></use></svg>
+                    </button>
+                    <div class="dropdown-menu dropdown-menu-end app-row-menu-list">
+                      <div class="btn-group btn-group-sm" role="group" aria-label="Row actions">
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-action="remove-passkey" title="Remove" aria-label="Remove">
+                          <svg class="app-icon app-action-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-trash"></use></svg>
+                          <span class="app-action-label">Remove</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </td>
               </tr>
             {{/each}}

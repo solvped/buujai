@@ -8,6 +8,7 @@ define([
   '../util/crypto',
   '../util/tag-rules',
   '../components/encrypted-store',
+  '../components/row-actions',
   '../components/modal-focus',
   'bootstrap',
   'hbs!templates/tags-list',
@@ -15,7 +16,7 @@ define([
   'hbs!templates/tag-delete-modal',
   'hbs!templates/tag-merge-modal',
   'hbs!templates/partials/pagination',
-], function (toast, pagination, crypto, tagRules, store, modalFocus, bootstrap, listTpl, formTpl, deleteTpl, mergeTpl) {
+], function (toast, pagination, crypto, tagRules, store, rowActions, modalFocus, bootstrap, listTpl, formTpl, deleteTpl, mergeTpl) {
   'use strict';
 
   var MAX_NAME_LENGTH = 64;
@@ -134,6 +135,7 @@ define([
         gotoPage(state.page.offset + state.page.limit);
       });
     }
+    rowActions.wire(el);
   }
 
   function gotoPage(offset) {

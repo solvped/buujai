@@ -19,6 +19,7 @@ define([
   '../components/step-up',
   '../components/passkey-waiting',
   '../components/recovery-codes-modal',
+  '../components/row-actions',
   '../components/modal-focus',
   '../util/theme',
   'bootstrap',
@@ -46,6 +47,7 @@ define([
   stepUp,
   passkeyWaiting,
   recoveryCodesModal,
+  rowActions,
   modalFocus,
   theme,
   bootstrap,
@@ -1240,6 +1242,7 @@ define([
         });
       }
     });
+    rowActions.wire(el);
   }
 
   function mount(container) {

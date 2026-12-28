@@ -2,6 +2,19 @@
 
 All notable user-visible changes to Buujai are recorded here, newest first.
 
+## [0.4.0] - 2026-12-28 — Mobile and small-screen layout
+
+### Added
+
+- Phone layout with a fixed bottom navigation bar and full-width content.
+- Row action menus, stacked row cards and a month-by-month table on small screens so lists and yearly spending are readable without sideways scrolling.
+- Full-screen scrollable dialogs, larger touch targets and toasts that stay clear of the bottom navigation on phones.
+
+### Changed
+
+- The What's new, About and source-code buttons move into the account menu on phones and return to the sidebar and rail on wider screens.
+- Report filters stack at full width and charts shorten on phones, and the top bar stays visible while scrolling.
+
 ## [0.3.0] - 2026-12-26 — About panel and footer links
 
 ### Added

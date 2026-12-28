@@ -1,0 +1,26 @@
+<div class="table-responsive">
+  <table class="table table-sm align-middle app-month-rows-table">
+    <thead>
+      <tr>
+        <th scope="col">Month</th>
+        <th scope="col" class="text-end">Expenses</th>
+        <th scope="col" class="text-end">Income</th>
+        <th scope="col" class="text-end">Net</th>
+        <th scope="col" class="text-end">Count</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#each months}}
+        <tr data-month-row="{{this.month}}" class="{{#if this.empty}}text-body-tertiary{{/if}}">
+          <th scope="row" data-month="{{this.month}}">
+            <button type="button" class="btn btn-sm btn-link app-month-link" data-month="{{this.month}}" aria-label="{{this.ariaLabel}}">{{this.longLabel}}</button>
+          </th>
+          <td class="text-end text-nowrap">{{this.expenseDisplay}}</td>
+          <td class="text-end text-nowrap">{{this.incomeDisplay}}</td>
+          <td class="text-end text-nowrap">{{this.netDisplay}}</td>
+          <td class="text-end text-nowrap">{{this.transactionCount}}</td>
+        </tr>
+      {{/each}}
+    </tbody>
+  </table>
+</div>

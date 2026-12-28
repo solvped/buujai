@@ -27,7 +27,7 @@
             </div>
           </div>
         </div>
-        <div class="report-chart"{{#if hasMonthlySeries}} role="img" aria-label="{{barAriaLabel}}"{{/if}} style="height: 300px">
+        <div class="report-chart report-chart--tall"{{#if hasMonthlySeries}} role="img" aria-label="{{barAriaLabel}}"{{/if}}>
           {{#if hasMonthlySeries}}
             <canvas id="monthly-bar"></canvas>
           {{else}}
@@ -52,7 +52,7 @@
         {{#if hasTagSeries}}
           <div class="row g-3 align-items-center">
             <div class="col-12 col-sm-5">
-              <div class="report-chart" role="img" aria-label="{{doughnutAriaLabel}}" style="height: 220px">
+              <div class="report-chart report-chart--doughnut" role="img" aria-label="{{doughnutAriaLabel}}">
                 <canvas id="tag-doughnut"></canvas>
               </div>
               <div class="app-tag-total" id="tag-total">
@@ -79,7 +79,7 @@
     <div class="app-card-head">
       <h2 class="app-card-title">Months</h2>
     </div>
-    {{> month-table}}
+    <div id="months-table-host">{{#if narrowMonths}}{{> month-rows}}{{else}}{{> month-table}}{{/if}}</div>
   </section>
 {{/unless}}
 </div>

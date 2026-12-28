@@ -11,6 +11,7 @@ define([
   '../components/rule-actions',
   '../components/rule-editor',
   '../components/reapply-dialog',
+  '../components/row-actions',
   '../components/modal-focus',
   'bootstrap',
   'hbs!templates/rules-list',
@@ -25,6 +26,7 @@ define([
   ruleActions,
   ruleEditor,
   reapplyDialog,
+  rowActions,
   modalFocus,
   bootstrap,
   listTpl,
@@ -152,6 +154,7 @@ define([
         gotoPage(state.page.offset + state.page.limit);
       });
     }
+    rowActions.wire(el);
   }
 
   function gotoPage(offset) {
