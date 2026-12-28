@@ -319,6 +319,11 @@ code {
   border-color: var(--buu-accent);
 }
 
+.form-check-input[type="checkbox"]:indeterminate {
+  background-color: var(--buu-accent);
+  border-color: var(--buu-accent);
+}
+
 .form-check-input:focus {
   border-color: var(--buu-accent);
   box-shadow: 0 0 0 0.2rem var(--buu-accent-soft-2);

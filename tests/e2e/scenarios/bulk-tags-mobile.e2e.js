@@ -31,6 +31,8 @@ export default {
       amountMinor: -2345,
     });
     await ctx.assignTag(db, firstTx, tags[0], 'manual');
+    await ctx.assignTag(db, firstTx, tags[1], 'manual');
+    await ctx.assignTag(db, secondTx, tags[1], 'manual');
 
     await ctx.open('#/transactions');
     await ctx.waitFor(page.locator('tr[data-transaction-id="' + firstTx + '"]'), 'transactions list', {
@@ -142,10 +144,14 @@ export default {
       const bodyRect = body.getBoundingClientRect();
       const saveRect = save.getBoundingClientRect();
       const bodyStyle = getComputedStyle(body);
+      const mixedBox = modal.querySelector('input[type="checkbox"][data-initial-state="mixed"]');
+      const checkedBox = modal.querySelector('input[type="checkbox"][data-initial-state="all"]');
       return {
         innerWidth: window.innerWidth,
         innerHeight: window.innerHeight,
         scrollWidth: document.documentElement.scrollWidth,
+        mixedBg: mixedBox ? getComputedStyle(mixedBox).backgroundColor : null,
+        checkedBg: checkedBox ? getComputedStyle(checkedBox).backgroundColor : null,
         dialog: {
           left: dialogRect.left,
           top: dialogRect.top,
@@ -210,6 +216,24 @@ export default {
     assert.ok(
       modalMetrics.save.height >= 44,
       '#bulk-tags-save is at least 44px tall (' + modalMetrics.save.height + ')'
+    );
+    assert.ok(
+      modalMetrics.mixedBg && modalMetrics.checkedBg,
+      'mixed and checked tag checkboxes are present in the bulk modal'
+    );
+    assert.equal(
+      modalMetrics.mixedBg,
+      modalMetrics.checkedBg,
+      'mixed tag checkbox uses the same accent fill as a checked tag checkbox (' +
+        modalMetrics.mixedBg +
+        ' vs ' +
+        modalMetrics.checkedBg +
+        ')'
+    );
+    assert.notEqual(
+      modalMetrics.mixedBg,
+      'rgb(13, 110, 253)',
+      'mixed tag checkbox is not Bootstrap blue'
     );
 
     await ctx.screenshot('bulk-tags-mobile');

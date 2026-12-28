@@ -194,7 +194,6 @@ define([
           container: el.querySelector('#transactions-modals'),
           ids: ids,
           onApplied: function () {
-            state.selected = new Set();
             load();
           },
         });

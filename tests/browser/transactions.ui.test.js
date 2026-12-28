@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createEnv } from './env.js';
 import { assignTag, seedRule, seedTag, seedTransaction, selectedOptionValue, storeFor } from './fixtures.js';
+
+const ROOT = path.resolve(import.meta.dir, '../..');
 
 function toastTexts(env) {
   return env.$$('.toast-body').map((el) => el.textContent.trim());
@@ -334,7 +338,7 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     expect(env.$('#bulk-tags-save').disabled).toBe(true);
   });
 
-  test('bulk tag save applies only changed tags, clears selection, reloads chips and writes only changed transactions', async () => {
+  test('bulk tag save applies only changed tags, keeps selection, reloads chips and writes only changed transactions', async () => {
     const db = openDatabase(':memory:');
     const groceries = await seedTag(db, 'groceries', '#198754');
     const home = await seedTag(db, 'home', '#0d6efd');
@@ -380,10 +384,38 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
       () => env.$('[data-tags-for="' + b + '"]').textContent.includes('groceries'),
       { label: 'new chips rendered' }
     );
-    expect(env.$('#bulk-tag-button').disabled).toBe(true);
-    expect(env.$('#bulk-tag-button').textContent.trim()).toBe('Tag selected');
-    expect(env.$$('input[data-action="select-transaction"]').every((box) => !box.checked)).toBe(true);
+    expect(rowCheckbox(env, a).checked).toBe(true);
+    expect(rowCheckbox(env, b).checked).toBe(true);
+    expect(env.$('#bulk-tag-button').disabled).toBe(false);
+    expect(env.$('#bulk-tag-button').textContent.trim()).toBe('Tag selected (2)');
+    expect(env.$$('input[data-action="select-transaction"]').every((box) => box.checked)).toBe(true);
     void travel;
+  });
+
+  test('bulk modal mixed checkbox is indeterminate with mixed ARIA and app.css accents it', async () => {
+    const db = openDatabase(':memory:');
+    const groceries = await seedTag(db, 'groceries', '#198754');
+    const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
+    const b = await seedTransaction(db, { title: 'Two', occurredOn: '2026-03-02' });
+    await assignTag(db, a, groceries, 'manual');
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, a);
+    await waitRow(env, b);
+    env.check(rowCheckbox(env, a), true);
+    env.check(rowCheckbox(env, b), true);
+    env.click(env.$('#bulk-tag-button'));
+    await env.waitFor(() => env.$('#bulk-tags-modal'), { label: 'bulk tag modal' });
+    const box = env.$('#bulk-tags-modal input[data-tag-id="' + groceries + '"]');
+    expect(box.indeterminate).toBe(true);
+    expect(box.getAttribute('aria-checked')).toBe('mixed');
+    expect(box.getAttribute('data-state')).toBe('mixed');
+
+    const css = fs.readFileSync(path.join(ROOT, 'src/client/css/app.css'), 'utf8');
+    const rule = /\.form-check-input\[type="checkbox"\]:indeterminate\s*\{([^}]*)\}/.exec(css);
+    expect(rule).toBeTruthy();
+    expect(rule[1]).toContain('background-color: var(--buu-accent)');
+    expect(rule[1]).toContain('border-color: var(--buu-accent)');
+    expect(rule[1]).not.toContain('#0d6efd');
   });
 
   test('bulk tag removal removes assignments regardless of source', async () => {
