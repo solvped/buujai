@@ -553,6 +553,48 @@ Rules:
   skeleton. In-view interactions use `history.pushState`; `views/reports.js`
   exposes an optional `update(hash)` method and the router delegates same-view
   hash changes to it instead of remounting.
+- **Mobile & small screens (`036`; authoritative detail in
+  `docs/requirements/036-mobile-and-small-screens.md`).** Tiers:
+  `≤ 575.98px` phone, `576–767.98px` narrow, `768–991.98px` compact, `≥ 992px`
+  desktop. Phone: `#app-nav` is a fixed bottom tab bar (six icon+label tabs,
+  brand hidden, `.app-shell` bottom padding with `env(safe-area-inset-bottom)`;
+  `#nav-footer-links` is moved by `js/components/shell-layout.js` into an
+  `.app-account-footer-item` `<li>` at the end of the `#app-topbar` account
+  dropdown and moved back to `#app-nav` above phone width — one node, never a
+  clone; `router.renderChrome()` calls `shellLayout.sync()` and `stopWatcher()`
+  unsubscribes). Narrow keeps the 64px left rail; `≤ 767.98px` has a sticky
+  `.app-topbar`, stacked table cards and the month-rows table. **Row actions:**
+  every list row (`transactions-list`, `partials/transactions-table`, tags,
+  rules, redaction, sessions, passkeys) uses one `.dropdown.app-row-menu`
+  scaffold with a hidden `.app-row-menu-toggle` ("⋯", `data-bs-toggle="dropdown"
+  data-bs-display="static"`) and `.dropdown-menu.app-row-menu-list` holding the
+  single `.btn-group.btn-group-sm` of the same `data-action` buttons (same
+  order, destructive last, same ids/disabled); each button has `title`,
+  `aria-label`, an `.app-action-icon` SVG and one `.app-action-label` span with
+  the exact existing text (so `textContent` assertions stay unchanged).
+  `≥ 992px` text, `576–991.98px` icons only (44px targets, label visually
+  hidden), `≤ 575.98px` only the "⋯" toggle whose menu expands inline; action
+  clicks close the menu via `js/components/row-actions.js#wire(root)` (views
+  call it after binding). **Stacked tables:** list tables carry
+  `app-stack-table` plus `data-label` on body data cells (none on
+  checkbox/colour/actions cells); `≤ 767.98px` renders each row as a card via
+  CSS (no duplicated markup); import preview/header-candidate tables stay
+  `.table-responsive` scrollable. **Months (`≤ 767.98px`):** `partials/month-rows.hbs`
+  (`table.app-month-rows-table`, `tr[data-month-row]`,
+  `th[scope="row"][data-month] > button.app-month-link`,
+  `months[].longLabel`) replaces `partials/month-table.hbs` inside
+  `#months-table-host`, swapped in place on breakpoint change, one orientation
+  in the DOM at a time. **Breakpoints in JS** use `js/util/viewport.js`
+  (`matchMedia` only: `PHONE_QUERY`, `NARROW_QUERY`, `isPhone`, `isNarrow`,
+  `onPhoneChange`, `onNarrowChange`), never `innerWidth`. **Charts** use
+  `.report-chart--tall` / `.report-chart--doughnut` wrapper classes (no inline
+  height; 220px/180px on phones). **Modals** all carry
+  `modal-fullscreen-sm-down modal-dialog-scrollable` (full-screen at
+  `≤ 575.98px`, app.css overrides `max-width: none !important`). Icon glyphs
+  (`edit`, `trash`, `arrow-up`, `arrow-down`, `more`, `merge`, `link-off`)
+  live in `util/icons.js`; touch targets are ≥ 44px. The happy-dom
+  harness supports `createEnv({ width })` / `env.setViewportWidth(w)` (default
+  1024) with a width-aware `matchMedia` and a `Dropdown` test double.
 - **Zero-knowledge encryption, redaction & upgrades (see
   `010-zero-knowledge-encryption.md`, which supersedes the vault/lock/API
   clauses of `009`).** **All user data is encrypted in the browser before it
@@ -775,9 +817,14 @@ separate, small project-local Playwright suite (§Real-browser e2e (015)):
   - `env.js` boots the real app (AMD modules, Handlebars templates, router and
     views) inside a happy-dom window against the real Bun REST handler and an
     in-memory SQLite database. Only the browser engine (happy-dom), Bootstrap
-    widgets (`Modal`/`Toast`) and Chart.js are test doubles. A fresh
+    widgets (`Modal`/`Toast`/`Dropdown`) and Chart.js are test doubles. A fresh
     `createEnv({ hash, db })` gives each test an isolated app; reuse `db` to
-    simulate a page reload. Because the harness replaces shared `globalThis`
+    simulate a page reload. `createEnv({ width })` (default `1024`) and
+    `env.setViewportWidth(w)` drive a width-aware `window.matchMedia` (queries
+    `(max-width: …)`/`(min-width: …)` evaluate against the width, registered
+    listeners get `change` on a width change; `matchMediaDark` still controls
+    `prefers-color-scheme: dark`) — use it to test the `036` phone/narrow tiers
+    without a real browser. Because the harness replaces shared `globalThis`
     browser globals (`window`/`document`/`fetch`/`navigator`), every
     `createEnv()` first tears down the previous env (`env.js#disposeEnv`:
     `router.stopWatcher()`, `components/idle.stop()`,

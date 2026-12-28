@@ -93,10 +93,17 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
 - **Cards:** `.app-card` (padding `1.25rem 1.5rem`) or Bootstrap `.card` +
   `.card-body`. Card header: `.app-card-head` with `.app-card-title` left and
   optional `.app-toolbar` right.
-- **Mobile:** widths `< 768px` collapse the sidebar to a 64px icon rail (labels
-  hidden, `aria-label` retained), `.app-user-email` hidden, content single
-  column, tables scroll inside `.table-responsive`, no page-level horizontal
-  scroll.
+- **Mobile (`036`):** three tiers — `≤ 575.98px` **phone**: fixed bottom tab
+  bar (six icon+label tabs, brand hidden, `#nav-footer-links` moved into the
+  account dropdown), full-width content, stacked row cards, one "⋯" row menu,
+  full-screen scrollable modals, stacked full-width filter controls, reduced
+  chart heights, toasts above the tab bar; `576–767.98px` **narrow**: the 64px
+  left icon rail (labels hidden, `aria-label` retained), stacked row cards,
+  icon-only row buttons, sticky topbar; `768–991.98px` **compact**: full
+  sidebar, normal tables, icon-only row buttons, sticky topbar; `≥ 992px`
+  **desktop**: text row buttons, unchanged. `.app-user-email` hidden
+  `≤ 767.98px`, content single column, no page-level horizontal scroll at any
+  width (only the import preview table scrolls inside `.table-responsive`).
 
 ## 4. Components
 
@@ -117,6 +124,21 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   fully rounded. Never mix sizes/styles inside one group.
 - **Disabled:** native `disabled`; show `spinner-border spinner-border-sm`
   inside the button while busy.
+- **Row action buttons (`036`):** each row's actions are one `.btn-group`
+  wrapped in the row-menu scaffold (`.dropdown.app-row-menu` → hidden
+  `.app-row-menu-toggle` "⋯" button + `.dropdown-menu.app-row-menu-list`
+  holding the `.btn-group`). Commands carry `data-action`, `title`,
+  `aria-label`, an icon `.app-action-icon` and a single
+  `<span class="app-action-label">` holding the exact label text.
+  `≥ 992px` shows text only; `576–991.98px` shows icons only (pencil Edit,
+  tag Edit tags, trash Delete/Remove, chevrons Move up/down, merge, unlink
+  Forget device, logout Sign out) with 44×44 targets; `≤ 575.98px` shows only
+  the "⋯" toggle whose menu expands inline in the card as full-width
+  icon+label rows. Destructive actions stay last. Never duplicate the action
+  buttons or split them across two DOM groups.
+- **Touch targets:** every icon-only control, row-menu item, nav tab, footer
+  icon in the account menu, pagination button and modal footer button is at
+  least 44px in one dimension at the tiers above.
 
 ### Tables
 
@@ -134,6 +156,25 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   checkbox/bulk column.
 - Empty state text is an in-table row or `.app-empty-state` card, with a clear
   next action (e.g. `btn btn-primary btn-sm` link to Import).
+- **Responsive tables (`036`):** list tables (transactions, monthly
+  transactions, tags, tagging rules, redaction rules, sessions, passkeys)
+  carry class `app-stack-table` and a `data-label` on every body data cell
+  (checkbox/colour/actions cells have none). At `≤ 767.98px` CSS hides `thead`
+  and renders each `tbody tr` as a bordered card: label left (uppercase muted
+  via `td::before { content: attr(data-label) }`), value right, actions at the
+  bottom. Empty `td[colspan]` rows render centred as borderless cards. Do not
+  duplicate row markup for mobile. Data-dense tables (import header candidates,
+  import preview) are **not** stacked — they keep `.table-responsive`
+  horizontal scrolling. Any new list table follows the `app-stack-table`
+  contract.
+- **Months table (`036`):** `≥ 768px` keeps the transposed
+  `partials/month-table.hbs` (`table.app-month-table`); `≤ 767.98px` renders
+  `partials/month-rows.hbs` (`table.app-month-rows-table`): one row per month
+  `tr[data-month-row]` with `th[scope="row"][data-month] > button.app-month-link`
+  (full month name) and Expenses / Income / Net / Count cells. Render only one
+  orientation at a time via `util/viewport.js#isNarrow()` and swap it in place
+  inside `#months-table-host` on breakpoint change; never duplicate `data-month`
+  hooks in the DOM.
 
 ### Pagination
 
@@ -381,8 +422,14 @@ their existing `.alert`s until migrated.
 
 ### Modals, dropdowns, toasts, alerts
 
-- All modals use `.modal-dialog.modal-dialog-centered`; global modal styling
-  supplies radius/shadow, no divider lines.
+- All modals use
+  `.modal-dialog.modal-dialog-centered.modal-dialog-scrollable.modal-fullscreen-sm-down`
+  (`whats-new`/`about` also keep `app-modal-wide` last); global modal styling
+  supplies radius/shadow, no divider lines. At `≤ 575.98px` the dialog is
+  full-screen (`width: 100vw; max-width: none !important; border-radius: 0`) and
+  its body scrolls; footer buttons keep 44px targets and safe-area bottom
+  padding. Every new modal must include `modal-fullscreen-sm-down` and
+  `modal-dialog-scrollable`.
 - **Modal autofocus (`020`):** every modal with editable fields opens with
   focus on its primary field. Views/components call
   `modalFocus.show(modal, modalEl)` (from `js/components/modal-focus.js`)
@@ -397,6 +444,17 @@ their existing `.alert`s until migrated.
   — see §Admonition cards. Page-level load errors use `.alert.alert-danger` in
   the nearest `#*-alert` region; warnings use `.alert-warning`. Never mix toast
   and alert for the same failure.
+
+### Icons
+
+- Inline SVG sprite only (`js/util/icons.js`, `#icon-<name>`); never an icon
+  font, `<img>` logo or external asset. Existing names include `edit`, `tags`,
+  `trash`, `arrow-up`, `arrow-down`, `more`, `merge`, `link-off`, `logout`,
+  `calendar`, `privacy` (shield), `whats-new`, `info`, `github`.
+- Decorative icons are `aria-hidden="true" focusable="false"`; an icon-only
+  control needs an accessible name (`aria-label` + `title`, or a visually
+  hidden text span — the row action pattern uses both). No control is
+  icon-only without a name.
 
 ### Tag chips
 
@@ -420,6 +478,11 @@ their existing `.alert`s until migrated.
   untagged `#9aa1ac`, other `#d1d5db`, grid `#eceef2`, tick `#7c8492`.
 - Every chart sits in an `.app-card` with a title and the equivalent table on
   the page; the canvas wrapper has `role="img"` and an `aria-label`.
+- **Chart wrappers (`036`):** never put inline `height` on a `.report-chart`;
+  use `.report-chart--tall` (300px, 220px at `≤ 575.98px`) for bar/line charts
+  and `.report-chart--doughnut` (220px, 180px at `≤ 575.98px`). Chart.js is
+  responsive and re-renders at the CSS height; keep the wrapper element
+  identity across live updates.
 - **Update-or-create lifecycle (`016`):** when `bar`/`line`/`doughnut` is called
   for a canvas that already has an instance of the same type, mutate the
   instance's data/options in place and call `update()` so the chart animates
@@ -439,8 +502,20 @@ their existing `.alert`s until migrated.
 
 ## 7. Responsive & accessibility
 
-- Breakpoints: `≤ 991.98px` auth stacks/hides hero; `≤ 767.98px` sidebar rail
-  and compact topbar.
+- Breakpoints (`036`): `≤ 991.98px` auth stacks/hides hero, row buttons become
+  icons; `≤ 767.98px` narrow tier: 64px sidebar rail, sticky topbar, stacked
+  table cards, month rows table, row buttons icon-only; `≤ 575.98px` phone
+  tier: fixed bottom tab bar (labels visible again, brand hidden), footer links
+  moved into the account dropdown (`js/components/shell-layout.js`), row
+  actions behind the "⋯" `.app-row-menu` toggle, filter toolbar stacked full
+  width, full-screen modals, reduced chart heights, `#toast-container` above the
+  tab bar, `.app-shell` bottom padding with `env(safe-area-inset-bottom)`.
+  Breakpoint JS uses `window.matchMedia` only (`js/util/viewport.js`:
+  `PHONE_QUERY = '(max-width: 575.98px)'`, `NARROW_QUERY =
+  '(max-width: 767.98px)'`, `isPhone`, `isNarrow`, `onPhoneChange`,
+  `onNarrowChange`) — never `innerWidth` — so CSS and JS agree. CSS keeps the
+  `#nav-footer-links` rules intact; the moved node is styled via
+  `.app-account-footer-item`.
 - Active nav uses both `.active` and `aria-current="page"`; decorative icons
   are `aria-hidden="true" focusable="false"`; interactive icons need an
   accessible name.
