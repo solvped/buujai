@@ -100,14 +100,16 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
 - Every deployment must give network users a way to get the source:
   `partials/source-link.hbs` is the single place the repository URL lives — an
   icon-only link using the `#icon-github` sprite mark (`aria-label`/`title`
-  "Source code on GitHub"). Since `035` it is the last icon in
-  `partials/footer-links.hbs`, a bottom-right footer group of three icon
-  buttons — What's new, About, GitHub source — rendered at the bottom-right
-  of `.auth-panel` on login/join (`#auth-whats-new`, `#auth-about`,
-  `#auth-source-link`) and pinned to the bottom-right of the sidebar
-  (`#nav-whats-new`, `#nav-about`, `#nav-source-link`). Do not duplicate the
-  URL elsewhere, add an `img/` logo file, or fetch anything from it at
-  runtime. Full license texts for the app and every library/runtime listed in
+  "Source code on GitHub"). Since `035`/`038` it is the last icon in
+  `partials/footer-links.hbs`, a footer group of three icon buttons — What's
+  new, About, GitHub source — rendered at the bottom-right of `.auth-panel` on
+  login/join (`#auth-footer-links`: `#auth-whats-new`, `#auth-about`,
+  `#auth-source-link`) and, when signed in, inside the account dropdown menu
+  in `partials/app-topbar.hbs` as the last `<li class="app-account-footer-item">`
+  on **all** widths (`#nav-footer-links`: `#nav-whats-new`, `#nav-about`,
+  `#nav-source-link`); the sidebar/rail and `app-nav.hbs` no longer hold footer
+  links (no `shell-layout.js`). Do not duplicate the URL elsewhere, add an
+  `img/` logo file, or fetch anything from it at runtime. Full license texts for the app and every library/runtime listed in
   `src/client/licenses/manifest.json` are committed under
   `src/client/licenses/` and served at `/licenses/<file>`; the About modal
   links to them and must not add another repository URL.
@@ -574,43 +576,55 @@ Rules:
   skeleton. In-view interactions use `history.pushState`; `views/reports.js`
   exposes an optional `update(hash)` method and the router delegates same-view
   hash changes to it instead of remounting.
-- **Mobile & small screens (`036`; authoritative detail in
-  `docs/requirements/036-mobile-and-small-screens.md`).** Tiers:
+- **Mobile & small screens (`036`, refined by `038`; authoritative detail in
+  `docs/requirements/036-mobile-and-small-screens.md` and
+  `docs/requirements/038-mobile-layout-refinements.md`).** Tiers:
   `≤ 575.98px` phone, `576–767.98px` narrow, `768–991.98px` compact, `≥ 992px`
-  desktop. Phone: `#app-nav` is a fixed bottom tab bar (six icon+label tabs,
-  brand hidden, `.app-shell` bottom padding with `env(safe-area-inset-bottom)`;
-  `#nav-footer-links` is moved by `js/components/shell-layout.js` into an
-  `.app-account-footer-item` `<li>` at the end of the `#app-topbar` account
-  dropdown and moved back to `#app-nav` above phone width — one node, never a
-  clone; `router.renderChrome()` calls `shellLayout.sync()` and `stopWatcher()`
-  unsubscribes). Narrow keeps the 64px left rail; `≤ 767.98px` has a sticky
-  `.app-topbar`, stacked table cards and the month-rows table. **Row actions:**
-  every list row (`transactions-list`, `partials/transactions-table`, tags,
-  rules, redaction, sessions, passkeys) uses one `.dropdown.app-row-menu`
-  scaffold with a hidden `.app-row-menu-toggle` ("⋯", `data-bs-toggle="dropdown"
-  data-bs-display="static"`) and `.dropdown-menu.app-row-menu-list` holding the
-  single `.btn-group.btn-group-sm` of the same `data-action` buttons (same
+  desktop. Phone: `#app-nav` is a fixed bottom tab bar, **icons only**
+  (`.app-nav-label` hidden; six links keep `aria-label`/`title` and
+  `aria-current="page"`; brand hidden; `.app-shell` bottom padding with
+  `env(safe-area-inset-bottom)`). The footer group `#nav-footer-links`
+  (What's new, About, GitHub source) renders inside the `#app-topbar` account
+  dropdown as the last `<li class="app-account-footer-item">` on **all**
+  widths; the sidebar/rail has no footer links (no `shell-layout.js`).
+  Narrow keeps the 64px left rail; `≤ 767.98px` has a sticky `.app-topbar`,
+  compact stacked table cards and the month-rows table. **Row actions:** every
+  list row (`transactions-list`, `partials/transactions-table`, tags, rules,
+  redaction, sessions, passkeys) uses one `.dropdown.app-row-menu` scaffold
+  with a `.app-row-menu-toggle` ("⋯", `data-bs-toggle="dropdown"`, no
+  `data-bs-display="static"`) and `.dropdown-menu.app-row-menu-list` holding
+  the single `.btn-group.btn-group-sm` of the same `data-action` buttons (same
   order, destructive last, same ids/disabled); each button has `title`,
   `aria-label`, an `.app-action-icon` SVG and one `.app-action-label` span with
-  the exact existing text (so `textContent` assertions stay unchanged).
-  `≥ 992px` text, `576–991.98px` icons only (44px targets, label visually
-  hidden), `≤ 575.98px` only the "⋯" toggle whose menu expands inline; action
-  clicks close the menu via `js/components/row-actions.js#wire(root)` (views
-  call it after binding). **Stacked tables:** list tables carry
-  `app-stack-table` plus `data-label` on body data cells (none on
-  checkbox/colour/actions cells); `≤ 767.98px` renders each row as a card via
-  CSS (no duplicated markup); import preview/header-candidate tables stay
-  `.table-responsive` scrollable. **Months (`≤ 767.98px`):** `partials/month-rows.hbs`
-  (`table.app-month-rows-table`, `tr[data-month-row]`,
-  `th[scope="row"][data-month] > button.app-month-link`,
+  the exact text. `≥ 992px` text, `576–991.98px` icons only (44px targets,
+  label visually hidden), `≤ 575.98px` only the "⋯" toggle whose menu opens as
+  a floating **popup** anchored to the toggle; action clicks close the menu via
+  `js/components/row-actions.js#wire(root)` (views call it after binding).
+  **Compact stacked tables:** list tables carry `app-stack-table` plus
+  `data-label` on body data cells; `≤ 767.98px` renders each row as a compact
+  content-driven CSS grid card (no `data-label` `::before` labels; per-table
+  `app-cell-*` classes, e.g. transaction title+amount on line 1, date+tags
+  below, "⋯" top-right; tags/tagging/rules/redaction/sessions/passkeys have
+  documented grids in `038`) with no duplicated markup; import
+  preview/header-candidate tables stay `.table-responsive` scrollable.
+  **Transaction selection:** clicking/tapping a transaction row
+  (`table.app-selectable-table` in `transactions-list`) toggles selection at
+  **all** widths (`tr.app-row-selected`), while the checkbox stays visible at
+  `≥ 768px` and is hidden on stacked cards; interactive targets (checkbox,
+  buttons, row menu) keep their own behaviour. **Months (`≤ 767.98px`):**
+  `partials/month-rows.hbs` (`table.app-month-rows-table`,
+  `tr[data-month-row]`, `th[scope="row"][data-month] > button.app-month-link`,
   `months[].longLabel`) replaces `partials/month-table.hbs` inside
   `#months-table-host`, swapped in place on breakpoint change, one orientation
-  in the DOM at a time. **Breakpoints in JS** use `js/util/viewport.js`
-  (`matchMedia` only: `PHONE_QUERY`, `NARROW_QUERY`, `isPhone`, `isNarrow`,
-  `onPhoneChange`, `onNarrowChange`), never `innerWidth`. **Charts** use
-  `.report-chart--tall` / `.report-chart--doughnut` wrapper classes (no inline
-  height; 220px/180px on phones). **Modals** all carry
-  `modal-fullscreen-sm-down modal-dialog-scrollable` (full-screen at
+  in the DOM at a time; both layouts show `Expenses`, `Income`, `Net` only
+  (`Count` removed by `038`). **Sessions** show a friendly browser label
+  (`util/browser-label.js#browserLabel`, e.g. `Chrome on Android`; full
+  user-agent in `title` and modals). **Breakpoints in JS** use
+  `js/util/viewport.js` (`matchMedia` only: `PHONE_QUERY`, `NARROW_QUERY`,
+  `isPhone`, `isNarrow`, `onPhoneChange`, `onNarrowChange`), never
+  `innerWidth`. **Charts** use `.report-chart--tall` / `.report-chart--doughnut`
+  wrapper classes (no inline height; 220px/180px on phones). **Modals** all
+  carry `modal-fullscreen-sm-down modal-dialog-scrollable` (full-screen at
   `≤ 575.98px`, app.css overrides `max-width: none !important`). Icon glyphs
   (`edit`, `trash`, `arrow-up`, `arrow-down`, `more`, `merge`, `link-off`)
   live in `util/icons.js`; touch targets are ≥ 44px. The happy-dom
@@ -787,9 +801,10 @@ Rules:
   `localStorage['buujai.seenRelease.v1.<userId>']` (one per account; no stored
   value = latest release only; `#/join` stores current version and sees
   nothing; closing stores current version; never stacks over other modals or a
-  staged import; since `035` the What's new trigger is the bottom-right footer
-  icon `#nav-whats-new`/`#auth-whats-new`, which opens all releases signed in
-  or out — no account-menu item, no version badge). `#update-banner`
+  staged import; since `035`/`038` the What's new trigger is the footer icon
+  `#nav-whats-new` inside the account menu when signed in and `#auth-whats-new`
+  on login/join, which opens all releases signed in or out — no separate
+  account-menu item, no version badge). `#update-banner`
   (`role="status"`) shows when
   `session.version` differs from the loaded changelog version on the
   60 s/focus refresh; `#update-reload` calls `location.reload()` only on

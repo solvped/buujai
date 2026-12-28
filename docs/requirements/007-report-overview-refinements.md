@@ -32,6 +32,9 @@
 > only (no Net), hides 0-value rows except an active filter, shows top 4 tags +
 > Others + Untagged (expandable legend; doughnut always grouped 4 + Others +
 > Untagged), and makes doughnut slices clickable exactly like the legend.
+> Amended by: `038-mobile-layout-refinements.md` — the Months card no longer
+> shows a `Count` row (desktop `month-table.hbs`) or `Count` column (phone
+> `month-rows.hbs`); metrics are `Expenses`, `Income`, `Net` only.
 
 ## Summary & motivation
 
@@ -52,8 +55,9 @@ from the monthly report and pagination on list pages are specified in `008`.
 ## Goals
 
 - **Transposed month table** on the yearly overview: months are columns,
-  rows are `Expenses`, `Income`, `Net`, `Count`; clicking a month column header
-  opens that month, preserving the active tag/untagged filter.
+  rows are `Expenses`, `Income`, `Net` (the `Count` row is removed by `038`);
+  clicking a month column header opens that month, preserving the active
+  tag/untagged filter.
 - **Remove the per-day breakdown** from the monthly view and from the monthly
   report API response (`days`), deleting its template/service aggregation.
 - **Month filter + clear behaviour:** the filter card always shows a Month
@@ -241,7 +245,8 @@ Yearly month table values map from `months[]`:
 - Row `expense` uses `expenseMinor` formatted as positive currency.
 - Row `income` uses `incomeMinor` formatted as positive currency.
 - Row `net` uses `netMinor` formatted signed (`+` for positive).
-- Row `count` uses the integer `transactionCount`.
+- Row `count` uses the integer `transactionCount`. (`038` removes this row and
+  the phone `Count` column from the Months card.)
 
 ## UI spec
 
@@ -280,7 +285,7 @@ Yearly month table values map from `months[]`:
       </tr>
       <tr data-metric="income"> … Income … </tr>
       <tr data-metric="net"> … Net … </tr>
-      <tr data-metric="count"> … Count … </tr>
+      <!-- 038 removed the Count row -->
     </tbody>
   </table>
 </div>
@@ -295,7 +300,8 @@ Yearly month table values map from `months[]`:
   `?tags=…&untagged=1` query.
 - The old `tr[data-month]` row hook is **removed**; the new contract is
   `th[data-month] button.app-month-link` for month selection and
-  `tr[data-metric="expense|income|net|count"] td[data-month]` for values.
+  `tr[data-metric="expense|income|net"] td[data-month]` for values (`038`
+  removed the `count` row).
 
 ### Compact tag table (`partials/tag-breakdown-table.hbs`)
 
@@ -525,13 +531,13 @@ their assertions; new/extended coverage is in `tests/reports.test.js`,
 
 - [ ] `[browser]` Given `#/reports/2026` with data, then the month table is
       transposed: `th[data-month]` count is 12 in calendar order, there are
-      exactly four body rows `tr[data-metric="expense"]`, `income`, `net`,
-      `count` in that order, each has a first `th[scope="row"]` with labels
-      `Expenses`, `Income`, `Net`, `Count`, and 12 `td[data-month]` cells.
+      exactly three body rows `tr[data-metric="expense"]`, `income`, `net`
+      in that order (`038` removed `count`), each has a first `th[scope="row"]`
+      with labels `Expenses`, `Income`, `Net`, and 12 `td[data-month]` cells.
 - [ ] `[browser]` Given the same view with a March transaction of `-4210`,
       then `tr[data-metric="expense"] td[data-month="3"]` text is `42,10 €`,
-      `tr[data-metric="net"] td[data-month="3"]` is signed, and
-      `tr[data-metric="count"] td[data-month="3"]` is `1`.
+      `tr[data-metric="net"] td[data-month="3"]` is signed; there is no
+      `tr[data-metric="count"]` row (`038`).
 - [ ] `[browser]` Given the same view, when I click
       `th[data-month="3"] button.app-month-link`, then the hash becomes
       `#/reports/2026/03` and any active `?tags=`/`&untagged=` query is

@@ -2,6 +2,18 @@
 
 > Status: ready
 > Owner: javascript-architect
+> Amended by: `038-mobile-layout-refinements.md` — 038 supersedes these
+> clauses of this spec and wins on any difference: the Months **Count** row
+> and column are removed from both tables; `#nav-footer-links` renders inside
+> the account dropdown on **all** widths (no `shell-layout.js`, no sidebar
+> footer links, no footer-links include in `app-nav.hbs`); the phone bottom
+> bar is **icon-only** (`.app-nav-label` hidden at `≤ 575.98px`); stacked
+> `app-stack-table` rows are **compact content-driven grid cards** (no
+> `data-label` `::before` labels; per-table cell classes); phone row actions
+> open as a **floating popup** (`data-bs-display="static"` removed); clicking/
+> tapping a transaction row toggles selection at **all** widths (checkbox kept
+> at `≥ 768px`, hidden on stacked cards); sessions show a friendly
+> `browserLabel` instead of the raw user-agent string.
 
 ## Summary & motivation
 

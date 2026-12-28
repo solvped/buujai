@@ -11,6 +11,12 @@
 > Revised (user feedback): the What's new icon is a megaphone, the What's new
 > and About modals are responsive-wide (other modals unchanged), and
 > `CHANGELOG.md` lives at the repository root.
+> Revised by: `038-mobile-layout-refinements.md` — the signed-in footer-links
+> group (`partials/footer-links.hbs`) now renders inside the account dropdown
+> (`partials/app-topbar.hbs`, `li.app-account-footer-item`) on **all** widths;
+> `app-nav.hbs` and the sidebar/rail no longer include it. Ids
+> (`#nav-footer-links`, `#nav-whats-new`, `#nav-about`, `#nav-source-link`)
+> and order stay; `#auth-footer-links` on login/join is unchanged.
 
 ## Summary & motivation
 

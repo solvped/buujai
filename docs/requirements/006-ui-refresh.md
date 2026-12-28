@@ -29,6 +29,11 @@
 > hero-only on login and absent on setup; Privacy page drops info admonition
 > and device card; `#device-card` is replaced by Settings' sessions list and
 > recovery-kit card.
+> Also revised by `036-mobile-and-small-screens.md` and
+> `038-mobile-layout-refinements.md` — responsive shell (phone icon-only bottom
+> bar, narrow rail, compact sidebar), footer links in the account dropdown on
+> all widths, compact stacked list cards, month rows below 768px, popup row
+> menus and row-click transaction selection.
 > Also revised by `016-report-live-updates.md` — report updates become in-place
 > and animated: persistent filter card/open Tags dropdown, `#reports-content`
 > structural swaps only, per-card Chart.js `update()` animations (350 ms, 0
@@ -589,13 +594,15 @@ omit `btn-sm` or use a different outline/size combination.
   remains sticky/full height with hidden scrollbar. Topbar title 1.2rem;
   `.app-user-email` hidden, avatar remains; content stacks single-column;
   tables scroll inside `.table-responsive`; no horizontal page overflow.
-  **Superseded in part by `036`:** at `≤ 575.98px` the rail becomes a fixed
-  bottom tab bar (labels visible, footer links moved into the account menu),
-  list tables render as stacked cards (`app-stack-table`) instead of scrolling,
-  row actions collapse into the "⋯" row menu, the Months table renders month
-  rows, and modals are full-screen; at `576–767.98px` the rail stays but list
-  tables still stack and row actions are icon-only. See
-  `036-mobile-and-small-screens.md` for the authoritative tiers.
+  **Superseded in part by `036` and `038`:** at `≤ 575.98px` the rail becomes
+  a fixed bottom icon-only tab bar, list tables render as compact stacked cards
+  (`app-stack-table`) instead of scrolling, row actions collapse into the "⋯"
+  popup menu, the Months table renders month rows without a Count column, and
+  modals are full-screen; footer links live in the account menu on all widths;
+  transaction rows are clickable to select at all widths. At `576–767.98px` the
+  rail stays but list tables still stack and row actions are icon-only. See
+  `036-mobile-and-small-screens.md` and `038-mobile-layout-refinements.md` for
+  the authoritative tiers.
 - Never rely on colour alone: active nav has `aria-current="page"` + class;
   tag chips show a colour dot plus the tag name; error/success text remains.
 - Exactly one `h1` per rendered page (topbar title on app routes; auth card
@@ -800,9 +807,9 @@ Tag every criterion with its verification tier (`[unit]`, `[api]`, `[browser]`,
 - [ ] Given a 390px-wide viewport, the sidebar is a 64px icon rail with labels
       hidden and `aria-label`/tooltips intact, content is single column, tables
       scroll horizontally, and there is no page-level horizontal scroll.
-      **Superseded by `036`:** the 390px viewport now shows the bottom tab bar
-      with visible labels, stacked row cards, and the month-rows table instead;
-      the 64px rail applies at `576–767.98px`.
+      **Superseded by `036`/`038`:** the 390px viewport now shows an icon-only
+      bottom tab bar, compact stacked row cards, and the month-rows table
+      instead; the 64px rail applies at `576–767.98px`.
 - [ ] Given `#/login` and `#/setup`, the split orange hero + white form panel
       renders with the brand, gradient, spacing, and rounded corners on desktop;
       at compact/mobile widths (`≤ 991px`) the hero is completely hidden and the
