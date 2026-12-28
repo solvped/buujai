@@ -23,6 +23,10 @@
 > described here, with rules and transactions read/written through the local
 > encrypted store. Read `010` as authoritative where they differ.
 >
+> **Superseded in part by `037-import-only-tagging-and-bulk-tags.md`** —
+> scrubbing a title still recomputes the fingerprint, but it no longer
+> re-evaluates tagging rules; existing tags are left unchanged.
+>
 > **Revision 009.5** — Spacing consistency on **Import**: all Import states
 > (loading, locked, corrupt, wizard) render inside the same page-stack root
 > `<div id="import-view" class="app-import app-content">` whose **first child is

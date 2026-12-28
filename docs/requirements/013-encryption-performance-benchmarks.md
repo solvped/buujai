@@ -7,6 +7,9 @@
 > client-side), `AGENTS.md` (updated by this spec: `[bench]` tier,
 > `bun run bench`, bench layout).
 > Related: `docs/style-guide.md`.
+> Revised by: `037-import-only-tagging-and-bulk-tags.md` — re-apply/diff is
+> removed from the tag-rule engine, so scenario `domain.tagRules.diff` is
+> replaced by `domain.tagRules.applyRules` (same profiles and budgets).
 >
 > This spec adds **no product behaviour**. It defines how to measure the
 > zero-knowledge stack at large volumes, what "acceptable" means, and how the
@@ -574,7 +577,7 @@ to `min(200, profile.transactions)`, `domain.*`, `storage.*`,
 | `domain.transactions.search` | same with `q: "market"` | ms |
 | `domain.reports.yearly` | `reports.yearlyReport(transactions, tags, { year: lastYear, filter: resolveFilter(tags, {}) })` | ms |
 | `domain.reports.monthly` | `reports.monthlyReport(transactions, tags, { year: lastYear, month: 1, filter: resolveFilter(tags, {}), limit: 50, offset: 0 })` (restores the `days` computation for `007`'s daily chart) | ms |
-| `domain.tagRules.diff` | `tagRules.computeDiff({ transactions, tags, rules })` with all generated rules | ms, rules, tx |
+| `domain.tagRules.applyRules` | `tagRules.applyRules(tx.title, rules)` for every generated transaction with all generated rules (`037`) | ms, rules, tx |
 | `domain.redaction.scrub` | redaction diff computation (`util/redaction` / `util/csv-scrub`) applying all generated redaction rules to every title | ms |
 
 ### Storage & transport (`layer: storage`)
@@ -670,7 +673,7 @@ is `INFO` or passes.
 | `domain.transactions.search` | ms | 150 | 700 | INFO |
 | `domain.reports.yearly` | ms | 250 | 1 500 | INFO |
 | `domain.reports.monthly` | ms | 300 | 1 800 | INFO |
-| `domain.tagRules.diff` | ms | 1 500 | 15 000 | INFO |
+| `domain.tagRules.applyRules` | ms | 1 500 | 15 000 | INFO |
 | `domain.redaction.scrub` | ms | 600 | 4 000 | INFO |
 | `storage.expansion` | ratio | 2.0 | 2.0 | 2.0 |
 | `storage.db.bytes` | MB | 8 | 64 | INFO |
@@ -834,8 +837,9 @@ Content and behaviour:
      the app" delay is measured in the real browser against the 100 ms / p95
      150 ms ceiling — this closes the gap the Bun `ui.*` scenarios cannot:
      template compile/render + DOM mount), `domain.transactions.list`,
-     `domain.reports.yearly`, `domain.reports.monthly`, `domain.tagRules.diff`,
-     `domain.redaction.scrub`, and `crypto.packed.load` for the packed
+     `domain.reports.yearly`, `domain.reports.monthly`,
+     `domain.tagRules.applyRules`, `domain.redaction.scrub`, and
+     `crypto.packed.load` for the packed
      prototype, using the shared scenarios' logic where feasible. Reports
      end-to-end load wall time as measured in the page (`performance.now()`).
      Each `ui.*` sample is one full sequence from cached store to detached DOM

@@ -20,6 +20,14 @@
 > non-negative (legacy negative records remain readable and normalize on
 > edit/reorder); deleting a rule and deleting any tag always require a
 > confirmation modal; the tag form saves on Enter when valid.
+> Superseded in part by: `037-import-only-tagging-and-bulk-tags.md` — rules
+> are evaluated **only during CSV import**. Automatic re-apply on rule
+> create/update/delete/enable/reorder, the manual `POST /api/tags/reapply`
+> flow and dialog, merge re-apply, the simulate diff preview, and the
+> rule-source lock on transaction tags are removed; every tag is editable per
+> transaction, the rule form shows a read-only match count, and the
+> transactions list gains bulk tagging. Matching, validation, ordering,
+> additive assignment and merge semantics in this spec still apply.
 
 ## Summary & motivation
 

@@ -154,6 +154,12 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   The monthly report transactions table uses the same Actions group
   (`js/components/transaction-actions.js`); it has no `Open` link and no
   checkbox/bulk column.
+- **Bulk actions (`005`, `037`):** the transactions list has per-row checkboxes
+  + `#select-all-transactions` and its `.app-toolbar` holds
+  `#bulk-tag-button` (`Tag selected`, secondary) left of `#bulk-delete-button`
+  (`Delete selected`, danger), both disabled with no selection and showing the
+  count when rows are selected. Bulk actions stay per page (no cross-page
+  select-all).
 - Empty state text is an in-table row or `.app-empty-state` card, with a clear
   next action (e.g. `btn btn-primary btn-sm` link to Import).
 - **Responsive tables (`036`):** list tables (transactions, monthly
@@ -246,8 +252,8 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   (`#redaction-rules-card`) inside `#privacy-view.app-content` with the
   card-head `.app-toolbar` holding `#scrub-existing-button`
   (`btn btn-sm btn-outline-secondary`) **left of** `#new-redaction-rule`
-  (`btn btn-sm btn-primary`), matching the Rules page's Re-apply + New rule
-  toolbar. There is no Existing transactions card, no info admonition and no
+  (`btn btn-sm btn-primary`), matching the Rules page's `#new-rule` toolbar
+  (`037` removes `#reapply-button`). There is no Existing transactions card, no info admonition and no
   device card on this page. The card contains the `.table-responsive` table and
   the shared pagination footer (50 rows/page, hidden when empty). Use the
   standard row-action `btn-group`s and centered modals. Reorder controls are
@@ -429,14 +435,17 @@ their existing `.alert`s until migrated.
   full-screen (`width: 100vw; max-width: none !important; border-radius: 0`) and
   its body scrolls; footer buttons keep 44px targets and safe-area bottom
   padding. Every new modal must include `modal-fullscreen-sm-down` and
-  `modal-dialog-scrollable`.
+  `modal-dialog-scrollable` (the bulk tags modal, `037`, relies on this so a
+  long tag list scrolls inside the dialog). The bulk tags modal lists each tag
+  as a `form-check` row with its tag chip; tri-state `mixed` uses the checkbox
+  `indeterminate` property plus `data-state="mixed"` and `aria-checked="mixed"`.
 - **Modal autofocus (`020`):** every modal with editable fields opens with
   focus on its primary field. Views/components call
   `modalFocus.show(modal, modalEl)` (from `js/components/modal-focus.js`)
   instead of `modal.show()`: `[data-autofocus]` wins, otherwise the first
   usable text/select/textarea field in DOM order; hidden/disabled fields are
   skipped, and checkbox/radio-only modals (transaction tags editor, recovery
-  kit) and field-less modals are a no-op (`components/idle.js` keeps its
+  kit, bulk tags modal `037`) and field-less modals are a no-op (`components/idle.js` keeps its
   `#idle-stay-button` focus). No CSS change is needed; the standard
   `:focus-visible` ring applies.
 - Account menu and filter menus use Bootstrap dropdowns with `data-bs-toggle="dropdown"`.
