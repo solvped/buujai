@@ -19,6 +19,10 @@ At sandbox creation, before the agent starts, install hooks:
 - install `/usr/local/bin/opencode` as a wrapper that restarts
   `clipboard-bridge` with the interactive session's `SBX_HOST_SESSION_ID`
   (the bridge needs it to read host clipboard images);
+- write sandbox-only OpenCode permissions to `/etc/opencode/opencode.json` and
+  guidance to `/etc/opencode/sandbox-git.md` (outside the workspace, not git
+  tracked), pre-approving non-destructive local git commands while keeping
+  destructive operations guarded;
 - run `cd "$WORKSPACE_DIR" && bun install --frozen-lockfile` as uid `1000`.
   That installs `node_modules/` and runs the root `postinstall`
   (`scripts/sync-vendor.js`), which generates `src/client/vendor/` without

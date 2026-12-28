@@ -53,6 +53,92 @@ capabilities:
 
         - command: |
             set -eu
+            mkdir -p /etc/opencode
+            cat > /etc/opencode/sandbox-git.md <<'GUIDE'
+            # Sandbox git permissions
+
+            This sandbox pre-approves non-destructive local git work:
+            `git add`, `git commit`, `git branch` creation/listing, non-force
+            `git switch`, read-only `git reflog`, and `git fsck`. Do not ask the
+            user to approve these commands. Destructive commands still require
+            approval or stay blocked. Never push, deploy, or touch production
+            without explicit user approval.
+            GUIDE
+            cat > /etc/opencode/opencode.json <<'CONFIG'
+            {
+              "$schema": "https://opencode.ai/config.json",
+              "instructions": ["/etc/opencode/sandbox-git.md"],
+              "permissions": [
+                { "action": "shell", "resource": "git branch*", "effect": "allow" },
+                { "action": "shell", "resource": "git reflog*", "effect": "allow" },
+                { "action": "shell", "resource": "git fsck*", "effect": "allow" },
+                { "action": "shell", "resource": "git add*", "effect": "allow" },
+                { "action": "shell", "resource": "git commit*", "effect": "allow" },
+                { "action": "shell", "resource": "git switch*", "effect": "allow" },
+                { "action": "shell", "resource": "git commit --amend*", "effect": "ask" },
+                { "action": "shell", "resource": "git switch -f*", "effect": "ask" },
+                { "action": "shell", "resource": "git switch --force*", "effect": "ask" },
+                { "action": "shell", "resource": "git switch --discard-changes*", "effect": "ask" },
+                { "action": "shell", "resource": "git switch -C*", "effect": "ask" },
+                { "action": "shell", "resource": "git branch -f*", "effect": "ask" },
+                { "action": "shell", "resource": "git branch --force*", "effect": "ask" },
+                { "action": "shell", "resource": "git branch -D*", "effect": "deny" },
+                { "action": "shell", "resource": "git branch --delete --force*", "effect": "deny" },
+                { "action": "shell", "resource": "git reflog delete*", "effect": "deny" },
+                { "action": "shell", "resource": "git reflog expire*", "effect": "deny" }
+              ],
+              "agents": {
+                "javascript-architect": {
+                  "permissions": [
+                    { "action": "shell", "resource": "git branch*", "effect": "allow" },
+                    { "action": "shell", "resource": "git reflog*", "effect": "allow" },
+                    { "action": "shell", "resource": "git fsck*", "effect": "allow" },
+                    { "action": "shell", "resource": "git add*", "effect": "allow" },
+                    { "action": "shell", "resource": "git commit*", "effect": "allow" },
+                    { "action": "shell", "resource": "git switch*", "effect": "allow" },
+                    { "action": "shell", "resource": "git commit --amend*", "effect": "ask" },
+                    { "action": "shell", "resource": "git switch -f*", "effect": "ask" },
+                    { "action": "shell", "resource": "git switch --force*", "effect": "ask" },
+                    { "action": "shell", "resource": "git switch --discard-changes*", "effect": "ask" },
+                    { "action": "shell", "resource": "git switch -C*", "effect": "ask" },
+                    { "action": "shell", "resource": "git branch -f*", "effect": "ask" },
+                    { "action": "shell", "resource": "git branch --force*", "effect": "ask" },
+                    { "action": "shell", "resource": "git branch -D*", "effect": "deny" },
+                    { "action": "shell", "resource": "git branch --delete --force*", "effect": "deny" },
+                    { "action": "shell", "resource": "git reflog delete*", "effect": "deny" },
+                    { "action": "shell", "resource": "git reflog expire*", "effect": "deny" }
+                  ]
+                },
+                "javascript-developer": {
+                  "permissions": [
+                    { "action": "shell", "resource": "git branch*", "effect": "allow" },
+                    { "action": "shell", "resource": "git reflog*", "effect": "allow" },
+                    { "action": "shell", "resource": "git fsck*", "effect": "allow" },
+                    { "action": "shell", "resource": "git add*", "effect": "allow" },
+                    { "action": "shell", "resource": "git commit*", "effect": "allow" },
+                    { "action": "shell", "resource": "git switch*", "effect": "allow" },
+                    { "action": "shell", "resource": "git commit --amend*", "effect": "ask" },
+                    { "action": "shell", "resource": "git switch -f*", "effect": "ask" },
+                    { "action": "shell", "resource": "git switch --force*", "effect": "ask" },
+                    { "action": "shell", "resource": "git switch --discard-changes*", "effect": "ask" },
+                    { "action": "shell", "resource": "git switch -C*", "effect": "ask" },
+                    { "action": "shell", "resource": "git branch -f*", "effect": "ask" },
+                    { "action": "shell", "resource": "git branch --force*", "effect": "ask" },
+                    { "action": "shell", "resource": "git branch -D*", "effect": "deny" },
+                    { "action": "shell", "resource": "git branch --delete --force*", "effect": "deny" },
+                    { "action": "shell", "resource": "git reflog delete*", "effect": "deny" },
+                    { "action": "shell", "resource": "git reflog expire*", "effect": "deny" }
+                  ]
+                }
+              }
+            }
+            CONFIG
+            chmod 0644 /etc/opencode/opencode.json /etc/opencode/sandbox-git.md
+          user: "0"
+          description: Install sandbox-only OpenCode git permissions
+
+        - command: |
+            set -eu
             cd "$WORKSPACE_DIR"
             bun install --frozen-lockfile
           user: "1000"
