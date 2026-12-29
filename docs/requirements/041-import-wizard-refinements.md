@@ -1,6 +1,6 @@
 # 041 — Import wizard refinements
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Related: `001-csv-import.md` (CSV import semantics), `009-pii-redaction.md`,
 > `010-zero-knowledge-encryption.md` (local-only import), `036-mobile-and-small-screens.md`,

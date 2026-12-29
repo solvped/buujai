@@ -10,7 +10,7 @@
 > Revised by: `037-import-only-tagging-and-bulk-tags.md` — re-apply/diff is
 > removed from the tag-rule engine, so scenario `domain.tagRules.diff` is
 > replaced by `domain.tagRules.applyRules` (same profiles and budgets).
-> Also revised by: `040-transaction-comments` — the bench dataset generator
+> Also revised by: `040-transaction-comments.md` — the bench dataset generator
 > emits v2 transactions with `comment: ''` (`RECORD_VERSION = 2`); no schema,
 > API or vault change.
 >

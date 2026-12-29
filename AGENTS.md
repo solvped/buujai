@@ -508,7 +508,7 @@ Rules:
   both transaction tables (`data-comment-for`, full plain text in `title`),
   never affect fingerprints/tags/reports and are never mapped from CSV. Enter
   in a single-line field submits; Enter in `#edit-comment` inserts a newline.
-  See `040-transaction-comments`. The transaction edit date field
+  See `040-transaction-comments.md`. The transaction edit date field
   is the custom `.app-date-field` picker (`js/util/calendar.js` +
   `js/components/date-picker.js`, `#edit-occurred-on` text input with
   app-styled month/year selects, day grid, Today/Clear; selected day =

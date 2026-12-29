@@ -48,7 +48,7 @@
 > locally via `util/password-policy.js`. Read `023` as authoritative where it
 > differs.
 >
-> **Revised by `040-transaction-comments`** — the `account_settings` record
+> **Revised by `040-transaction-comments.md`** — the `account_settings` record
 > `v` is the current `RECORD_FORMAT_VERSION` (`2`), not a literal `1`.
 >
 > Decisions confirmed with the user:

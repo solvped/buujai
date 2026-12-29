@@ -1,7 +1,10 @@
 # 040 — Transaction comments
 
-> Status: draft
+> Status: implemented
 > Owner: javascript-architect
+> Implementation note: implemented in `f2949f8`; that change also amended this
+> spec with the final validation, chunked upgrade and copy-path details. The
+> file was renamed to `.md` for consistency with the other specs.
 > Depends on: `005-transaction-editing.md`, `008-list-pagination-and-actions.md`,
 > `010-zero-knowledge-encryption.md`, `014-client-store-performance.md`,
 > `016-report-live-updates.md`, `018-ux-refinements.md`, `020-modal-autofocus.md`,
@@ -616,7 +619,7 @@ real-browser suite.
    `reports.ui.test.js`, fixtures), and the real-browser scenario
    `transaction-comments`. Run the scoped smoke bench (`--only` affected ids)
    because record codecs/load/shared engines are benchmarked.
-5. **Docs:** add a `Revised by 040-transaction-comments` note to `005`, `010`,
+5. **Docs:** add a `Revised by 040-transaction-comments.md` note to `005`, `010`,
    `013`, `014` and `017`; update `AGENTS.md` (editable transaction
    fields/comment, record version 2 and v1→v2 upgrade) and
    `docs/style-guide.md` (excerpt class) as needed; keep this spec as the
