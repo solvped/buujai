@@ -1,6 +1,6 @@
 # 038 — Mobile layout refinements (follow-up to 036)
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `036-mobile-and-small-screens.md` (delivered), `006-ui-refresh.md`,
 > `011-account-sessions-and-auth-refinements.md` (shell/account menu),

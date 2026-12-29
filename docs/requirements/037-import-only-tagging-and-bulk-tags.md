@@ -1,6 +1,6 @@
 # 037 — Import-only tag rules & bulk tagging
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `001-csv-import.md` (import tagging), `002-tagging-rules.md`
 > (rule engine, matching, validation, ordering, merge), `005-transaction-editing.md`

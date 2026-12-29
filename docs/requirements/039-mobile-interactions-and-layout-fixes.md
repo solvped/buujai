@@ -1,6 +1,6 @@
 # 039 — Mobile interactions, breakpoints and layout fixes
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `036-mobile-and-small-screens.md`,
 > `038-mobile-layout-refinements.md`, `006-ui-refresh.md`,

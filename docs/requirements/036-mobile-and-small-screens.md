@@ -1,6 +1,6 @@
 # 036 — Mobile browsers and small resolutions
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Amended by: `038-mobile-layout-refinements.md` — 038 supersedes these
 > clauses of this spec and wins on any difference: the Months **Count** row
