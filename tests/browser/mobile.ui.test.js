@@ -291,6 +291,8 @@ describe('036 phone/narrow months table', () => {
     await env.waitFor(() => env.$('#report-context').textContent.trim() === 'March ' + YEAR, {
       label: 'march report context',
     });
+    expect(env.window.location.hash).toBe('#/reports/' + YEAR + '/03');
+    expect(env.$('#report-context').textContent.trim()).toBe('March ' + YEAR);
   });
 
   test('resizing 1024 -> 390 swaps only #months-table-host in place and keeps filter state', async () => {

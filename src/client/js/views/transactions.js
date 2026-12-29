@@ -215,7 +215,7 @@ define([
           container: el.querySelector('#transactions-modals'),
           ids: ids,
           onApplied: function () {
-            load();
+            void load();
           },
         });
       });
