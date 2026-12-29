@@ -2,6 +2,31 @@
 
 All notable user-visible changes to Buujai are recorded here, newest first.
 
+## [0.7.0] - 2026-12-29 — Session details dialog
+
+### Added
+
+- Clicking or tapping the browser name of a session shows a details dialog with the full user agent and sign-in and last-active times.
+
+## [0.6.0] - 2026-12-29 — Mobile hold menus and layout fixes
+
+### Added
+
+- Pressing and holding a row on small screens opens that row's action menu.
+- Stacked rule cards now show clear labels for tag, match, pattern and enabled state.
+
+### Changed
+
+- The sidebar now collapses to the compact icon rail below 1280px, giving tables more room.
+- Row action menus on small screens now appear from 768px down, and phones reveal the menu button when focused with the keyboard.
+- Hovering a stacked card highlights the whole card, while selected cards stay highlighted differently.
+
+### Fixed
+
+- Row action popups near the bottom of a list are no longer cut off.
+- Phone yearly month rows use short month names so large amounts fit without sideways scrolling.
+- The enabled switch is hidden on stacked rule cards to prevent overlapping content.
+
 ## [0.5.0] - 2026-12-28 — Compact mobile cards and account menu links
 
 ### Added

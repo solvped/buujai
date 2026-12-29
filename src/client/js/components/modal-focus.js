@@ -51,9 +51,18 @@ define(function () {
     if (element.disabled === true) return false;
     if (typeof element.hasAttribute === 'function' && element.hasAttribute('disabled')) return false;
 
+    var explicit = false;
+    if (typeof element.hasAttribute === 'function') {
+      explicit = element.hasAttribute(AUTOFOCUS_ATTRIBUTE);
+    }
+    var isButton = String(element.tagName || '').toUpperCase() === 'BUTTON';
     var current = element;
     while (current && current !== modalEl) {
-      if (hasClass(current, 'modal-footer')) return false;
+      if (hasClass(current, 'modal-footer')) {
+        // 040: a footer action button explicitly marked [data-autofocus]
+        // (the session details Close button) is an intentional focus target.
+        if (!(explicit && isButton)) return false;
+      }
       if (hasHiddenAttribute(current)) return false;
       if (hasClass(current, 'd-none')) return false;
       if (isInlineHidden(current)) return false;

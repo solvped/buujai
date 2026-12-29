@@ -12,7 +12,7 @@
       {{#each months}}
         <tr data-month-row="{{this.month}}" class="{{#if this.empty}}text-body-tertiary{{/if}}">
           <th scope="row" data-month="{{this.month}}">
-            <button type="button" class="btn btn-sm btn-link app-month-link" data-month="{{this.month}}" aria-label="{{this.ariaLabel}}">{{this.longLabel}}</button>
+            <button type="button" class="btn btn-sm btn-link app-month-link" data-month="{{this.month}}" aria-label="{{this.ariaLabel}}">{{this.shortLabel}}</button>
           </th>
           <td class="text-end text-nowrap">{{this.expenseDisplay}}</td>
           <td class="text-end text-nowrap">{{this.incomeDisplay}}</td>

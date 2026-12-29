@@ -28,6 +28,7 @@ define([
   'hbs!templates/forget-device-modal',
   'hbs!templates/session-revoke-modal',
   'hbs!templates/session-forget-modal',
+  'hbs!templates/session-details-modal',
   'hbs!templates/delete-data-modal',
   'hbs!templates/delete-account-modal',
   'hbs!templates/passkey-add-modal',
@@ -57,6 +58,7 @@ define([
   forgetDeviceTpl,
   sessionRevokeTpl,
   sessionForgetTpl,
+  sessionDetailsTpl,
   deleteDataTpl,
   deleteAccountTpl,
   passkeyAddTpl,
@@ -391,6 +393,26 @@ define([
           });
       });
     });
+  }
+
+  function openSessionDetailsModal(target) {
+    showModal(
+      sessionDetailsTpl,
+      {
+        browserLabel: browserLabelUtil.browserLabel(target.userAgent || 'Unknown browser'),
+        userAgent: target.userAgent || 'Unknown browser',
+        createdAtDisplay: format.formatDateTime(target.createdAt),
+        lastSeenAtDisplay: format.formatDateTime(target.lastSeenAt),
+        current: !!target.current,
+        extraRows: [], // future: push { label: 'IP address', value: ... } when provided
+      },
+      function (modalEl, modal) {
+        var closeBtn = modalEl.querySelector('#session-details-close');
+        if (closeBtn) closeBtn.addEventListener('click', function () { modal.hide(); });
+        var x = modalEl.querySelector('.btn-close');
+        if (x) x.addEventListener('click', function () { modal.hide(); });
+      }
+    );
   }
 
   function openForgetModal() {
@@ -1204,6 +1226,12 @@ define([
       var id = row.getAttribute('data-session-id');
       var target = findSession(id);
       if (!target) return;
+      var details = row.querySelector('[data-action="session-details"]');
+      if (details) {
+        details.addEventListener('click', function () {
+          openSessionDetailsModal(target);
+        });
+      }
       var signout = row.querySelector('[data-action="signout"]');
       if (signout) {
         signout.addEventListener('click', function () {

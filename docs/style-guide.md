@@ -338,8 +338,12 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   `#settings-alert` (empty), `#sessions-card`, `#recovery-kit-card`,
   `#settings-modals`. `#sessions-card` has `#sessions-table`
   (`tr[data-session-id]`, `data-current="true"` on the current row;
-  `[data-session-user-agent]`, `#current-session-badge` `This browser`, aligned
-  row `.btn-group.btn-group-sm`: **every row** has `Sign out`
+  `button[data-action="session-details"][data-session-user-agent]` friendly
+  browser label with raw UA `title`, opening `#session-details-modal` (`039`:
+  friendly label, full user agent in wrapping `.app-details-code`, signed in,
+  last active, current badge, extensible `extraRows`), `#current-session-badge`
+  `This browser`, aligned row `.btn-group.btn-group-sm`: **every row** has
+  `Sign out`
   (`btn-outline-secondary`) first, then `Forget device` (`btn-outline-danger`)
   last (`018`). Non-current `Forget device` (`data-action="forget-device-remote"`)
   opens `#session-forget-modal` (revokes + tombstone clears that browser's

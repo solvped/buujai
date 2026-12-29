@@ -80,6 +80,7 @@ define([
         var view = tagRules.ruleToView(rule, tags);
         view.isFirst = index === 0;
         view.isLast = index === rules.length - 1;
+        view.enabledLabel = rule.enabled ? 'Yes' : 'No';
         return view;
       });
       state.page.offset = pagination.clampOffset(state.rules.length, state.page.limit, state.page.offset);

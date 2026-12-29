@@ -1,12 +1,27 @@
 /**
- * E2E scenario `mobile-layout` (036, refined by 038): real-browser checks for
- * the phone, narrow and compact tiers — icon-only bottom tab bar, compact grid
- * row cards, popup row action menus, row selection at all widths, month rows,
- * account-menu footer links, friendly session labels, full-width report
- * filters, chart heights/canvas pixels, full-screen modals, toast offset and
- * tier switches.
+ * E2E scenario `mobile-layout` (036, refined by 038 and 039): real-browser
+ * checks for the phone, narrow, compact and desktop tiers — bottom tab bar or
+ * icon rail, stacked row cards, hold-to-open popup row actions, hidden phone
+ * toggle with keyboard reveal, popup clipping, hover vs selected, compact
+ * rules/redaction labels, short month rows, row selection, account-menu footer
+ * links, report filters/charts/modals/toasts and breakpoint switches.
  */
 const CSV_CONTENT = ['Date,Description,Amount', '2026-03-01,REWE Supermarket,-42.10', '2026-03-02,Cafe Central,-3.50', ''].join('\n');
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_FULL = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 export default {
   id: 'mobile-layout',
@@ -57,108 +72,470 @@ export default {
       });
     }
 
-    async function checkStackedRow(route, rowSelector) {
-      await gotoHash(route, rowSelector);
-      const info = await page.evaluate((sel) => {
-        const row = document.querySelector(sel);
-        if (!row) return null;
-        const table = row.closest('table');
-        const firstCell = row.querySelector('td');
+    async function tokenColors() {
+      return page.evaluate(() => {
+        function color(value) {
+          const probe = document.createElement('span');
+          probe.style.backgroundColor = value;
+          document.body.appendChild(probe);
+          const computed = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return computed;
+        }
         return {
-          rowDisplay: getComputedStyle(row).display,
-          theadDisplay:
-            table && table.querySelector('thead')
-              ? getComputedStyle(table.querySelector('thead')).display
-              : null,
-          pseudoContent:
-            firstCell && typeof getComputedStyle(firstCell, '::before').content === 'string'
-              ? getComputedStyle(firstCell, '::before').content
-              : null,
-          stack: table ? table.classList.contains('app-stack-table') : false,
+          hover: color('var(--buu-surface-hover)'),
+          accentSoft: color('var(--buu-accent-soft)'),
+          accent: color('var(--buu-accent)'),
         };
-      }, rowSelector);
-      assert.ok(info, route + ': row exists');
-      assert.ok(info.stack, route + ': row table has app-stack-table');
-      assert.equal(info.rowDisplay, 'grid', route + ': row is a grid card');
-      assert.equal(info.theadDisplay, 'none', route + ': thead is hidden');
-      assert.ok(
-        info.pseudoContent === null ||
-          info.pseudoContent === '' ||
-          info.pseudoContent === 'none' ||
-          info.pseudoContent === 'normal',
-        route + ': td::before label pseudo-element is not rendered (' + info.pseudoContent + ')'
-      );
+      });
+    }
 
-      const row = page.locator(rowSelector).first();
-      const toggle = row.locator('.app-row-menu-toggle');
-      assert.ok(await toggle.isVisible(), route + ': row menu toggle is visible');
-      const toggleBox = await toggle.boundingBox();
-      assert.ok(
-        toggleBox && toggleBox.width >= 43.5 && toggleBox.height >= 43.5,
-        route +
-          ': row menu toggle is at least 44x44 (' +
-          (toggleBox ? toggleBox.width + 'x' + toggleBox.height : 'missing') +
-          ')'
-      );
-      const heightBefore = (await row.boundingBox()).height;
-      await toggle.click();
-      const list = row.locator('.app-row-menu-list.show');
-      await ctx.waitFor(list, route + ': row menu popup opens', { timeout: 5000 });
-      assert.ok(await list.isVisible(), route + ': row menu list is visible');
+    async function rowBackground(selector) {
+      return page.evaluate((sel) => {
+        const row = document.querySelector(sel);
+        return row ? getComputedStyle(row).backgroundColor : null;
+      }, selector);
+    }
 
-      const popup = await page.evaluate((sel) => {
-        const rowEl = document.querySelector(sel);
-        const listEl = rowEl ? rowEl.querySelector('.app-row-menu-list.show') : null;
-        if (!listEl) return null;
-        const rect = listEl.getBoundingClientRect();
-        const style = getComputedStyle(listEl);
+    async function rowBorderColor(selector) {
+      return page.evaluate((sel) => {
+        const row = document.querySelector(sel);
+        return row ? getComputedStyle(row).borderTopColor : null;
+      }, selector);
+    }
+
+    async function waitForOpenPopup(selector, label) {
+      await ctx.waitFor(
+        page.locator(selector + ' .app-row-menu-list.show').first(),
+        label,
+        { timeout: 5000 }
+      );
+    }
+
+    async function waitForNoOpenPopup(selector, label) {
+      await ctx.waitFor(
+        (sel) => !document.querySelector(sel + ' .app-row-menu-list.show'),
+        label,
+        { timeout: 5000, arg: selector }
+      );
+    }
+
+    async function holdRow(selector, holdMs, textSelector) {
+      const row = page.locator(selector).first();
+      const target = row.locator(textSelector || '.app-cell-title').first();
+      await target.scrollIntoViewIfNeeded();
+      const box = await target.boundingBox();
+      assert.ok(box, selector + ': hold target has a bounding box');
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(holdMs || 600);
+    }
+
+    async function remountTransactions() {
+      await gotoHash('#/reports/2026', '#report-context');
+      await gotoHash('#/transactions', 'tr[data-transaction-id]');
+    }
+
+    async function popupInfo(selector) {
+      return page.evaluate((sel) => {
+        const row = document.querySelector(sel);
+        const list = row ? row.querySelector('.app-row-menu-list.show') : null;
+        if (!list) return null;
+        const rect = list.getBoundingClientRect();
+        const style = getComputedStyle(list);
+        const items = Array.from(list.querySelectorAll('.btn-group .btn')).map((item) => {
+          const itemRect = item.getBoundingClientRect();
+          const itemStyle = getComputedStyle(item);
+          return {
+            text: item.textContent.trim(),
+            display: itemStyle.display,
+            visibility: itemStyle.visibility,
+            left: itemRect.left,
+            top: itemRect.top,
+            right: itemRect.right,
+            bottom: itemRect.bottom,
+            width: itemRect.width,
+            height: itemRect.height,
+          };
+        });
+        const wrapper = row.closest('.table-responsive');
+        const card = row.closest('.app-card');
         return {
           position: style.position,
+          display: style.display,
           left: rect.left,
           top: rect.top,
           right: rect.right,
           bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
           innerWidth: window.innerWidth,
           innerHeight: window.innerHeight,
+          wrapperOverflow: wrapper ? getComputedStyle(wrapper).overflow : null,
+          cardOverflow: card ? getComputedStyle(card).overflow : null,
+          ariaExpanded: row.querySelector('.app-row-menu-toggle').getAttribute('aria-expanded'),
+          items: items,
         };
-      }, rowSelector);
-      assert.ok(popup, route + ': popup rendered');
-      assert.equal(popup.position, 'absolute', route + ': popup is positioned absolute');
+      }, selector);
+    }
+
+    function assertPopupComplete(popup, label) {
+      assert.ok(popup, label + ': popup rendered');
+      assert.equal(popup.position, 'absolute', label + ': popup is positioned absolute');
+      assert.notEqual(popup.display, 'none', label + ': popup is displayed');
       assert.ok(
         popup.left >= -1 &&
           popup.top >= -1 &&
           popup.right <= popup.innerWidth + 1 &&
           popup.bottom <= popup.innerHeight + 1,
-        route +
+        label +
           ': popup stays inside the viewport (' +
           [popup.left, popup.top, popup.right, popup.bottom].join(',') +
           ')'
       );
-      const heightAfter = (await row.boundingBox()).height;
-      assert.ok(
-        heightAfter <= heightBefore + 1,
-        route +
-          ': opening the popup does not increase row card height (' +
-          heightAfter +
-          ' <= ' +
-          heightBefore +
-          ')'
-      );
-
-      const items = await row.locator('.app-row-menu-list.show .btn-group .btn').all();
-      assert.ok(items.length > 0, route + ': row menu has action items');
-      for (const item of items) {
-        const box = await item.boundingBox();
+      assert.ok(popup.items.length > 0, label + ': row menu has action items');
+      for (const item of popup.items) {
+        assert.notEqual(item.display, 'none', label + ': item displayed (' + item.text + ')');
+        assert.notEqual(item.visibility, 'hidden', label + ': item visible (' + item.text + ')');
         assert.ok(
-          box && box.height >= 43.5,
-          route + ': row menu item is at least 44px tall (' + (box ? box.height : 'missing') + ')'
+          item.height >= 43.5,
+          label + ': row menu item is at least 44px tall (' + item.height + ')'
+        );
+        assert.ok(
+          item.left >= -1 &&
+            item.top >= -1 &&
+            item.right <= popup.innerWidth + 1 &&
+            item.bottom <= popup.innerHeight + 1,
+          label + ': item ' + item.text + ' stays inside the viewport'
         );
       }
-      await toggle.click();
+    }
+
+    async function assertRowHoverSelectedAndEmpty() {
+      const tokens = await tokenColors();
+      assert.notEqual(tokens.hover, tokens.accentSoft, 'hover and selected colours are distinct');
+      await remountTransactions();
+      const rowSelector = 'table.app-selectable-table tbody tr[data-transaction-id]';
+      const row = page.locator(rowSelector).first();
+      await row.locator('.app-cell-title').hover();
+      await page.waitForTimeout(120);
+      const hoverBg = await rowBackground(rowSelector);
+      assert.equal(hoverBg, tokens.hover, 'stacked card hover uses --buu-surface-hover');
+
+      await row.locator('.app-cell-title').click();
       await ctx.waitFor(
-        (selector) => !document.querySelector(selector + ' .app-row-menu-list.show'),
-        route + ': row menu popup closes',
-        { timeout: 5000, arg: rowSelector }
+        () => document.querySelector('tr[data-transaction-id]').classList.contains('app-row-selected'),
+        'row selected for hover check',
+        { timeout: 5000 }
+      );
+      await row.locator('.app-cell-title').hover();
+      await page.waitForTimeout(120);
+      const selectedBg = await rowBackground(rowSelector);
+      const selectedBorder = await rowBorderColor(rowSelector);
+      assert.equal(selectedBg, tokens.accentSoft, 'selected card keeps --buu-accent-soft on hover');
+      assert.equal(selectedBorder, tokens.accent, 'selected card keeps the accent border on hover');
+
+      await gotoHash('#/transactions?year=1999', 'td[colspan]');
+      const emptySelector = 'table.app-stack-table tbody tr';
+      const emptyRow = page.locator(emptySelector).first();
+      await emptyRow.hover();
+      await page.waitForTimeout(120);
+      const emptyBg = await rowBackground(emptySelector);
+      assert.notEqual(emptyBg, tokens.hover, 'empty row does not use the hover background');
+      assert.equal(
+        emptyBg,
+        'rgba(0, 0, 0, 0)',
+        'empty state row never highlights on hover (got ' + emptyBg + ')'
+      );
+    }
+
+    async function rulesAndRedactionLabels() {
+      await gotoHash('#/rules', '#rules-table tr[data-rule-id]');
+      const ruleCards = await page.evaluate(() => {
+        const rows = Array.from(document.querySelectorAll('#rules-table tr[data-rule-id]'));
+        return rows.map((row) => {
+          const cells = [
+            ['tag', '.app-cell-tag', 'Tag'],
+            ['match', '.app-cell-match', 'Match'],
+            ['pattern', '.app-cell-pattern', 'Pattern'],
+            ['enabled', '.app-cell-enabled', 'Enabled'],
+          ].map(([key, selector, label]) => {
+            const cell = row.querySelector(selector);
+            const before = cell ? getComputedStyle(cell, '::before') : null;
+            return {
+              key: key,
+              label: label,
+              dataLabel: cell ? cell.getAttribute('data-label') : null,
+              content: before ? before.content : null,
+              display: cell ? getComputedStyle(cell).display : null,
+            };
+          });
+          const formCheck = row.querySelector('.app-cell-enabled .form-check');
+          const state = row.querySelector('.app-cell-enabled .app-cell-state');
+          const input = row.querySelector('.app-cell-enabled input[type="checkbox"]');
+          return {
+            cells: cells,
+            formCheckDisplay: formCheck ? getComputedStyle(formCheck).display : null,
+            stateText: state ? state.textContent.trim() : null,
+            stateDisplay: state ? getComputedStyle(state).display : null,
+            inputExists: !!input,
+            inputWidth: input ? input.getBoundingClientRect().width : -1,
+          };
+        });
+      });
+      assert.equal(ruleCards.length, 2, 'two rule cards for label checks');
+      const foundEnabled = ruleCards.map((card) => card.stateText);
+      assert.deepEqual(foundEnabled, ['Yes', 'No'], 'rule cards show Enabled state text');
+      for (const card of ruleCards) {
+        for (const cell of card.cells) {
+          assert.equal(cell.dataLabel, cell.label, 'rule cell data-label ' + cell.label);
+          assert.notEqual(cell.display, 'none', 'rule cell displayed ' + cell.label);
+          const normalized =
+            typeof cell.content === 'string'
+              ? cell.content.replace(/["']/g, '').replace(/\s+/g, '')
+              : '';
+          assert.ok(
+            typeof cell.content === 'string' &&
+              cell.content !== 'none' &&
+              cell.content !== 'normal' &&
+              cell.content !== '' &&
+              (normalized.includes(cell.label + ':') || normalized.includes('attr(data-label)')),
+            'rule cell ' + cell.label + ' has a visible label pseudo-element (' + cell.content + ')'
+          );
+        }
+        assert.equal(
+          card.formCheckDisplay,
+          'none',
+          'stacked rule card hides the Enabled switch'
+        );
+        assert.notEqual(card.stateDisplay, 'none', 'stacked rule card shows state text');
+        assert.ok(card.inputExists, 'stacked rule card keeps the switch input in the DOM');
+        assert.ok(card.inputWidth <= 1, 'stacked rule card switch input is not visibly rendered');
+      }
+
+      // Opening the second rule's popup near the bottom must not clip the menu.
+      const secondSelector = '#rules-table tr[data-rule-id]:nth-child(2)';
+      const secondRow = page.locator(secondSelector);
+      const heightBefore = (await secondRow.boundingBox()).height;
+      await holdRow(secondSelector, 600, '.app-cell-pattern');
+      await waitForOpenPopup(secondSelector, 'second rule popup opens via hold');
+      const rulePopup = await popupInfo(secondSelector);
+      assertPopupComplete(rulePopup, 'second rule popup');
+      assert.equal(rulePopup.wrapperOverflow, 'visible', 'stack table wrapper does not clip popups');
+      assert.equal(rulePopup.cardOverflow, 'visible', 'stack table card does not clip popups');
+      assert.equal(rulePopup.ariaExpanded, 'true', 'second rule toggle aria-expanded is true');
+      const heightAfter = (await secondRow.boundingBox()).height;
+      assert.ok(
+        heightAfter <= heightBefore + 1,
+        'second rule popup does not change card height (' + heightAfter + ' <= ' + heightBefore + ')'
+      );
+      await page.mouse.up();
+      await page.waitForTimeout(80);
+      assert.deepEqual(
+        rulePopup.items.map((item) => item.text),
+        ['Move up', 'Move down', 'Edit', 'Delete'],
+        'rule popup keeps Move up/Move down/Edit/Delete actions'
+      );
+
+      await gotoHash('#/redaction', '#redaction-rules-table tr[data-redaction-rule-id]');
+      const redactionCells = await page.evaluate(() => {
+        const row = document.querySelector('#redaction-rules-table tr[data-redaction-rule-id]');
+        return [
+          ['match', '.app-cell-match', 'Match'],
+          ['pattern', '.app-cell-pattern', 'Pattern'],
+          ['replacement', '.app-cell-replacement', 'Replacement'],
+        ].map(([key, selector, label]) => {
+          const cell = row.querySelector(selector);
+          const before = cell ? getComputedStyle(cell, '::before') : null;
+          return {
+            key: key,
+            label: label,
+            dataLabel: cell ? cell.getAttribute('data-label') : null,
+            content: before ? before.content : null,
+            display: cell ? getComputedStyle(cell).display : null,
+          };
+        });
+      });
+      for (const cell of redactionCells) {
+        assert.equal(cell.dataLabel, cell.label, 'redaction cell data-label ' + cell.label);
+        assert.notEqual(cell.display, 'none', 'redaction cell displayed ' + cell.label);
+        const normalized =
+          typeof cell.content === 'string'
+            ? cell.content.replace(/["']/g, '').replace(/\s+/g, '')
+            : '';
+        assert.ok(
+          typeof cell.content === 'string' &&
+            cell.content !== 'none' &&
+            cell.content !== 'normal' &&
+            cell.content !== '' &&
+            (normalized.includes(cell.label + ':') || normalized.includes('attr(data-label)')) &&
+            !cell.content.includes('\u2192'),
+          'redaction cell ' + cell.label + ' has a visible label pseudo-element (' + cell.content + ')'
+        );
+      }
+    }
+
+    async function assertNoOverlap(rowSelector, controlsSelector, label) {
+      const result = await page.evaluate(
+        ({ rowSel, ctrlSel }) => {
+          const row = document.querySelector(rowSel);
+          if (!row) return { error: 'row missing' };
+          function textRects(root) {
+            const rects = [];
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            let node;
+            while ((node = walker.nextNode())) {
+              if (!node.nodeValue || !node.nodeValue.trim()) continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              const rect = range.getBoundingClientRect();
+              if (rect.width > 0 && rect.height > 0) {
+                rects.push({
+                  left: rect.left,
+                  top: rect.top,
+                  right: rect.right,
+                  bottom: rect.bottom,
+                  text: node.nodeValue.trim().slice(0, 30),
+                });
+              }
+            }
+            return rects;
+          }
+          const text = [];
+          for (const cell of row.querySelectorAll('td:not(.app-col-actions)')) {
+            const rect = cell.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) continue;
+            text.push(...textRects(cell));
+          }
+          const controls = Array.from(row.querySelectorAll(ctrlSel)).map((el) => {
+            const rect = el.getBoundingClientRect();
+            return {
+              left: rect.left,
+              top: rect.top,
+              right: rect.right,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height,
+              text: (el.getAttribute('aria-label') || el.className || '').slice(0, 30),
+            };
+          });
+          function overlap(a, b) {
+            return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+              Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+          }
+          const overlaps = [];
+          for (const t of text) {
+            for (const c of controls) {
+              if (overlap(t, c)) {
+                overlaps.push({
+                  kind: 'text-control',
+                  text: t.text,
+                  control: c.text,
+                });
+              }
+            }
+          }
+          for (let i = 0; i < controls.length; i++) {
+            for (let j = i + 1; j < controls.length; j++) {
+              if (overlap(controls[i], controls[j])) {
+                overlaps.push({
+                  kind: 'control-control',
+                  text: controls[i].text,
+                  control: controls[j].text,
+                });
+              }
+            }
+          }
+          return {
+            textCount: text.length,
+            controlCount: controls.length,
+            overlaps: overlaps,
+          };
+        },
+        { rowSel: rowSelector, ctrlSel: controlsSelector }
+      );
+      assert.ok(!result.error, label + ': row exists');
+      assert.ok(result.textCount > 0, label + ': row has visible text');
+      assert.ok(result.controlCount > 0, label + ': row has visible action controls');
+      assert.deepEqual(result.overlaps, [], label + ': no text/action overlap');
+    }
+
+    async function compactTierCheck(width, height, label) {
+      await page.setViewportSize({ width: width, height: height });
+      await page.waitForTimeout(150);
+      const info = await page.evaluate(() => {
+        const nav = document.querySelector('#app-nav');
+        const navRect = nav.getBoundingClientRect();
+        const label = document.querySelector('#app-nav .app-nav-label');
+        const row = document.querySelector('#app table tbody tr[data-transaction-id]');
+        const table = row.closest('table');
+        const thead = table.querySelector('thead');
+        const theadRect = thead.getBoundingClientRect();
+        const btn = row.querySelector('.btn-group .btn');
+        const toggle = row.querySelector('.app-row-menu-toggle');
+        const labelSpan = btn.querySelector('.app-action-label');
+        const icon = btn.querySelector('.app-action-icon');
+        const btnRect = btn.getBoundingClientRect();
+        const labelRect = labelSpan.getBoundingClientRect();
+        const footer = document.querySelector('#nav-footer-links');
+        return {
+          navWidth: navRect.width,
+          navLabelDisplay: getComputedStyle(label).display,
+          rowDisplay: getComputedStyle(row).display,
+          theadDisplay: getComputedStyle(thead).display,
+          theadHeight: theadRect.height,
+          btnWidth: btnRect.width,
+          btnHeight: btnRect.height,
+          toggleDisplay: getComputedStyle(toggle).display,
+          labelWidth: labelRect.width,
+          labelHeight: labelRect.height,
+          labelPosition: getComputedStyle(labelSpan).position,
+          iconDisplay: getComputedStyle(icon).display,
+          iconWidth: icon.getBoundingClientRect().width,
+          iconHeight: icon.getBoundingClientRect().height,
+          navFooter: !!document.querySelector('#app-nav #nav-footer-links') || !!document.querySelector('#app-nav .app-footer-links'),
+          footerParent: footer ? footer.parentElement.className : null,
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+        };
+      });
+      assert.ok(
+        Math.abs(info.navWidth - 64) <= 1,
+        label + ': sidebar is the 64px rail (got ' + info.navWidth + ')'
+      );
+      assert.equal(info.navLabelDisplay, 'none', label + ': rail hides nav labels');
+      assert.equal(info.rowDisplay, 'table-row', label + ': table rows render as table rows');
+      assert.notEqual(info.theadDisplay, 'none', label + ': table thead is visible');
+      assert.ok(info.theadHeight > 0, label + ': table thead has height');
+      assert.ok(
+        info.btnWidth >= 43.5 && info.btnHeight >= 43.5,
+        label + ': row buttons are at least 44x44 (' + info.btnWidth + 'x' + info.btnHeight + ')'
+      );
+      assert.equal(info.toggleDisplay, 'none', label + ': row menu toggle is hidden');
+      assert.ok(
+        info.labelWidth <= 1 && info.labelHeight <= 1,
+        label + ': row button labels are visually hidden'
+      );
+      assert.ok(
+        info.labelPosition === 'absolute' || info.labelPosition === 'fixed',
+        label + ': row button label is out of flow'
+      );
+      assert.notEqual(info.iconDisplay, 'none', label + ': row action icons are shown');
+      assert.ok(info.iconWidth > 0 && info.iconHeight > 0, label + ': row action icon has a visible size');
+      assert.ok(!info.navFooter, label + ': rail has no footer links');
+      assert.ok(
+        info.footerParent && info.footerParent.includes('app-account-footer-item'),
+        label + ': footer links live in the account menu item'
+      );
+      assert.ok(
+        info.scrollWidth <= info.innerWidth,
+        label + ': no page horizontal overflow'
+      );
+
+      await assertNoOverlap(
+        '#app table tbody tr[data-transaction-id]',
+        '.app-col-actions .btn-group .btn',
+        label
       );
     }
 
@@ -180,10 +557,17 @@ export default {
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await ctx.seedSession();
+    const seeded = await ctx.seedSession();
+    const sessionDetailsUa =
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
+    db.query('UPDATE sessions SET user_agent = ? WHERE id = ?').run(
+      sessionDetailsUa,
+      seeded.auth.sessionId
+    );
 
     const tag = await ctx.seedTag(db, 'groceries');
     await ctx.seedRule(db, { tagId: tag, pattern: 'REWE' });
+    await ctx.seedRule(db, { tagId: tag, pattern: 'BILL', enabled: false });
     const stamp = new Date().toISOString();
     await ctx.seedRecord(db, 'redaction_rule', {
       match: 'word',
@@ -208,7 +592,7 @@ export default {
     await ctx.seedTransaction(db, {
       occurredOn: '2026-11-12',
       title: 'November bill',
-      amountMinor: -15000,
+      amountMinor: -211132,
     });
     const decTx = await ctx.seedTransaction(db, {
       occurredOn: '2026-12-05',
@@ -310,6 +694,88 @@ export default {
       await assertNoOverflow(hash);
     }
 
+    // Session details modal at phone width (040).
+    await gotoHash('#/settings', '#sessions-table tr[data-session-id]');
+    await page.locator('#sessions-table tr[data-current="true"] button[data-action="session-details"]').click();
+    await ctx.waitFor(page.locator('#session-details-modal'), 'phone session details modal', {
+      timeout: 5000,
+    });
+    await ctx.waitFor(
+      () => {
+        const modal = document.querySelector('#session-details-modal');
+        const dialog = modal ? modal.querySelector('.modal-dialog') : null;
+        if (!modal || !modal.classList.contains('show') || !dialog) return false;
+        const rect = dialog.getBoundingClientRect();
+        return Math.abs(rect.width - window.innerWidth) <= 1.5 && Math.abs(rect.top) <= 1.5;
+      },
+      'phone session details dialog fills the phone viewport',
+      { timeout: 5000 }
+    );
+    const phoneDetails = await page.evaluate(() => {
+      const modal = document.querySelector('#session-details-modal');
+      const dialog = modal.querySelector('.modal-dialog');
+      const body = modal.querySelector('.modal-body');
+      const code = modal.querySelector('#session-details-user-agent');
+      const rect = dialog.getBoundingClientRect();
+      return {
+        width: rect.width,
+        top: rect.top,
+        height: rect.height,
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        classes: dialog.className,
+        bodyOverflowY: getComputedStyle(body).overflowY,
+        codeText: code.textContent,
+        codeWrap: getComputedStyle(code).overflowWrap,
+        codeRect: code.getBoundingClientRect().toJSON(),
+        bodyRect: body.getBoundingClientRect().toJSON(),
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidthDoc: window.innerWidth,
+        closeAutofocus: modal.querySelector('#session-details-close').hasAttribute('data-autofocus'),
+      };
+    });
+    assert.ok(
+      Math.abs(phoneDetails.width - phoneDetails.innerWidth) <= 1.5,
+      'phone session details dialog fills the viewport width (' +
+        phoneDetails.width +
+        ' vs ' +
+        phoneDetails.innerWidth +
+        ')'
+    );
+    assert.ok(
+      Math.abs(phoneDetails.top) <= 1.5,
+      'phone session details dialog top is 0 (got ' + phoneDetails.top + ')'
+    );
+    assert.ok(
+      phoneDetails.classes.includes('modal-fullscreen-sm-down'),
+      'phone session details dialog has modal-fullscreen-sm-down'
+    );
+    assert.ok(
+      phoneDetails.classes.includes('modal-dialog-scrollable'),
+      'phone session details dialog is scrollable'
+    );
+    assert.equal(phoneDetails.bodyOverflowY, 'auto', 'phone session details body scrolls vertically');
+    assert.equal(phoneDetails.codeText, sessionDetailsUa, 'session details shows the full user agent');
+    assert.ok(
+      phoneDetails.codeWrap === 'anywhere' || phoneDetails.codeWrap === 'break-word',
+      'user agent wraps inside the details code block (' + phoneDetails.codeWrap + ')'
+    );
+    assert.ok(
+      phoneDetails.codeRect.right <= phoneDetails.bodyRect.right + 1 &&
+        phoneDetails.codeRect.left >= phoneDetails.bodyRect.left - 1,
+      'user agent code block stays inside the modal body'
+    );
+    assert.ok(
+      phoneDetails.scrollWidth <= phoneDetails.innerWidthDoc,
+      'phone session details modal has no page horizontal overflow'
+    );
+    await page.locator('#session-details-close').click();
+    await ctx.waitFor(
+      () => !document.querySelector('#session-details-modal'),
+      'phone session details modal closed',
+      { timeout: 5000 }
+    );
+
     // Import route with a seeded mapping/preview step; performed last because
     // an uncommitted staged batch prompts on route leave.
     await gotoHash('#/import', '#drop-zone');
@@ -327,15 +793,134 @@ export default {
     await page.reload({ waitUntil: 'load' });
     await ctx.waitFor(page.locator('#drop-zone'), 'reloaded import file step', { timeout: 15000 });
     await dismissWhatsNew(1000);
-    await gotoHash('#/reports/2026', '#months-card table.app-month-rows-table');
 
-    // --- Phase 2: grid cards, popup row menus and phone month rows --------
-    await checkStackedRow('#/transactions', 'tr[data-transaction-id]');
-    await assertNoOverflow('#/transactions');
+    // --- Phase 2: phone stacked cards, hidden toggle, hold popup, labels ---
+    await gotoHash('#/transactions', 'tr[data-transaction-id]');
+    const phoneRowSelector = 'table.app-selectable-table tbody tr[data-transaction-id]';
+    const hiddenToggle = await page.evaluate((sel) => {
+      const row = document.querySelector(sel);
+      const toggle = row.querySelector('.app-row-menu-toggle');
+      const rect = toggle.getBoundingClientRect();
+      const style = getComputedStyle(toggle);
+      return {
+        width: rect.width,
+        height: rect.height,
+        clip: style.clip,
+        position: style.position,
+        display: style.display,
+        ariaLabel: toggle.getAttribute('aria-label'),
+        title: toggle.getAttribute('title'),
+      };
+    }, phoneRowSelector);
+    assert.ok(
+      hiddenToggle.width <= 2 && hiddenToggle.height <= 2,
+      'phone row menu toggle is visually hidden (' + hiddenToggle.width + 'x' + hiddenToggle.height + ')'
+    );
+    assert.ok(
+      hiddenToggle.clip !== 'auto' || hiddenToggle.position === 'absolute',
+      'phone row menu toggle uses sr-only clip/position'
+    );
+    assert.ok(hiddenToggle.display !== 'none', 'phone row menu toggle stays in the DOM and tab order');
+    assert.equal(hiddenToggle.ariaLabel, 'Transaction actions', 'phone toggle keeps aria-label');
+    assert.equal(hiddenToggle.title, 'Actions', 'phone toggle keeps title');
+
+    // Keyboard Tab focuses the hidden toggle and reveals it at 44x44.
+    let focusedToggle = false;
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab');
+      focusedToggle = await page.evaluate((sel) => {
+        const toggle = document.querySelector(sel + ' .app-row-menu-toggle');
+        return document.activeElement === toggle;
+      }, phoneRowSelector);
+      if (focusedToggle) break;
+    }
+    assert.ok(focusedToggle, 'Tab reaches the hidden phone row menu toggle');
+    await page.waitForTimeout(100);
+    const revealedToggle = await page.locator(phoneRowSelector + ' .app-row-menu-toggle').first().boundingBox();
+    assert.ok(
+      revealedToggle && revealedToggle.width >= 43.5 && revealedToggle.height >= 43.5,
+      'keyboard :focus-visible reveals the phone toggle at 44x44 (' +
+        (revealedToggle ? revealedToggle.width + 'x' + revealedToggle.height : 'missing') +
+        ')'
+    );
+    await page.keyboard.press('Enter');
+    await waitForOpenPopup(phoneRowSelector, 'Enter on focused phone toggle opens the popup');
+    assert.equal(
+      await page.evaluate(
+        (sel) => document.querySelector(sel + ' .app-row-menu-toggle').getAttribute('aria-expanded'),
+        phoneRowSelector
+      ),
+      'true',
+      'Enter-opened phone popup sets aria-expanded'
+    );
+
+    // Fresh route, then hold the left mouse button for 600ms on the row title.
+    await remountTransactions();
+    const holdRowLocator = page.locator(phoneRowSelector).first();
+    const cardHeightBefore = (await holdRowLocator.boundingBox()).height;
+    await holdRow(phoneRowSelector, 600, '.app-cell-title');
+    await waitForOpenPopup(phoneRowSelector, 'holding a phone transaction row opens its popup');
+    const holdPopup = await popupInfo(phoneRowSelector);
+    assertPopupComplete(holdPopup, 'phone hold popup');
+    assert.equal(holdPopup.ariaExpanded, 'true', 'hold popup toggle aria-expanded is true');
+    const cardHeightAfter = (await holdRowLocator.boundingBox()).height;
+    assert.ok(
+      cardHeightAfter <= cardHeightBefore + 1,
+      'holding a row does not change card height (' + cardHeightAfter + ' <= ' + cardHeightBefore + ')'
+    );
+    assert.deepEqual(
+      holdPopup.items.map((item) => item.text),
+      ['Edit', 'Edit tags', 'Delete'],
+      'hold popup has the same transaction actions'
+    );
+    await page.mouse.up();
+    await page.waitForTimeout(120);
+    const holdSelection = await page.evaluate((sel) => {
+      const row = document.querySelector(sel);
+      const checkbox = row.querySelector('input[data-action="select-transaction"]');
+      const bulk = document.querySelector('#bulk-delete-button');
+      return {
+        checked: checkbox.checked,
+        selected: row.classList.contains('app-row-selected'),
+        bulkDisabled: bulk.disabled,
+        bulkText: bulk.textContent.trim(),
+      };
+    }, phoneRowSelector);
+    assert.equal(holdSelection.checked, false, 'hold does not check the transaction checkbox');
+    assert.equal(holdSelection.selected, false, 'hold does not select the transaction row');
+    assert.equal(holdSelection.bulkDisabled, true, 'hold leaves #bulk-delete-button disabled');
+    assert.equal(holdSelection.bulkText, 'Delete selected', 'hold leaves bulk delete text unchanged');
     await ctx.screenshot('transactions-390');
-    await checkStackedRow('#/tags', 'tr[data-tag-id]');
-    await checkStackedRow('#/rules', 'tr[data-rule-id]');
 
+    // Hover vs selected vs empty rows.
+    await assertRowHoverSelectedAndEmpty();
+
+    // Tags compact card structure and hold popup.
+    await gotoHash('#/tags', 'tr[data-tag-id]');
+    const tagsStacked = await page.evaluate(() => {
+      const row = document.querySelector('tr[data-tag-id]');
+      const table = row.closest('table');
+      const thead = table.querySelector('thead');
+      return {
+        rowDisplay: getComputedStyle(row).display,
+        theadDisplay: getComputedStyle(thead).display,
+        stack: table.classList.contains('app-stack-table'),
+      };
+    });
+    assert.ok(tagsStacked.stack, 'tags table has app-stack-table');
+    assert.equal(tagsStacked.rowDisplay, 'grid', 'tags row is a grid card');
+    assert.equal(tagsStacked.theadDisplay, 'none', 'tags thead is hidden on phones');
+    await holdRow('tr[data-tag-id]', 600, '.app-cell-name');
+    await waitForOpenPopup('tr[data-tag-id]', 'holding a phone tag row opens its popup');
+    const tagPopup = await popupInfo('tr[data-tag-id]');
+    assertPopupComplete(tagPopup, 'phone tag hold popup');
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+
+    // Rules and redaction compact labels/layout and second-rule popup clipping.
+    await rulesAndRedactionLabels();
+
+    // --- Phase 3: phone month rows short labels and large amounts ----------
     await gotoHash('#/reports/2026', '#months-card table.app-month-rows-table');
     const monthsInfo = await page.evaluate(() => {
       const table = document.querySelector('#months-card table.app-month-rows-table');
@@ -349,15 +934,30 @@ export default {
             td: rows[0].querySelectorAll('td').length,
           }
         : null;
+      const buttons = Array.from(
+        document.querySelectorAll('#months-card tr[data-month-row] button.app-month-link'),
+        (button) => ({
+          text: button.textContent.trim(),
+          ariaLabel: button.getAttribute('aria-label'),
+        })
+      );
+      const monthCell = document.querySelector('#months-card th[scope="row"][data-month="1"]');
+      const numericCell = document.querySelector('#months-card tr[data-month-row="3"] td');
       const wrapper = document.querySelector('#months-card .table-responsive');
       return {
         hasRowsTable: !!table,
         headerCells: headerCells,
         rowCount: rows.length,
         firstRow: firstRow,
+        buttons: buttons,
+        monthWhiteSpace: monthCell ? getComputedStyle(monthCell).whiteSpace : null,
+        numericFontVariant: numericCell ? getComputedStyle(numericCell).fontVariantNumeric : null,
+        tableText: table ? table.textContent : '',
         hasDesktopTable: !!document.querySelector('#months-card table.app-month-table'),
         scrollWidth: wrapper ? wrapper.scrollWidth : null,
         clientWidth: wrapper ? wrapper.clientWidth : null,
+        documentScrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
       };
     });
     assert.ok(monthsInfo.hasRowsTable, 'phone months card renders table.app-month-rows-table');
@@ -369,6 +969,28 @@ export default {
     assert.equal(monthsInfo.rowCount, 12, 'phone months table has 12 month rows');
     assert.deepEqual(monthsInfo.firstRow, { th: 1, td: 3 }, 'month rows have month th and three td cells');
     assert.ok(!monthsInfo.hasDesktopTable, 'phone months card has no transposed table');
+    assert.deepEqual(
+      monthsInfo.buttons.map((button) => button.text),
+      MONTH_SHORT,
+      'phone month rows show short month labels Jan through Dec'
+    );
+    monthsInfo.buttons.forEach((button, index) => {
+      assert.equal(
+        button.ariaLabel,
+        'View ' + MONTH_FULL[index] + ' 2026 transactions',
+        'month ' + MONTH_SHORT[index] + ' keeps its full aria-label'
+      );
+    });
+    assert.equal(monthsInfo.monthWhiteSpace, 'nowrap', 'phone month cell is nowrap');
+    assert.equal(
+      monthsInfo.numericFontVariant,
+      'tabular-nums',
+      'phone numeric month cells use tabular numbers'
+    );
+    assert.ok(
+      monthsInfo.tableText.includes('$2,111.32'),
+      'large amount $2,111.32 is rendered in the phone month rows'
+    );
     assert.ok(
       monthsInfo.scrollWidth <= monthsInfo.clientWidth,
       'months card scrolls without horizontal overflow (' +
@@ -377,8 +999,12 @@ export default {
         monthsInfo.clientWidth +
         ')'
     );
+    assert.ok(
+      monthsInfo.documentScrollWidth <= monthsInfo.innerWidth,
+      'phone yearly report has no page horizontal overflow'
+    );
 
-    // --- Phase 3: transaction row selection on phone and desktop -----------
+    // --- Phase 4: transaction row selection on phone and desktop -----------
     await gotoHash('#/transactions', 'tr[data-transaction-id]');
     const phoneSelect = await page.evaluate(() => {
       const row = document.querySelector('#app table tbody tr[data-transaction-id]');
@@ -444,7 +1070,7 @@ export default {
       { timeout: 5000 }
     );
 
-    // --- Phase 4: reports, filters, chart heights, modal, toast, footer ----
+    // --- Phase 5: reports, filters, chart heights, modal, toast, footer ----
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(150);
     await gotoHash('#/reports/2026', '#months-card table.app-month-rows-table');
@@ -672,126 +1298,125 @@ export default {
     }
     await page.keyboard.press('Escape');
 
-    // --- Phase 5: tier switches at 576, 768 and 1280 -----------------------
+    // --- Phase 6: breakpoint tiers at 576, 766, 768, 1200, 1279 and 1280 ---
     await gotoHash('#/transactions', 'tr[data-transaction-id]');
+
+    // 576: narrow tier keeps the 64px rail, stacked cards and visible toggle.
     await page.setViewportSize({ width: 576, height: 800 });
     await page.waitForTimeout(150);
-    const narrowTier = await page.evaluate(() => {
+    const narrow576 = await page.evaluate(() => {
       const nav = document.querySelector('#app-nav').getBoundingClientRect();
-      const label = document.querySelector('#app-nav .app-nav-label');
       const row = document.querySelector('#app table tbody tr[data-transaction-id]');
       const table = row.closest('table');
       const thead = table.querySelector('thead');
-      const btn = row.querySelector('.btn-group .btn');
       const toggle = row.querySelector('.app-row-menu-toggle');
-      const labelSpan = btn.querySelector('.app-action-label');
-      const icon = btn.querySelector('.app-action-icon');
+      const toggleRect = toggle.getBoundingClientRect();
       const footer = document.querySelector('#nav-footer-links');
-      const btnRect = btn.getBoundingClientRect();
-      const labelRect = labelSpan.getBoundingClientRect();
       return {
         navWidth: nav.width,
-        labelDisplay: getComputedStyle(label).display,
         rowDisplay: getComputedStyle(row).display,
         theadDisplay: getComputedStyle(thead).display,
-        btnWidth: btnRect.width,
-        btnHeight: btnRect.height,
         toggleDisplay: getComputedStyle(toggle).display,
-        labelWidth: labelRect.width,
-        labelHeight: labelRect.height,
-        labelPosition: getComputedStyle(labelSpan).position,
-        iconDisplay: getComputedStyle(icon).display,
-        iconWidth: icon.getBoundingClientRect().width,
-        iconHeight: icon.getBoundingClientRect().height,
+        toggleWidth: toggleRect.width,
+        toggleHeight: toggleRect.height,
         navFooter: !!document.querySelector('#app-nav #nav-footer-links') || !!document.querySelector('#app-nav .app-footer-links'),
         footerParent: footer ? footer.parentElement.className : null,
       };
     });
     assert.ok(
-      Math.abs(narrowTier.navWidth - 64) <= 1,
-      '576px sidebar is the 64px rail (got ' + narrowTier.navWidth + ')'
+      Math.abs(narrow576.navWidth - 64) <= 1,
+      '576px sidebar is the 64px rail (got ' + narrow576.navWidth + ')'
     );
-    assert.equal(narrowTier.labelDisplay, 'none', '576px rail hides nav labels');
-    assert.equal(narrowTier.rowDisplay, 'grid', '576px tables are compact grid cards');
-    assert.equal(narrowTier.theadDisplay, 'none', '576px table thead is hidden');
+    assert.equal(narrow576.rowDisplay, 'grid', '576px tables are compact grid cards');
+    assert.equal(narrow576.theadDisplay, 'none', '576px table thead is hidden');
+    assert.equal(narrow576.toggleDisplay, 'inline-flex', '576px row menu toggle is visible');
     assert.ok(
-      narrowTier.btnWidth >= 43.5 && narrowTier.btnHeight >= 43.5,
-      '576px row action buttons are at least 44x44 (' +
-        narrowTier.btnWidth +
+      narrow576.toggleWidth >= 43.5 && narrow576.toggleHeight >= 43.5,
+      '576px row menu toggle is at least 44x44 (' +
+        narrow576.toggleWidth +
         'x' +
-        narrowTier.btnHeight +
+        narrow576.toggleHeight +
         ')'
     );
-    assert.equal(narrowTier.toggleDisplay, 'none', '576px desktop row menu toggle is hidden');
+    assert.ok(!narrow576.navFooter, '576px rail has no footer links');
     assert.ok(
-      narrowTier.labelWidth <= 1 && narrowTier.labelHeight <= 1,
-      '576px row action label text is visually hidden (' +
-        narrowTier.labelWidth +
-        'x' +
-        narrowTier.labelHeight +
-        ')'
-    );
-    assert.equal(narrowTier.labelPosition, 'absolute', '576px label is clipped/positioned away');
-    assert.notEqual(narrowTier.iconDisplay, 'none', '576px row action icons are shown');
-    assert.ok(narrowTier.iconWidth > 0 && narrowTier.iconHeight > 0, '576px row action icon has a visible size');
-    assert.ok(!narrowTier.navFooter, '576px rail has no footer links');
-    assert.ok(
-      narrowTier.footerParent && narrowTier.footerParent.includes('app-account-footer-item'),
+      narrow576.footerParent && narrow576.footerParent.includes('app-account-footer-item'),
       '576px footer links live in the account menu item'
     );
+    await page.locator('#app table tbody tr[data-transaction-id] .app-row-menu-toggle').first().click();
+    await waitForOpenPopup('#app table tbody tr[data-transaction-id]', '576px toggle opens popup');
+    const popup576 = await popupInfo('#app table tbody tr[data-transaction-id]');
+    assertPopupComplete(popup576, '576px row popup');
 
-    await page.setViewportSize({ width: 768, height: 900 });
+    // 766: stacked cards, visible toggle, no overlap, toggle and hold open popup.
+    await remountTransactions();
+    await page.setViewportSize({ width: 766, height: 800 });
     await page.waitForTimeout(150);
-    const compactTier = await page.evaluate(() => {
+    const at766 = await page.evaluate(() => {
+      const nav = document.querySelector('#app-nav').getBoundingClientRect();
       const row = document.querySelector('#app table tbody tr[data-transaction-id]');
-      const table = row.closest('table');
-      const thead = table.querySelector('thead');
-      const btn = row.querySelector('.btn-group .btn');
       const toggle = row.querySelector('.app-row-menu-toggle');
-      const labelSpan = btn.querySelector('.app-action-label');
-      const icon = btn.querySelector('.app-action-icon');
-      const btnRect = btn.getBoundingClientRect();
-      const labelRect = labelSpan.getBoundingClientRect();
-      const theadRect = thead.getBoundingClientRect();
+      const toggleRect = toggle.getBoundingClientRect();
       return {
+        navWidth: nav.width,
         rowDisplay: getComputedStyle(row).display,
-        theadDisplay: getComputedStyle(thead).display,
-        theadHeight: theadRect.height,
-        btnWidth: btnRect.width,
-        btnHeight: btnRect.height,
         toggleDisplay: getComputedStyle(toggle).display,
-        labelWidth: labelRect.width,
-        labelHeight: labelRect.height,
-        labelPosition: getComputedStyle(labelSpan).position,
-        iconDisplay: getComputedStyle(icon).display,
-        iconWidth: icon.getBoundingClientRect().width,
-        iconHeight: icon.getBoundingClientRect().height,
-        navFooter: !!document.querySelector('#app-nav #nav-footer-links') || !!document.querySelector('#app-nav .app-footer-links'),
+        toggleWidth: toggleRect.width,
+        toggleHeight: toggleRect.height,
       };
     });
-    assert.equal(compactTier.rowDisplay, 'table-row', '768px table rows render as table rows');
-    assert.notEqual(compactTier.theadDisplay, 'none', '768px table thead is visible');
-    assert.ok(compactTier.theadHeight > 0, '768px table thead has height');
+    assert.ok(Math.abs(at766.navWidth - 64) <= 1, '766px sidebar is the 64px rail');
+    assert.equal(at766.rowDisplay, 'grid', '766px tables are compact grid cards');
+    assert.equal(at766.toggleDisplay, 'inline-flex', '766px row menu toggle is visible');
     assert.ok(
-      compactTier.btnWidth >= 43.5 && compactTier.btnHeight >= 43.5,
-      '768px row buttons are at least 44x44 (' + compactTier.btnWidth + 'x' + compactTier.btnHeight + ')'
+      at766.toggleWidth >= 43.5 && at766.toggleHeight >= 43.5,
+      '766px row menu toggle is at least 44x44 (' +
+        at766.toggleWidth +
+        'x' +
+        at766.toggleHeight +
+        ')'
     );
-    assert.equal(compactTier.toggleDisplay, 'none', '768px desktop row menu toggle is hidden');
-    assert.ok(
-      compactTier.labelWidth <= 1 && compactTier.labelHeight <= 1,
-      '768px row button labels are visually hidden'
+    await assertNoOverlap(
+      '#app table tbody tr[data-transaction-id]',
+      '.app-col-actions .app-row-menu-toggle',
+      '766px stacked card'
     );
-    assert.ok(
-      compactTier.labelPosition === 'absolute' || compactTier.labelPosition === 'fixed',
-      '768px row button label is out of flow'
-    );
-    assert.notEqual(compactTier.iconDisplay, 'none', '768px row action icons are shown');
-    assert.ok(compactTier.iconWidth > 0 && compactTier.iconHeight > 0, '768px row action icon has a visible size');
-    assert.ok(!compactTier.navFooter, '768px sidebar has no footer links');
+    await assertNoOverflow('766px transactions');
+    const toggle766 = page.locator('#app table tbody tr[data-transaction-id] .app-row-menu-toggle').first();
+    await toggle766.click();
+    await waitForOpenPopup('#app table tbody tr[data-transaction-id]', '766px toggle opens popup');
+    const popup766 = await popupInfo('#app table tbody tr[data-transaction-id]');
+    assertPopupComplete(popup766, '766px row popup');
+    await toggle766.click();
+    await waitForNoOpenPopup('#app table tbody tr[data-transaction-id]', '766px toggle closes popup');
+    await holdRow('#app table tbody tr[data-transaction-id]', 600, '.app-cell-title');
+    await waitForOpenPopup('#app table tbody tr[data-transaction-id]', '766px hold opens popup');
+    const holdPopup766 = await popupInfo('#app table tbody tr[data-transaction-id]');
+    assertPopupComplete(holdPopup766, '766px hold popup');
+    await page.mouse.up();
+    await page.waitForTimeout(80);
 
+    // 768, 926, 1200 and 1279: 64px rail, normal tables, icon-only row buttons, no overlap.
+    await remountTransactions();
+    await compactTierCheck(768, 900, '768px');
+    // Holding a table row at >= 768px does not open a popup.
+    await holdRow('#app table tbody tr[data-transaction-id]', 600, '.app-cell-title');
+    await page.mouse.up();
+    await page.waitForTimeout(120);
+    const wideMenuOpen = await page.evaluate(
+      () => !!document.querySelector('#app table tbody tr[data-transaction-id] .app-row-menu-list.show')
+    );
+    assert.equal(wideMenuOpen, false, '768px hold does not open a row popup');
+
+    await compactTierCheck(926, 800, '926px');
+    await compactTierCheck(1200, 800, '1200px');
+    await compactTierCheck(1279, 800, '1279px');
+
+    // 1280: full 248px sidebar with text row buttons.
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForTimeout(150);
     const desktopTier = await page.evaluate(() => {
+      const nav = document.querySelector('#app-nav').getBoundingClientRect();
       const row = document.querySelector('#app table tbody tr[data-transaction-id]');
       const table = row.closest('table');
       const thead = table.querySelector('thead');
@@ -802,6 +1427,7 @@ export default {
       const labelRect = labelSpan.getBoundingClientRect();
       const theadRect = thead.getBoundingClientRect();
       return {
+        navWidth: nav.width,
         rowDisplay: getComputedStyle(row).display,
         theadDisplay: getComputedStyle(thead).display,
         theadHeight: theadRect.height,
@@ -813,8 +1439,14 @@ export default {
         labelText: labelSpan.textContent.trim(),
         iconDisplay: getComputedStyle(icon).display,
         navFooter: !!document.querySelector('#app-nav #nav-footer-links') || !!document.querySelector('#app-nav .app-footer-links'),
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
       };
     });
+    assert.ok(
+      Math.abs(desktopTier.navWidth - 248) <= 1,
+      '1280px sidebar is the full 248px sidebar (got ' + desktopTier.navWidth + ')'
+    );
     assert.equal(desktopTier.rowDisplay, 'table-row', '1280px table rows render as table rows');
     assert.notEqual(desktopTier.theadDisplay, 'none', '1280px table thead is visible');
     assert.ok(desktopTier.theadHeight > 0, '1280px table thead has height');
@@ -828,5 +1460,84 @@ export default {
     assert.equal(desktopTier.labelText, 'Edit', '1280px row action label text is Edit');
     assert.equal(desktopTier.iconDisplay, 'none', '1280px row action icons are hidden');
     assert.ok(!desktopTier.navFooter, '1280px sidebar has no footer links');
+    assert.ok(
+      desktopTier.scrollWidth <= desktopTier.innerWidth,
+      '1280px transactions page has no horizontal overflow'
+    );
+
+    // Session details modal at desktop width (040).
+    await gotoHash('#/settings', '#sessions-table tr[data-session-id]');
+    await page
+      .locator('#sessions-table tr[data-current="true"] button[data-action="session-details"]')
+      .click();
+    await ctx.waitFor(page.locator('#session-details-modal'), 'desktop session details modal', {
+      timeout: 5000,
+    });
+    await ctx.waitFor(
+      () => {
+        const modal = document.querySelector('#session-details-modal');
+        const dialog = modal ? modal.querySelector('.modal-dialog') : null;
+        if (!modal || !modal.classList.contains('show') || !dialog) return false;
+        const rect = dialog.getBoundingClientRect();
+        return (
+          rect.width > 0 &&
+          rect.left > 0 &&
+          rect.top > 0 &&
+          rect.width < window.innerWidth - 20
+        );
+      },
+      'desktop session details dialog is centered after transition',
+      { timeout: 5000 }
+    );
+    const desktopDetails = await page.evaluate(() => {
+      const modal = document.querySelector('#session-details-modal');
+      const dialog = modal.querySelector('.modal-dialog');
+      const code = modal.querySelector('#session-details-user-agent');
+      const rect = dialog.getBoundingClientRect();
+      const codeRect = code.getBoundingClientRect();
+      return {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        classes: dialog.className,
+        codeText: code.textContent,
+        codeVisible: codeRect.width > 0 && codeRect.height > 0,
+        codeWrap: getComputedStyle(code).overflowWrap,
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+    assert.ok(
+      desktopDetails.classes.includes('modal-dialog-centered'),
+      'desktop session details dialog is centered'
+    );
+    assert.ok(
+      desktopDetails.width < desktopDetails.innerWidth - 20,
+      'desktop session details dialog is narrower than the viewport'
+    );
+    assert.ok(desktopDetails.left > 0, 'desktop session details dialog has a left margin');
+    assert.ok(desktopDetails.top > 0, 'desktop session details dialog has a top margin');
+    assert.equal(
+      desktopDetails.codeText,
+      sessionDetailsUa,
+      'desktop session details shows the full user agent'
+    );
+    assert.ok(desktopDetails.codeVisible, 'desktop session details user agent is visible');
+    assert.ok(
+      desktopDetails.codeWrap === 'anywhere' || desktopDetails.codeWrap === 'break-word',
+      'desktop user agent wraps inside the details code block'
+    );
+    assert.ok(
+      desktopDetails.scrollWidth <= desktopDetails.innerWidth,
+      'desktop session details modal has no page horizontal overflow'
+    );
+    await page.locator('#session-details-close').click();
+    await ctx.waitFor(
+      () => !document.querySelector('#session-details-modal'),
+      'desktop session details modal closed',
+      { timeout: 5000 }
+    );
   },
 };

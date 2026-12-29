@@ -20,6 +20,10 @@
 > (neutral hover, accent selected); rules/redaction compact card labels and
 > hidden Enabled switch; compact-tier breakpoint (`768–1279.98px` 64px rail,
 > `≥ 1280px` sidebar + text row buttons); phone month rows use short labels.
+> Amended by: `039-mobile-interactions-and-layout-fixes.md` — the full raw user
+> agent is also available in `#session-details-modal`, opened from the
+> session's browser-name button (`data-action="session-details"`); the `title`
+> tooltip and confirm-modal raw UA stay.
 
 ## Summary & motivation
 

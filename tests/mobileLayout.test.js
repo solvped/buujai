@@ -129,14 +129,13 @@ describe('038 CSS breakpoints and shell', () => {
     expectRule(phone, '\\.app-nav-label', /display\s*:\s*none/, 'phone');
     expectRule(phone, '\\.app-brand', /display\s*:\s*none/, 'phone');
     expectRule(phone, '\\.app-col-select', /display\s*:\s*none/, 'phone');
-    expectRule(phone, '\\.app-row-menu-toggle', /display\s*:\s*inline-flex/, 'phone');
-    expectRule(phone, '\\.app-row-menu-toggle', /min-width\s*:\s*44px/, 'phone');
-    expectRule(phone, '\\.app-row-menu-toggle', /min-height\s*:\s*44px/, 'phone');
-    expectRule(phone, '\\.app-row-menu \\.app-row-menu-list', /display\s*:\s*none/, 'phone');
-    expectRule(phone, '\\.app-row-menu \\.app-row-menu-list', /position\s*:\s*absolute/, 'phone');
-    expectRule(phone, '\\.app-row-menu \\.app-row-menu-list', /box-shadow\s*:\s*var\(--buu-shadow-pop\)/, 'phone');
-    expectRule(phone, '\\.app-row-menu \\.app-row-menu-list', /z-index\s*:\s*1040/, 'phone');
-    expectRule(phone, '\\.app-row-menu \\.app-row-menu-list\\.show', /display\s*:\s*block/, 'phone');
+    expectRule(phone, '\\.app-row-menu-toggle', /position\s*:\s*absolute/, 'phone');
+    expectRule(phone, '\\.app-row-menu-toggle', /width\s*:\s*1px/, 'phone');
+    expectRule(phone, '\\.app-row-menu-toggle', /height\s*:\s*1px/, 'phone');
+    expectRule(phone, '\\.app-row-menu-toggle', /clip\s*:\s*rect\(0 0 0 0\)/, 'phone');
+    expectRule(phone, '\\.app-row-menu-toggle:focus-visible', /position\s*:\s*static/, 'phone');
+    expectRule(phone, '\\.app-row-menu-toggle:focus-visible', /width\s*:\s*44px/, 'phone');
+    expectRule(phone, '\\.app-row-menu-toggle:focus-visible', /height\s*:\s*44px/, 'phone');
     expectRule(phone, '\\.report-chart--tall', /height\s*:\s*220px/, 'phone');
     expectRule(phone, '\\.report-chart--doughnut', /height\s*:\s*180px/, 'phone');
     expectRule(phone, '#toast-container', /bottom\s*:\s*calc\(64px\s*\+\s*env\(safe-area-inset-bottom\)\)/, 'phone');
@@ -160,8 +159,18 @@ describe('038 CSS breakpoints and shell', () => {
     expectRule(narrow, '\\.app-stack-table tbody tr', /padding\s*:\s*0\.65rem\s+0\.75rem/, 'narrow');
     expectRule(narrow, '\\.app-stack-table tbody td::before', /content\s*:\s*none/, 'narrow');
     expect(narrow).not.toMatch(/\.app-stack-table tbody td::before\s*\{[^}]*attr\(data-label\)/);
-    expectRule(narrow, '\\.app-stack-table tbody tr\\.app-row-selected', /border-color\s*:\s*var\(--buu-accent\)/, 'narrow');
-    expectRule(narrow, '\\.app-stack-table tbody tr\\.app-row-selected', /background-color\s*:\s*var\(--buu-accent-soft\)/, 'narrow');
+    expectRule(
+      narrow,
+      '\\.app-stack-table tbody tr\\.app-row-selected,\\s*\\.app-stack-table tbody tr\\.app-row-selected:hover',
+      /border-color\s*:\s*var\(--buu-accent\)/,
+      'narrow'
+    );
+    expectRule(
+      narrow,
+      '\\.app-stack-table tbody tr\\.app-row-selected,\\s*\\.app-stack-table tbody tr\\.app-row-selected:hover',
+      /background-color\s*:\s*var\(--buu-accent-soft\)/,
+      'narrow'
+    );
     expectRule(narrow, '\\.app-stack-table tbody td\\.app-col-select', /display\s*:\s*none/, 'narrow');
     expectRule(narrow, '\\.app-stack-table tbody tr\\[data-transaction-id\\]', /grid-template-areas/, 'narrow');
     expectRule(narrow, '\\.app-stack-table tbody tr\\[data-tag-id\\]', /grid-template-areas/, 'narrow');
@@ -174,12 +183,12 @@ describe('038 CSS breakpoints and shell', () => {
     expectRule(narrow, '\\.app-topbar', /top\s*:\s*0/, 'narrow');
   });
 
-  test('576-991.98px icon-only row buttons have 44px targets and visually hidden labels', () => {
+  test('768-1279.98px icon-only row buttons have 44px targets and visually hidden labels', () => {
     const css = readFileSync(CSS_PATH, 'utf8');
     const iconBlocks = mediaBlocks(css).filter(
       (block) =>
-        /max-width:\s*991\.98px/.test(block.condition) &&
-        /min-width:\s*576px/.test(block.condition)
+        /max-width:\s*1279\.98px/.test(block.condition) &&
+        /min-width:\s*768px/.test(block.condition)
     );
     expect(iconBlocks.length).toBeGreaterThan(0);
     const body = iconBlocks.map((block) => block.body).join('\n');
@@ -227,11 +236,11 @@ describe('038 CSS breakpoints and shell', () => {
 
   test('popup menu items override button-group border/background and row selection highlight/cursor rules exist', () => {
     const css = readFileSync(CSS_PATH, 'utf8');
-    const phoneBlocks = mediaBlocks(css).filter(
-      (block) => /max-width:\s*575\.98px/.test(block.condition) && !/min-width/.test(block.condition)
+    const narrowBlocks = mediaBlocks(css).filter(
+      (block) => /max-width:\s*767\.98px/.test(block.condition) && !/min-width/.test(block.condition)
     );
-    const phone = phoneBlocks.map((block) => block.body).join('\n');
-    const item = blockRule(phone, '\\.app-row-menu-list \\.btn');
+    const narrow = narrowBlocks.map((block) => block.body).join('\n');
+    const item = blockRule(narrow, '\\.app-row-menu-list \\.btn');
     expect(item).toBeTruthy();
     expect(item).toMatch(/border\s*:\s*0/);
     expect(item).toMatch(/background\s*:\s*transparent/);
@@ -385,7 +394,10 @@ describe('038 list templates — compact cards, cell classes and row action menu
     for (const cls of ['app-cell-session-browser', 'app-cell-signed-in', 'app-cell-last-active']) {
       expect(sessions).toContain(cls);
     }
-    expect(sessions).toContain('data-session-user-agent title="{{this.userAgent}}">{{this.browserLabel}}</span>');
+    expect(sessions).toContain(
+      'data-session-user-agent title="{{this.userAgent}}"'
+    );
+    expect(sessions).toContain('aria-label="Session details: {{this.browserLabel}}">{{this.browserLabel}}</button>');
     expect(sessions).toContain('id="current-session-badge"');
     expectRowMenu(sessions, ['Sign out', 'Forget device'], 'Session actions');
     expect(sessions).toContain('id="forget-device-button"');
@@ -527,5 +539,214 @@ describe('038 report chart wrappers', () => {
     expect(reportsJs).toContain("'<div class=\"report-chart report-chart--doughnut\" role=\"img\" aria-label=\"'");
     expect(reportsJs).toContain('longLabel:');
     expect(reportsJs).toContain("'#months-table-host'");
+  });
+});
+
+describe('039 breakpoints, popup mode, hover and compact labels', () => {
+  function narrowCss() {
+    const css = readFileSync(CSS_PATH, 'utf8');
+    const blocks = mediaBlocks(css).filter(
+      (block) => /max-width:\s*767\.98px/.test(block.condition) && !/min-width/.test(block.condition)
+    );
+    return blocks.map((block) => block.body).join('\n');
+  }
+
+  test('rail rules apply at <=1279.98px and desktop base keeps text row buttons', () => {
+    const css = readFileSync(CSS_PATH, 'utf8');
+    const railBlocks = mediaBlocks(css).filter(
+      (block) => /max-width:\s*1279\.98px/.test(block.condition) && !/min-width/.test(block.condition)
+    );
+    expect(railBlocks.length).toBeGreaterThan(0);
+    const rail = railBlocks.map((block) => block.body).join('\n');
+    expectRule(rail, '\\.app-sidebar-host', /flex\s*:\s*0\s+0\s+var\(--buu-rail-width\)/, 'rail');
+    expectRule(rail, '\\.app-sidebar-host', /width\s*:\s*var\(--buu-rail-width\)/, 'rail');
+    expectRule(rail, '\\.app-sidebar-host', /padding\s*:\s*0\.75rem\s+0\.35rem/, 'rail');
+    expectRule(rail, '\\.app-sidebar-host', /overflow-y\s*:\s*auto/, 'rail');
+    expectRule(rail, '\\.app-brand-name,\\s*\\.app-nav-label', /display\s*:\s*none/, 'rail');
+    expectRule(rail, '\\.app-nav-link', /width\s*:\s*44px/, 'rail');
+    expectRule(rail, '\\.app-nav-link', /height\s*:\s*44px/, 'rail');
+
+    const narrowFirst = mediaBlocks(css).filter(
+      (block) => /max-width:\s*767\.98px/.test(block.condition) && !/min-width/.test(block.condition)
+    );
+    // Layout-only narrow rules remain at <=767.98px.
+    const narrow = narrowFirst.map((block) => block.body).join('\n');
+    expectRule(narrow, '\\.app-shell', /padding\s*:\s*8px/, 'narrow layout');
+    expectRule(narrow, '\\.app-user-email', /display\s*:\s*none/, 'narrow layout');
+
+    const topLevel = css.replace(/@media\b[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
+    expectRule(topLevel, '\\.app-row-menu \\.app-action-icon', /display\s*:\s*none/, 'desktop base');
+    expect(blockRule(topLevel, '\\.app-row-menu \\.app-action-label')).toBeNull();
+    expectRule(css, '\\.app-sidebar-host', /flex\s*:\s*0\s+0\s+var\(--buu-sidebar-width\)/, 'base');
+  });
+
+  test('popup rules live at <=767.98px and phones visually hide the toggle with focus reveal', () => {
+    const narrow = narrowCss();
+    expectRule(narrow, '\\.app-row-menu-toggle', /display\s*:\s*inline-flex/, 'popup toggle');
+    expectRule(narrow, '\\.app-row-menu-toggle', /min-width\s*:\s*44px/, 'popup toggle');
+    expectRule(narrow, '\\.app-row-menu-toggle', /min-height\s*:\s*44px/, 'popup toggle');
+    expectRule(narrow, '\\.app-row-menu \\.app-row-menu-list', /display\s*:\s*none/, 'popup list');
+    expectRule(narrow, '\\.app-row-menu \\.app-row-menu-list', /position\s*:\s*absolute/, 'popup list');
+    expectRule(narrow, '\\.app-row-menu \\.app-row-menu-list', /box-shadow\s*:\s*var\(--buu-shadow-pop\)/, 'popup list');
+    expectRule(narrow, '\\.app-row-menu \\.app-row-menu-list', /z-index\s*:\s*1040/, 'popup list');
+    expectRule(narrow, '\\.app-row-menu \\.app-row-menu-list\\.show', /display\s*:\s*block/, 'popup show');
+    expectRule(narrow, '\\.app-row-menu-list \\.btn-group', /flex-direction\s*:\s*column/, 'popup group');
+    expectRule(narrow, '\\.app-row-menu-list \\.btn', /border\s*:\s*0/, 'popup item');
+    expectRule(narrow, '\\.app-row-menu-list \\.app-action-icon', /display\s*:\s*inline-block/, 'popup icon');
+    expectRule(narrow, '\\.app-row-menu-list \\.app-action-label', /position\s*:\s*static/, 'popup label');
+    expectRule(narrow, '\\.app-row-menu-list \\.app-action-label', /white-space\s*:\s*normal/, 'popup label');
+
+    const css = readFileSync(CSS_PATH, 'utf8');
+    const phone = mediaBlocks(css)
+      .filter((block) => /max-width:\s*575\.98px/.test(block.condition) && !/min-width/.test(block.condition))
+      .map((block) => block.body)
+      .join('\n');
+    expectRule(phone, '\\.app-row-menu-toggle', /clip\s*:\s*rect\(0 0 0 0\)/, 'phone toggle');
+    expectRule(phone, '\\.app-row-menu-toggle', /width\s*:\s*1px/, 'phone toggle');
+    expectRule(phone, '\\.app-row-menu-toggle', /height\s*:\s*1px/, 'phone toggle');
+    expect(phone).toMatch(/\.app-row-menu-toggle\s*\{[^}]*position\s*:\s*absolute/);
+    expectRule(phone, '\\.app-row-menu-toggle:focus-visible', /position\s*:\s*static/, 'phone focus');
+    expectRule(phone, '\\.app-row-menu-toggle:focus-visible', /width\s*:\s*44px/, 'phone focus');
+    expectRule(phone, '\\.app-row-menu-toggle:focus-visible', /height\s*:\s*44px/, 'phone focus');
+    // Toggle keeps inline-flex at phone width and popup list is not redefined there.
+    expectRule(narrow, '\\.app-row-menu-toggle', /display\s*:\s*inline-flex/, 'phone display');
+    expect(blockRule(phone, '\\.app-row-menu \\.app-row-menu-list')).toBeNull();
+  });
+
+  test('stack-table wrappers carry app-stack-responsive and overflow is visible at <=767.98px', () => {
+    const css = readFileSync(CSS_PATH, 'utf8');
+    expectRule(narrowCss(), '\\.app-stack-responsive', /overflow\s*:\s*visible/, 'stack responsive');
+    const wrappers = [
+      ['templates/transactions-list.hbs', 1],
+      ['templates/partials/transactions-table.hbs', 1],
+      ['templates/tags-list.hbs', 1],
+      ['templates/rules-list.hbs', 1],
+      ['templates/privacy.hbs', 1],
+      ['templates/settings.hbs', 2],
+    ];
+    let count = 0;
+    for (const [rel, expected] of wrappers) {
+      const source = read(rel);
+      const matches = Array.from(
+        source.matchAll(/<div class="table-responsive app-stack-responsive">/g)
+      );
+      expect(matches.length, rel + ' stack responsive wrappers').toBe(expected);
+      count += matches.length;
+    }
+    expect(count).toBe(7);
+  });
+
+  test('stacked-card hover is neutral on the card, selected wins and empty rows never highlight', () => {
+    const narrow = narrowCss();
+    expectRule(narrow, '\\.app-stack-table\\.table-hover > tbody > tr:hover', /background-color\s*:\s*var\(--buu-surface-hover\)/, 'hover card');
+    expectRule(narrow, '\\.app-stack-table\\.table-hover > tbody > tr:hover > td', /background-color\s*:\s*transparent\s*!important/, 'hover cells');
+    const selected = blockRule(
+      narrow,
+      '\\.app-stack-table tbody tr\\.app-row-selected,\\s*\\.app-stack-table tbody tr\\.app-row-selected:hover'
+    );
+    expect(selected).toBeTruthy();
+    expect(selected).toMatch(/border-color\s*:\s*var\(--buu-accent\)/);
+    expect(selected).toMatch(/background-color\s*:\s*var\(--buu-accent-soft\)/);
+    expectRule(narrow, '\\.app-stack-table tbody tr\\.app-row-selected > td', /background-color\s*:\s*transparent\s*!important/, 'selected cells');
+    expectRule(narrow, '\\.app-stack-table tbody tr:has\\(> td\\[colspan\\]\\):hover', /background-color\s*:\s*transparent/, 'empty hover');
+    expect(narrow).not.toMatch(/tr:hover > \*\s*\{/);
+    const css = readFileSync(CSS_PATH, 'utf8');
+    expectRule(css, '\\.app-stack-table tbody tr\\.app-row-selected > td', /background-color\s*:\s*var\(--buu-accent-soft\)\s*!important/, 'desktop selected');
+  });
+
+  test('rules and redaction compact cards have labels, new grids, hidden switch and inline state', () => {
+    const narrow = narrowCss();
+    for (const [selector, label] of [
+      ['\\.app-stack-table tbody tr\\[data-rule-id\\] \\.app-cell-tag::before', 'Tag'],
+      ['\\.app-stack-table tbody tr\\[data-rule-id\\] \\.app-cell-match::before', 'Match'],
+      ['\\.app-stack-table tbody tr\\[data-rule-id\\] \\.app-cell-pattern::before', 'Pattern'],
+      ['\\.app-stack-table tbody tr\\[data-rule-id\\] \\.app-cell-enabled::before', 'Enabled'],
+      ['\\.app-stack-table tbody tr\\[data-redaction-rule-id\\] \\.app-cell-match::before', 'Match'],
+      ['\\.app-stack-table tbody tr\\[data-redaction-rule-id\\] \\.app-cell-pattern::before', 'Pattern'],
+      ['\\.app-stack-table tbody tr\\[data-redaction-rule-id\\] \\.app-cell-replacement::before', 'Replacement'],
+    ]) {
+      // All label rules share the attr(data-label) declaration in one grouped rule.
+      expect(narrow, label + ' label selector ' + selector).toMatch(new RegExp(selector));
+    }
+    expect(narrow).toMatch(/content\s*:\s*attr\(data-label\)\s*": "/);
+    expect(narrow).toMatch(/text-transform\s*:\s*uppercase/);
+    expect(narrow).toMatch(/color\s*:\s*var\(--buu-muted\)/);
+
+    expectRule(narrow, '\\.app-stack-table tbody tr\\[data-rule-id\\]', /grid-template-areas/, 'rule grid');
+    expect(narrow).toMatch(
+      /\.app-stack-table tbody tr\[data-rule-id\]\s*\{[^}]*grid-template-columns\s*:\s*minmax\(0,\s*1fr\)\s+auto\s+44px[^}]*"tag tag actions"\s*"match enabled actions"\s*"pattern pattern actions"/
+    );
+    expectRule(narrow, '\\.app-stack-table tbody tr\\[data-rule-id\\] \\.app-cell-enabled \\.form-check', /display\s*:\s*none/, 'rule switch');
+    expectRule(narrow, '\\.app-stack-table tbody tr\\[data-rule-id\\] \\.app-cell-enabled \\.app-cell-state', /display\s*:\s*inline/, 'rule state');
+    expect(narrow).not.toMatch(/\.app-cell-enabled \.form-check\s*\{[^}]*min-width\s*:\s*44px/);
+
+    expectRule(narrow, '\\.app-stack-table tbody tr\\[data-redaction-rule-id\\]', /grid-template-areas/, 'redaction grid');
+    expect(narrow).toMatch(
+      /\.app-stack-table tbody tr\[data-redaction-rule-id\]\s*\{[^}]*grid-template-columns\s*:\s*minmax\(0,\s*1fr\)\s+44px[^}]*"match actions"\s*"pattern actions"\s*"replacement actions"/
+    );
+    expect(narrow).not.toMatch(/\.app-cell-replacement::before\s*\{[^}]*\\2192/);
+
+    const css = readFileSync(CSS_PATH, 'utf8');
+    const topLevel = css.replace(/@media\b[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
+    expectRule(topLevel, '\\.app-cell-state', /display\s*:\s*none/, 'base state');
+  });
+
+  test('phone month rows use short labels and nowrap/tabular CSS', () => {
+    const rows = read('templates/partials/month-rows.hbs');
+    expect(rows).toContain('aria-label="{{this.ariaLabel}}">{{this.shortLabel}}</button>');
+    expect(rows).not.toContain('{{this.longLabel}}');
+    const narrow = narrowCss();
+    expectRule(narrow, '\\.app-month-rows-table th\\[scope="row"\\]', /white-space\s*:\s*nowrap/, 'month cell');
+    expectRule(narrow, '\\.app-month-rows-table th\\[scope="row"\\]', /overflow-wrap\s*:\s*normal/, 'month cell');
+    expectRule(narrow, '\\.app-month-rows-table td', /font-variant-numeric\s*:\s*tabular-nums/, 'month numbers');
+  });
+
+  test('row-actions depends on viewport, exports HOLD_MS and binds hold/contextmenu/suppression', () => {
+    const source = read('js/components/row-actions.js');
+    expect(source).toContain("define(['../util/viewport', 'bootstrap']");
+    expect(source).toContain('var HOLD_MS = 500;');
+    expect(source).toContain("'pointerdown'");
+    expect(source).toContain("'pointermove'");
+    expect(source).toContain("'pointerup'");
+    expect(source).toContain("'pointercancel'");
+    expect(source).toContain("'contextmenu'");
+    expect(source).toContain('viewport.isNarrow()');
+    expect(source).toContain('bootstrap.Dropdown.getOrCreateInstance(toggle).show()');
+    expect(source).toContain("querySelectorAll('.app-row-menu-list.show')");
+    expect(source).toContain('stopPropagation()');
+    expect(source).toContain('preventDefault()');
+    const loader = createAmdLoader({
+      jsDir: path.join(CLIENT, 'js'),
+      templatesDir: path.join(CLIENT, 'templates'),
+      handlebars: { compile() { throw new Error('templates not needed'); } },
+      values: { bootstrap: {} },
+    });
+    const mod = loader.load('components/row-actions');
+    expect(mod.HOLD_MS).toBe(500);
+    expect(typeof mod.wire).toBe('function');
+  });
+
+  test('rules view model has enabledLabel and rule rows render app-cell-state after the switch', () => {
+    const rulesJs = read('js/views/rules.js');
+    expect(rulesJs).toContain('enabledLabel');
+    expect(rulesJs).toContain("rule.enabled ? 'Yes' : 'No'");
+    const rulesTpl = read('templates/rules-list.hbs');
+    const enabledCell = /<td class="app-cell-enabled"[^>]*>([\s\S]*?)<\/td>/.exec(rulesTpl);
+    expect(enabledCell).toBeTruthy();
+    expect(enabledCell[1]).toContain('class="form-check form-switch"');
+    expect(enabledCell[1]).toContain('data-action="toggle"');
+    expect(enabledCell[1]).toContain('<span class="app-cell-state">{{this.enabledLabel}}</span>');
+    expect(enabledCell[1].indexOf('data-action="toggle"')).toBeLessThan(
+      enabledCell[1].indexOf('app-cell-state')
+    );
+  });
+
+  test('util/viewport still uses matchMedia queries for phone and narrow breakpoints', () => {
+    const viewport = read('js/util/viewport.js');
+    expect(viewport).toContain('window.matchMedia');
+    expect(viewport).toContain("'(max-width: 575.98px)'");
+    expect(viewport).toContain("'(max-width: 767.98px)'");
+    const code = viewport.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    expect(code).not.toContain('innerWidth');
   });
 });

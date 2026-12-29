@@ -16,7 +16,7 @@
     {{#if loading}}
       <div class="text-center py-4"><span class="spinner-border" role="status" aria-label="Loading settings"></span></div>
     {{else}}
-      <div class="table-responsive">
+      <div class="table-responsive app-stack-responsive">
         <table class="table table-hover align-middle app-stack-table" id="sessions-table">
           <thead>
             <tr>
@@ -30,7 +30,10 @@
             {{#each sessions}}
               <tr data-session-id="{{this.id}}" data-current="{{#if this.current}}true{{else}}false{{/if}}">
                 <td class="app-cell-session-browser" data-label="Browser">
-                  <span class="app-session-agent" data-session-user-agent title="{{this.userAgent}}">{{this.browserLabel}}</span>
+                  <button type="button" class="app-session-details-trigger app-session-agent"
+                          data-action="session-details" data-session-id="{{this.id}}"
+                          data-session-user-agent title="{{this.userAgent}}"
+                          aria-label="Session details: {{this.browserLabel}}">{{this.browserLabel}}</button>
                   {{#if this.current}}
                     <span id="current-session-badge" class="badge rounded-pill app-session-badge">This browser</span>
                   {{/if}}
@@ -130,7 +133,7 @@
     {{#if loading}}
       <div class="text-center py-4"><span class="spinner-border" role="status" aria-label="Loading passkeys"></span></div>
     {{else}}
-      <div class="table-responsive">
+      <div class="table-responsive app-stack-responsive">
         <table class="table table-hover align-middle app-stack-table" id="passkeys-table">
           <thead>
             <tr>

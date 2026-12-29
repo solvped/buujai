@@ -707,8 +707,13 @@ Rules:
   admonition or device card; `#privacy-view` id stays). Account menu gains
   `#nav-settings-link` → `#/settings`. `#sessions-card` lists active sessions
   with a current-browser badge and red `Sign out` action; signing out does not
-  remove device trust. Separate `#trusted-devices-card` lists registered
-  devices, including signed-out browsers, with red `Forget device` actions.
+  remove device trust. Each session's friendly browser label is a button
+  (`data-action="session-details"`) opening `#session-details-modal` (`039`)
+  with the friendly label, full user-agent string, signed-in/last-active
+  timestamps and current-browser badge; extra detail rows (`extraRows`) are
+  designed for future metadata such as an IP address (not captured yet).
+  Separate `#trusted-devices-card` lists registered devices, including
+  signed-out browsers, with red `Forget device` actions.
   All actions use confirmation dialogs. Forgetting this browser immediately
   exits the authenticated UI after confirmed server revocation; remote forget
   uses `DELETE /api/trusted-devices/:id` and the existing
