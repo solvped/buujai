@@ -14,6 +14,7 @@ define([
   '../util/report-window',
   '../util/tag-legend',
   '../util/pagination',
+  '../util/viewport',
   '../components/chart',
   '../components/tag-filter',
   '../components/transaction-actions',
@@ -22,6 +23,7 @@ define([
   'hbs!templates/partials/report-filters',
   'hbs!templates/partials/totals-cards',
   'hbs!templates/partials/month-table',
+  'hbs!templates/partials/month-rows',
   'hbs!templates/partials/tag-legend',
   'hbs!templates/partials/transactions-table',
   'hbs!templates/partials/empty-state',
@@ -36,6 +38,7 @@ define([
   reportWindow,
   tagLegend,
   pagination,
+  viewport,
   chart,
   tagFilter,
   transactionActions,
@@ -44,6 +47,7 @@ define([
   reportFiltersTpl,
   totalsCardsTpl,
   monthTableTpl,
+  monthRowsTpl,
   tagLegendTpl,
   transactionsTableTpl,
   emptyStateTpl,
@@ -84,6 +88,8 @@ define([
   var pulseTimers = new Map();
   /** @type {number|null} */
   var regionEnterTimer = null;
+  /** @type {(() => void)|null} */
+  var monthsViewportUnsubscribe = null;
 
   /** @param {unknown} value @returns {string} */
   function escapeHtml(value) {
@@ -202,13 +208,28 @@ define([
     state.viewType = null;
     state.structureKey = '';
 
+    ensureMonthsLayoutSubscription();
     load();
   }
 
   function unmount() {
     clearPulseTimers();
     destroyCharts();
+    if (typeof monthsViewportUnsubscribe === 'function') {
+      monthsViewportUnsubscribe();
+      monthsViewportUnsubscribe = null;
+    }
     el = null;
+  }
+
+  function ensureMonthsLayoutSubscription() {
+    if (typeof monthsViewportUnsubscribe === 'function') {
+      monthsViewportUnsubscribe();
+      monthsViewportUnsubscribe = null;
+    }
+    monthsViewportUnsubscribe = viewport.onNarrowChange(function () {
+      reapplyMonthsLayout();
+    });
   }
 
   function clearPulseTimers() {
@@ -557,6 +578,7 @@ define([
       return {
         month: m.month,
         label: money.formatMonthLabel(m.month),
+        longLabel: money.formatMonthLabel(m.month),
         shortLabel: money.formatMonthShortLabel(m.month),
         ariaLabel: 'View ' + money.formatMonthLabel(m.month) + ' ' + data.year + ' transactions',
         transactionCount: m.transactionCount,
@@ -625,6 +647,7 @@ define([
       contextLabel: contextLabel(data),
       totals: totalsView(data.totals, data.currency),
       months: monthsView(data),
+      narrowMonths: viewport.isNarrow(),
       legend: legend,
       isEmpty: data.totals.transactionCount === 0,
       hasMonthlySeries: hasMonthlySeries,
@@ -727,6 +750,7 @@ define([
     el.innerHTML = state.month ? monthlyTpl(monthlyViewModel(data)) : yearlyTpl(yearlyViewModel(data));
     state.viewType = state.month ? 'monthly' : 'yearly';
     state.structureKey = structureKeyFor();
+    ensureMonthsLayoutSubscription();
     bindFilterControls();
     wireContent();
     renderContentCharts();
@@ -1019,18 +1043,45 @@ define([
     renderDailyChart();
   }
 
+  function monthsTableTemplate(months) {
+    var tpl = viewport.isNarrow() ? monthRowsTpl : monthTableTpl;
+    return tpl({ months: months });
+  }
+
+  function reapplyMonthsLayout() {
+    if (!el || state.month) return;
+    var card = el.querySelector('#months-card');
+    if (!card) return;
+    if (!state.yearly || !state.yearly.totals || state.yearly.totals.transactionCount === 0) return;
+    var host = el.querySelector('#months-table-host');
+    if (!host) return;
+    var wantRows = viewport.isNarrow();
+    var current = host.querySelector('table');
+    if (
+      current &&
+      (wantRows
+        ? current.classList.contains('app-month-rows-table')
+        : current.classList.contains('app-month-table'))
+    ) {
+      return;
+    }
+    host.innerHTML = monthsTableTemplate(monthsView(state.yearly));
+    wireMonths();
+  }
+
   function updateMonthsCard(data) {
     if (!el || !data) return;
     var card = el.querySelector('#months-card');
     if (!card) return;
-    var existing = card.querySelector('.table-responsive');
+    var host = card.querySelector('#months-table-host') || card;
+    var existing = host.querySelector('.table-responsive');
     var holder = document.createElement('div');
-    holder.innerHTML = monthTableTpl({ months: monthsView(data) }).trim();
+    holder.innerHTML = monthsTableTemplate(monthsView(data)).trim();
     var next = holder.firstElementChild;
     if (!next) return;
     if (existing && existing.innerHTML === next.innerHTML) return;
     if (existing) existing.parentNode.replaceChild(next, existing);
-    else card.appendChild(next);
+    else host.appendChild(next);
     pulse(next);
     wireMonths();
   }
@@ -1104,6 +1155,7 @@ define([
     oldContent.parentNode.replaceChild(newContent, oldContent);
     state.viewType = state.month ? 'monthly' : 'yearly';
     state.structureKey = newKey;
+    ensureMonthsLayoutSubscription();
     wireContent();
     renderContentCharts();
     applyRegionEnter(newContent);
@@ -1345,9 +1397,9 @@ define([
     return (
       '<div class="row g-3 align-items-center">' +
       '<div class="col-12 col-sm-5">' +
-      '<div class="report-chart" role="img" aria-label="' +
+      '<div class="report-chart report-chart--doughnut" role="img" aria-label="' +
       escapeHtml(label + ' by tag for ' + contextText) +
-      '" style="height: 220px">' +
+      '">' +
       '<canvas id="tag-doughnut"></canvas>' +
       '</div>' +
       '<div class="app-tag-total" id="tag-total">' +

@@ -50,7 +50,7 @@
       <p class="text-muted small">Showing the first {{rows.length}} of {{rowsTotal}} records.</p>
     {{/if}}
 
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
       <button type="button" id="commit-button" class="btn btn-primary"{{#unless canCommit}} disabled{{/unless}}>
         {{#if busy}}<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>{{/if}}
         Import {{importCount}} transactions

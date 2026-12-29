@@ -100,14 +100,16 @@ Buujai is licensed under the **GNU Affero General Public License v3.0 or later**
 - Every deployment must give network users a way to get the source:
   `partials/source-link.hbs` is the single place the repository URL lives — an
   icon-only link using the `#icon-github` sprite mark (`aria-label`/`title`
-  "Source code on GitHub"). Since `035` it is the last icon in
-  `partials/footer-links.hbs`, a bottom-right footer group of three icon
-  buttons — What's new, About, GitHub source — rendered at the bottom-right
-  of `.auth-panel` on login/join (`#auth-whats-new`, `#auth-about`,
-  `#auth-source-link`) and pinned to the bottom-right of the sidebar
-  (`#nav-whats-new`, `#nav-about`, `#nav-source-link`). Do not duplicate the
-  URL elsewhere, add an `img/` logo file, or fetch anything from it at
-  runtime. Full license texts for the app and every library/runtime listed in
+  "Source code on GitHub"). Since `035`/`038` it is the last icon in
+  `partials/footer-links.hbs`, a footer group of three icon buttons — What's
+  new, About, GitHub source — rendered at the bottom-right of `.auth-panel` on
+  login/join (`#auth-footer-links`: `#auth-whats-new`, `#auth-about`,
+  `#auth-source-link`) and, when signed in, inside the account dropdown menu
+  in `partials/app-topbar.hbs` as the last `<li class="app-account-footer-item">`
+  on **all** widths (`#nav-footer-links`: `#nav-whats-new`, `#nav-about`,
+  `#nav-source-link`); the sidebar/rail and `app-nav.hbs` no longer hold footer
+  links (no `shell-layout.js`). Do not duplicate the URL elsewhere, add an
+  `img/` logo file, or fetch anything from it at runtime. Full license texts for the app and every library/runtime listed in
   `src/client/licenses/manifest.json` are committed under
   `src/client/licenses/` and served at `/licenses/<file>`; the About modal
   links to them and must not add another repository URL.
@@ -574,43 +576,74 @@ Rules:
   skeleton. In-view interactions use `history.pushState`; `views/reports.js`
   exposes an optional `update(hash)` method and the router delegates same-view
   hash changes to it instead of remounting.
-- **Mobile & small screens (`036`; authoritative detail in
-  `docs/requirements/036-mobile-and-small-screens.md`).** Tiers:
-  `≤ 575.98px` phone, `576–767.98px` narrow, `768–991.98px` compact, `≥ 992px`
-  desktop. Phone: `#app-nav` is a fixed bottom tab bar (six icon+label tabs,
-  brand hidden, `.app-shell` bottom padding with `env(safe-area-inset-bottom)`;
-  `#nav-footer-links` is moved by `js/components/shell-layout.js` into an
-  `.app-account-footer-item` `<li>` at the end of the `#app-topbar` account
-  dropdown and moved back to `#app-nav` above phone width — one node, never a
-  clone; `router.renderChrome()` calls `shellLayout.sync()` and `stopWatcher()`
-  unsubscribes). Narrow keeps the 64px left rail; `≤ 767.98px` has a sticky
-  `.app-topbar`, stacked table cards and the month-rows table. **Row actions:**
-  every list row (`transactions-list`, `partials/transactions-table`, tags,
-  rules, redaction, sessions, passkeys) uses one `.dropdown.app-row-menu`
-  scaffold with a hidden `.app-row-menu-toggle` ("⋯", `data-bs-toggle="dropdown"
-  data-bs-display="static"`) and `.dropdown-menu.app-row-menu-list` holding the
-  single `.btn-group.btn-group-sm` of the same `data-action` buttons (same
-  order, destructive last, same ids/disabled); each button has `title`,
-  `aria-label`, an `.app-action-icon` SVG and one `.app-action-label` span with
-  the exact existing text (so `textContent` assertions stay unchanged).
-  `≥ 992px` text, `576–991.98px` icons only (44px targets, label visually
-  hidden), `≤ 575.98px` only the "⋯" toggle whose menu expands inline; action
+- **Mobile & small screens (`036`/`038`, refined by `039`; authoritative
+  detail in `036-mobile-and-small-screens.md`,
+  `038-mobile-layout-refinements.md` and
+  `039-mobile-interactions-and-layout-fixes.md`).** Tiers: `≤ 575.98px` phone,
+  `576–1000px` narrow, `1001–1499.98px` compact, `≥ 1500px` desktop.
+  **Shell:** phone is a fixed bottom tab bar, **icons only**
+  (`.app-nav-label` hidden; six links keep `aria-label`/`title` and
+  `aria-current="page"`; brand hidden; `.app-shell` bottom padding with
+  `env(safe-area-inset-bottom)`). Narrow and compact use the **64px left icon
+  rail**; `≥ 1500px` uses the full 248px sidebar. The footer group
+  `#nav-footer-links` (What's new, About, GitHub source) renders inside the
+  `#app-topbar` account dropdown as the last
+  `<li class="app-account-footer-item">` on **all** widths; the sidebar/rail
+  has no footer links (no `shell-layout.js`). `≤ 1000px` has a sticky
+  `.app-topbar`, compact stacked table cards and the month-rows table.
+  **Row actions:** every list row (`transactions-list`,
+  `partials/transactions-table`, tags, rules, redaction, sessions, passkeys)
+  uses one `.dropdown.app-row-menu` scaffold with a `.app-row-menu-toggle`
+  ("⋯", `data-bs-toggle="dropdown"`, no `data-bs-display="static"`) and
+  `.dropdown-menu.app-row-menu-list` holding the single
+  `.btn-group.btn-group-sm` of the same `data-action` buttons (same order,
+  destructive last, same ids/disabled); each button has `title`, `aria-label`,
+  an `.app-action-icon` SVG and one `.app-action-label` span with the exact
+  text. `≥ 1500px` text, `1001–1499.98px` icons only (44px targets, label
+  visually hidden), and **`≤ 1000px` popup mode**: the menu opens as a
+  floating **popup** anchored to the toggle, the toggle is visible 44×44 at
+  `576–1000px`, visually hidden (keyboard `:focus-visible` reveal) on phones
+  `≤ 575.98px`, and a 500ms **hold/long-press on a stacked row** opens that
+  row's popup (suppresses native `contextmenu`, ignores interactive targets,
+  never toggles selection; hold-open blurs the toggle so the phone "⋯" stays
+  hidden after a page refresh as well as after navigation). Popup menu items
+  use a clear hover/focus
+  background (`--buu-accent-soft` / `--buu-danger-soft`). Stacked table
+  wrappers carry `app-stack-responsive` with `overflow: visible`. Action
   clicks close the menu via `js/components/row-actions.js#wire(root)` (views
-  call it after binding). **Stacked tables:** list tables carry
-  `app-stack-table` plus `data-label` on body data cells (none on
-  checkbox/colour/actions cells); `≤ 767.98px` renders each row as a card via
-  CSS (no duplicated markup); import preview/header-candidate tables stay
-  `.table-responsive` scrollable. **Months (`≤ 767.98px`):** `partials/month-rows.hbs`
+  call it after binding). **Compact stacked tables:** list tables carry
+  `app-stack-table` plus `data-label` on body data cells; `≤ 1000px` renders
+  each row as a compact content-driven CSS grid card (per-table `app-cell-*`
+  classes from `038`; monthly overview rows match the Transactions page —
+  `.app-stack-table.table-sm` cell padding reset); rules/redaction cards show
+  explicit `Tag:`/`Match:`/`Pattern:`/`Replacement:` labels and hide the whole
+  Enabled cell in stacked cards; at `≤ 575.98px` the actions cell is absolutely
+  positioned at the card top-right (no reserved actions column, transaction
+  amounts flush right); import preview/header-candidate tables stay
+  `.table-responsive` scrollable. **Hover vs selected:** neutral
+  `--buu-surface-hover` on the whole row/card (`tr` background) vs
+  `--buu-accent-soft` + accent border for selected rows (selected wins);
+  stacked-card cells reset `box-shadow` so Bootstrap's `--bs-table-bg-state`
+  never paints a highlight box behind text labels/amount/date.
+  **Transaction selection:** clicking/tapping a transaction row
+  (`table.app-selectable-table` in `transactions-list`) toggles selection at
+  **all** widths (`tr.app-row-selected`), while the checkbox stays visible at
+  `≥ 1001px` and is hidden on stacked cards; interactive targets keep their
+  own behaviour. **Months (`≤ 1000px`):** `partials/month-rows.hbs`
   (`table.app-month-rows-table`, `tr[data-month-row]`,
   `th[scope="row"][data-month] > button.app-month-link`,
-  `months[].longLabel`) replaces `partials/month-table.hbs` inside
+  `months[].shortLabel` on mobile) replaces `partials/month-table.hbs` inside
   `#months-table-host`, swapped in place on breakpoint change, one orientation
-  in the DOM at a time. **Breakpoints in JS** use `js/util/viewport.js`
-  (`matchMedia` only: `PHONE_QUERY`, `NARROW_QUERY`, `isPhone`, `isNarrow`,
+  in the DOM at a time; both layouts show `Expenses`, `Income`, `Net` only
+  (`Count` removed by `038`). **Sessions** show a friendly browser label
+  (`util/browser-label.js#browserLabel`, e.g. `Chrome on Android`; full
+  user-agent in `title` and modals). **Breakpoints in JS** use
+  `js/util/viewport.js` (`matchMedia` only: `PHONE_QUERY = '(max-width:
+  575.98px)'`, `NARROW_QUERY = '(max-width: 1000px)'`, `isPhone`, `isNarrow`,
   `onPhoneChange`, `onNarrowChange`), never `innerWidth`. **Charts** use
   `.report-chart--tall` / `.report-chart--doughnut` wrapper classes (no inline
-  height; 220px/180px on phones). **Modals** all carry
-  `modal-fullscreen-sm-down modal-dialog-scrollable` (full-screen at
+  height; 220px/180px on phones). **Modals** all
+  carry `modal-fullscreen-sm-down modal-dialog-scrollable` (full-screen at
   `≤ 575.98px`, app.css overrides `max-width: none !important`). Icon glyphs
   (`edit`, `trash`, `arrow-up`, `arrow-down`, `more`, `merge`, `link-off`)
   live in `util/icons.js`; touch targets are ≥ 44px. The happy-dom
@@ -684,8 +717,13 @@ Rules:
   admonition or device card; `#privacy-view` id stays). Account menu gains
   `#nav-settings-link` → `#/settings`. `#sessions-card` lists active sessions
   with a current-browser badge and red `Sign out` action; signing out does not
-  remove device trust. Separate `#trusted-devices-card` lists registered
-  devices, including signed-out browsers, with red `Forget device` actions.
+  remove device trust. Each session's friendly browser label is a button
+  (`data-action="session-details"`) opening `#session-details-modal` (`039`)
+  with the friendly label, full user-agent string, signed-in/last-active
+  timestamps and current-browser badge; extra detail rows (`extraRows`) are
+  designed for future metadata such as an IP address (not captured yet).
+  Separate `#trusted-devices-card` lists registered devices, including
+  signed-out browsers, with red `Forget device` actions.
   All actions use confirmation dialogs. Forgetting this browser immediately
   exits the authenticated UI after confirmed server revocation; remote forget
   uses `DELETE /api/trusted-devices/:id` and the existing
@@ -787,9 +825,10 @@ Rules:
   `localStorage['buujai.seenRelease.v1.<userId>']` (one per account; no stored
   value = latest release only; `#/join` stores current version and sees
   nothing; closing stores current version; never stacks over other modals or a
-  staged import; since `035` the What's new trigger is the bottom-right footer
-  icon `#nav-whats-new`/`#auth-whats-new`, which opens all releases signed in
-  or out — no account-menu item, no version badge). `#update-banner`
+  staged import; since `035`/`038` the What's new trigger is the footer icon
+  `#nav-whats-new` inside the account menu when signed in and `#auth-whats-new`
+  on login/join, which opens all releases signed in or out — no separate
+  account-menu item, no version badge). `#update-banner`
   (`role="status"`) shows when
   `session.version` differs from the loaded changelog version on the
   60 s/focus refresh; `#update-reload` calls `location.reload()` only on

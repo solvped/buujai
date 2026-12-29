@@ -654,8 +654,9 @@ Status: ready for implementation on top of the implemented 003.
    unit/API/UI criteria about `days`/leap-year day counts are replaced by
    `007`'s criteria asserting the key is absent and no Days card renders.
 2. **Transposed month table.** The yearly month table renders months as columns
-   and `Expenses` / `Income` / `Net` / `Count` as rows; month columns select
-   the month (old `tr[data-month]` row-link hook removed).
+   and `Expenses` / `Income` / `Net` as rows; month columns select
+   the month (old `tr[data-month]` row-link hook removed). The `Count` row and
+   the phone `Count` column are removed by `038-mobile-layout-refinements.md`.
 3. **Month filter, context label, clear behaviour.** The filter card always has
    `#report-month` and `#report-context` (`Overview · YYYY` / `Month YYYY`); the
    monthly breadcrumb is removed; Clear filters resets tags/untagged/month while

@@ -33,14 +33,17 @@ export default {
       (userAgent) => {
         const row = document.querySelector('#sessions-table tr[data-current="true"]');
         if (!row) return false;
+        const agent = row.querySelector('[data-session-user-agent]');
         const text = row.textContent || '';
         return (
-          text.includes(userAgent) &&
+          !!agent &&
+          (agent.textContent || '').trim() === 'Firefox on Linux' &&
+          agent.getAttribute('title') === userAgent &&
           text.includes('2026-03-13 09:30') &&
           text.includes('2026-03-15 09:30')
         );
       },
-      'current session row shows the Firefox UA and frozen timestamps',
+      'current session row shows the friendly Firefox label and frozen timestamps',
       { timeout: ctx.timeout, arg: DEMO_USER_AGENT }
     );
     await ctx.waitFor(

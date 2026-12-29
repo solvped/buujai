@@ -140,7 +140,64 @@ function createBootstrapStub(win) {
     this.el.dispatchEvent(new win.Event('hidden.bs.toast'));
   };
 
-  return { Modal, Toast };
+  // Dropdown test double (036): a per-element handle so `row-actions.js` can
+  // call `Dropdown.getInstance(toggle)` and `hide()` without real Popper.
+  /** @type {WeakMap<Element, object>} */
+  const dropdownInstances = new WeakMap();
+
+  function Dropdown(el) {
+    this.el = el;
+    this.hideCalls = 0;
+    this.showCalls = 0;
+    dropdownInstances.set(el, this);
+  }
+  Dropdown.prototype.menu = function () {
+    const el = this.el;
+    if (!el) return null;
+    const root = typeof el.closest === 'function' ? el.closest('.dropdown') : null;
+    if (root) return root.querySelector('.dropdown-menu');
+    if (el.parentElement) return el.parentElement.querySelector('.dropdown-menu');
+    return null;
+  };
+  Dropdown.prototype.show = function () {
+    this.showCalls++;
+    const menu = this.menu();
+    if (menu) menu.classList.add('show');
+    if (this.el && this.el.setAttribute) this.el.setAttribute('aria-expanded', 'true');
+  };
+  Dropdown.prototype.hide = function () {
+    this.hideCalls++;
+    const menu = this.menu();
+    if (menu) menu.classList.remove('show');
+    if (this.el && this.el.setAttribute) this.el.setAttribute('aria-expanded', 'false');
+  };
+  Dropdown.prototype.toggle = function () {
+    const menu = this.menu();
+    if (menu && menu.classList.contains('show')) this.hide();
+    else this.show();
+  };
+  Dropdown.getInstance = function (el) {
+    if (!el) return null;
+    const existing = dropdownInstances.get(el);
+    if (existing) return existing;
+    return new Dropdown(el);
+  };
+  Dropdown.getOrCreateInstance = function (el) {
+    return Dropdown.getInstance(el);
+  };
+
+  // Data-attribute driven open/close (the subset the views rely on).
+  if (win.document && typeof win.document.addEventListener === 'function') {
+    win.document.addEventListener('click', function (event) {
+      const target = event && event.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const toggle = target.closest('[data-bs-toggle="dropdown"]');
+      if (!toggle) return;
+      Dropdown.getInstance(toggle).toggle();
+    });
+  }
+
+  return { Modal, Toast, Dropdown };
 }
 
 /**
@@ -461,19 +518,129 @@ function disposeEnv(env) {
 
 /**
  * Create a fresh app environment (one per test).
- * @param {{hash?: string, db?: object, templatesDir?: string, auth?: boolean, requestLimits?: object}} [opts]
+ * @param {{hash?: string, db?: object, templatesDir?: string, auth?: boolean, requestLimits?: object, width?: number, matchMediaDark?: boolean}} [opts]
  *   `hash` starts the router at a route (avoids the reports default redirect),
  *   `db` reuses an existing database (simulates reloading the page against the
  *   same server), `templatesDir` points the template loader at another folder,
  *   `auth: false` boots unauthenticated (no seeded user/session/cookie),
  *   `requestLimits` customizes the general request limiter (disabled by
- *   default for the harness; pass `{ enabled: true, ... }` to opt in).
+ *   default for the harness; pass `{ enabled: true, ... }` to opt in),
+ *   `width` sets the viewport width driving `matchMedia` (default `1024`),
+ *   `matchMediaDark` drives `prefers-color-scheme: dark`.
  */
 export async function createEnv(opts) {
   disposeEnv(activeEnv);
   activeEnv = null;
   const startHash = opts && opts.hash ? opts.hash : '';
   const win = new Window({ url: 'http://localhost/' + startHash });
+  const parsedWidth = opts && opts.width !== undefined ? Number(opts.width) : 1024;
+  let viewportWidth = Number.isFinite(parsedWidth) && parsedWidth > 0 ? parsedWidth : 1024;
+  const prefersDark = !!(opts && opts.matchMediaDark);
+
+  function applyViewportWidth(width) {
+    viewportWidth = width;
+    for (const key of ['innerWidth', 'outerWidth']) {
+      try {
+        win[key] = width;
+      } catch {
+        /* try defineProperty below */
+      }
+      if (win[key] !== width) {
+        try {
+          Object.defineProperty(win, key, { value: width, configurable: true, writable: true });
+        } catch {
+          // ignore read-only window dimensions
+        }
+      }
+    }
+  }
+  applyViewportWidth(viewportWidth);
+
+  /**
+   * Evaluate the subset of media queries the app uses: width features against
+   * the env viewport width, `prefers-color-scheme: dark` from
+   * `matchMediaDark`, and everything else false.
+   * @param {string} query
+   * @returns {boolean}
+   */
+  function evaluateMediaQuery(query) {
+    const parts = String(query == null ? '' : query)
+      .split(/\s+and\s+/i)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (!parts.length) return false;
+    let result = true;
+    for (const part of parts) {
+      const widthMatch = /^\(\s*(min|max)-width\s*:\s*([0-9.]+)px\s*\)$/i.exec(part);
+      if (widthMatch) {
+        const limit = parseFloat(widthMatch[2]);
+        const ok =
+          widthMatch[1].toLowerCase() === 'max'
+            ? viewportWidth <= limit
+            : viewportWidth >= limit;
+        result = result && ok;
+        continue;
+      }
+      if (/^\(\s*prefers-color-scheme\s*:\s*dark\s*\)$/i.test(part)) {
+        result = result && prefersDark;
+        continue;
+      }
+      result = false;
+    }
+    return result;
+  }
+
+  /** @type {Array<object>} */
+  const mediaQueryLists = [];
+  win.matchMedia = function (query) {
+    const media = String(query == null ? '' : query);
+    const listeners = new Set();
+    const mql = {
+      matches: evaluateMediaQuery(media),
+      media: media,
+      onchange: null,
+      addEventListener: function (type, listener) {
+        if (type === 'change' && listener) listeners.add(listener);
+      },
+      removeEventListener: function (type, listener) {
+        if (type === 'change' && listener) listeners.delete(listener);
+      },
+      addListener: function (listener) {
+        if (listener) listeners.add(listener);
+      },
+      removeListener: function (listener) {
+        if (listener) listeners.delete(listener);
+      },
+      dispatchEvent: function (event) {
+        if (typeof this.onchange === 'function') this.onchange(event);
+        listeners.forEach((listener) => {
+          if (typeof listener === 'function') listener.call(mql, event);
+          else if (listener && typeof listener.handleEvent === 'function') listener.handleEvent(event);
+        });
+        return true;
+      },
+    };
+    mediaQueryLists.push(mql);
+    return mql;
+  };
+
+  /**
+   * Resize the simulated viewport and synchronously fire `change` on every
+   * registered media query whose match state changed.
+   * @param {number} width
+   */
+  function setViewportWidth(width) {
+    const nextWidth = Number(width);
+    if (!Number.isFinite(nextWidth) || nextWidth <= 0) return;
+    applyViewportWidth(nextWidth);
+    for (const mql of mediaQueryLists) {
+      const nextMatches = evaluateMediaQuery(mql.media);
+      if (nextMatches === mql.matches) continue;
+      mql.matches = nextMatches;
+      const event = { type: 'change', matches: nextMatches, media: mql.media, target: mql };
+      mql.dispatchEvent(event);
+    }
+  }
   // Optionally share a Storage object across envs to simulate a page reload in
   // the same browser (per-origin localStorage persistence).
   if (opts && opts.storage) {
@@ -492,20 +659,6 @@ export async function createEnv(opts) {
         /* storage blocked */
       }
     }
-  }
-  if (opts && opts.matchMediaDark !== undefined) {
-    const wantsDark = !!opts.matchMediaDark;
-    win.matchMedia = function (query) {
-      const matches = /prefers-color-scheme:\s*dark/.test(String(query)) ? wantsDark : false;
-      return {
-        matches: matches,
-        media: String(query),
-        addEventListener: function () {},
-        removeEventListener: function () {},
-        addListener: function () {},
-        removeListener: function () {},
-      };
-    };
   }
   // happy-dom has no canvas backend; Chart.js is stubbed, so just return a stub.
   win.HTMLCanvasElement.prototype.getContext = function () {
@@ -810,6 +963,7 @@ export async function createEnv(opts) {
     goto: goto,
     waitFor: waitFor,
     settle: settle,
+    setViewportWidth: setViewportWidth,
   };
   activeEnv = env;
   return env;

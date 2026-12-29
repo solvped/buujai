@@ -35,6 +35,7 @@ const VALID_IDS = [
   'bulk-tags-mobile',
   'csv-import',
   'layout-shell',
+  'mobile-layout',
   'modal-autofocus',
   'passkey-passwordless-login',
   'passkey-recovery-step-up',

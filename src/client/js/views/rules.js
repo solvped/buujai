@@ -9,6 +9,7 @@ define([
   '../components/encrypted-store',
   '../components/rule-actions',
   '../components/rule-editor',
+  '../components/row-actions',
   '../components/modal-focus',
   'bootstrap',
   'hbs!templates/rules-list',
@@ -22,6 +23,7 @@ define([
   store,
   ruleActions,
   ruleEditor,
+  rowActions,
   modalFocus,
   bootstrap,
   listTpl,
@@ -143,6 +145,7 @@ define([
         gotoPage(state.page.offset + state.page.limit);
       });
     }
+    rowActions.wire(el);
   }
 
   function gotoPage(offset) {

@@ -97,26 +97,38 @@ describe('035 About panel and footer links — browser acceptance', () => {
     expectFooterGroup(joinEnv, joinGroup, 'auth');
   });
 
-  test('signed-in shell renders #nav-footer-links at the end of #app-nav across routes; account menu has no What\'s new', async () => {
+  test('signed-in shell renders #nav-footer-links in the account dropdown across routes', async () => {
     const env = await createEnv({ hash: '#/reports' });
     await env.waitFor(() => env.$('#report-year'), { label: 'reports view' });
-    const group = await env.waitFor(() => env.$('#nav-footer-links'), { label: 'nav footer group' });
-    expect(env.$('#app-nav').lastElementChild).toBe(group);
+    const group = await env.waitFor(
+      () => env.$('#app-topbar .dropdown-menu > li.app-account-footer-item #nav-footer-links'),
+      { label: 'account menu footer group' }
+    );
     expectFooterGroup(env, group, 'nav');
     expect(env.$('#nav-whats-new').closest('#nav-footer-links')).toBe(group);
-    expect(env.$('#app-topbar #nav-whats-new')).toBeNull();
+    expect(env.$('#app-nav #nav-footer-links')).toBeNull();
+    expect(env.$('#app-topbar .dropdown-menu').lastElementChild).toBe(
+      group.closest('li.app-account-footer-item')
+    );
     expect(env.$('#app-topbar #nav-whats-new-version')).toBeNull();
     const menuItems = env.$$('#app-topbar .dropdown-menu .dropdown-item').map((el) => el.id);
     expect(menuItems).toEqual(['nav-settings-link', 'logout-button']);
+    expect(env.$$('#nav-footer-links').length).toBe(1);
 
     await env.goto('#/transactions');
     await env.waitFor(
       () => env.$('#app-topbar-title') && env.$('#app-topbar-title').textContent.trim() === 'Transactions',
       { label: 'transactions title' }
     );
-    const after = await env.waitFor(() => env.$('#nav-footer-links'), { label: 'nav footer after route' });
-    expect(env.$('#app-nav').lastElementChild).toBe(after);
+    const after = await env.waitFor(
+      () => env.$('#app-topbar .dropdown-menu > li.app-account-footer-item #nav-footer-links'),
+      { label: 'account menu footer after route' }
+    );
     expectFooterGroup(env, after, 'nav');
+    expect(env.$('#app-topbar .dropdown-menu').lastElementChild).toBe(
+      after.closest('li.app-account-footer-item')
+    );
+    expect(env.$$('#nav-footer-links').length).toBe(1);
   });
 
   test('clicking #auth-about signed out opens #about-modal with version, description and software rows; closing removes it', async () => {
@@ -281,7 +293,17 @@ describe('035 About panel and footer links — browser acceptance', () => {
     const versions = Array.from(modal.querySelectorAll('.app-whats-new-release')).map((el) =>
       el.getAttribute('data-release-version')
     );
-    expect(versions).toEqual([CURRENT_VERSION, '0.3.0', '0.2.0']);
+    expect(versions).toEqual([
+      CURRENT_VERSION,
+      '0.8.1',
+      '0.8.0',
+      '0.7.0',
+      '0.6.0',
+      '0.5.0',
+      '0.4.0',
+      '0.3.0',
+      '0.2.0',
+    ]);
     env.click(modal.querySelector('#whats-new-close'));
     await env.waitFor(() => env.$('#whats-new-modal') === null, { label: 'signed-out whats new closed' });
     expect(Object.keys(env.localStorage).sort()).toEqual(beforeKeys);

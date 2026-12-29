@@ -248,6 +248,19 @@ define(
             window.location.hash = '#/settings';
           });
         }
+        var accountMenu = topbarEl.querySelector('.dropdown-menu');
+        if (accountMenu) {
+          accountMenu.addEventListener('click', function (event) {
+            var target = event && event.target;
+            if (
+              target &&
+              typeof target.closest === 'function' &&
+              target.closest('.app-account-footer-item')
+            ) {
+              closeAccountMenu();
+            }
+          });
+        }
       }
     }
 

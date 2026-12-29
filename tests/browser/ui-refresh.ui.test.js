@@ -513,7 +513,7 @@ describe('006 UI refresh — transactions, tags, rules', () => {
         expect(group.classList.contains('btn-group'), label + ' group').toBe(true);
         expect(group.classList.contains('btn-group-sm'), label + ' small group').toBe(true);
       }
-      const buttons = Array.from(row.querySelectorAll('button'));
+      const buttons = Array.from(row.querySelectorAll('.btn-group button'));
       expect(buttons.length, label + ' has row buttons').toBeGreaterThan(0);
       for (const button of buttons) {
         const classes = button.className.split(/\s+/).filter(Boolean).sort();

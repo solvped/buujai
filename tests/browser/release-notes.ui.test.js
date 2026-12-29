@@ -8,9 +8,8 @@ import { createEnv, sleep } from './env.js';
 const EMAIL = 'reader@example.com';
 const PASSWORD = 'test-passphrase-2026';
 const SEEN_PREFIX = 'buujai.seenRelease.v1.';
-const CURRENT_VERSION = '0.4.0';
-const PREVIOUS_VERSION = '0.3.0';
-const OLDER_VERSION = '0.2.0';
+const CURRENT_VERSION = '0.9.0';
+const PREVIOUS_VERSION = '0.8.1';
 
 function seenKey(userId) {
   return SEEN_PREFIX + userId;
@@ -60,9 +59,9 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
       label: 'whats-new modal after older stored version',
     });
     expect(modal.querySelectorAll('.app-whats-new-release')).toHaveLength(1);
-    expect(modal.textContent).toContain('v0.4.0');
+    expect(modal.textContent).toContain('v0.9.0');
     expect(modal.textContent).toContain('Import-only tag rules and bulk tagging');
-    expect(modal.querySelector('[data-release-version="0.4.0"]')).toBeTruthy();
+    expect(modal.querySelector('[data-release-version="0.9.0"]')).toBeTruthy();
 
     env.click(modal.querySelector('#whats-new-close'));
     await env.waitFor(() => env.$('#whats-new-modal') === null, { label: 'whats-new closed' });
@@ -141,7 +140,7 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
       label: 'whats-new after recovery kit closes',
       timeout: 8000,
     });
-    expect(modal.textContent).toContain('v0.4.0');
+    expect(modal.textContent).toContain('v0.9.0');
   }, 40000);
 
   test('different session.version shows #update-banner; dismiss hides it; further version shows again; reload only on click', async () => {
@@ -163,7 +162,7 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
 
     const api = env.loader.load('api');
     const originalGet = api.session.get;
-    let serverVersion = '0.5.0';
+    let serverVersion = '0.9.1';
     api.session.get = function () {
       return originalGet().then(function (data) {
         data.version = serverVersion;
@@ -189,7 +188,7 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
     expect(env.$('#update-banner')).toBeNull();
     expect(reloadCalls).toBe(0);
 
-    serverVersion = '0.5.1';
+    serverVersion = '0.9.2';
     env.window.dispatchEvent(new env.window.Event('focus'));
     const nextBanner = await env.waitFor(() => env.$('#update-banner'), {
       label: 'banner for further version',
@@ -221,9 +220,21 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
     expect(releases.map((el) => el.getAttribute('data-release-version'))).toEqual([
       CURRENT_VERSION,
       PREVIOUS_VERSION,
-      OLDER_VERSION,
+      '0.8.0',
+      '0.7.0',
+      '0.6.0',
+      '0.5.0',
+      '0.4.0',
+      '0.3.0',
+      '0.2.0',
     ]);
     expect(modal.textContent).toContain('Import-only tag rules and bulk tagging');
+    expect(modal.textContent).toContain('Phone cards and menu polish');
+    expect(modal.textContent).toContain('Phone row menu stays hidden');
+    expect(modal.textContent).toContain('Session details dialog');
+    expect(modal.textContent).toContain('Mobile hold menus and layout fixes');
+    expect(modal.textContent).toContain('Compact mobile cards and account menu links');
+    expect(modal.textContent).toContain('Mobile and small-screen layout');
     expect(modal.textContent).toContain('About panel and footer links');
     expect(modal.textContent).toContain('Accounts and release notes');
 

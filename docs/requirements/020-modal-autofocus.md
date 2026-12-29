@@ -15,6 +15,10 @@
 > Superseded in part by: `037-import-only-tagging-and-bulk-tags.md` — the
 > reapply dialog is removed; the new `#bulk-tags-modal` is checkbox-only
 > (no-op, like the transaction tags editor).
+> Amended by: `039-mobile-interactions-and-layout-fixes.md` — an explicitly
+> `[data-autofocus]` `<button>` inside `.modal-footer` is usable as a focus
+> target (the Session details modal Close button); other `.modal-footer`
+> elements (e.g. a footer input) remain unusable.
 
 ## Summary & motivation
 
@@ -181,8 +185,9 @@ An element is **usable** when all are true:
   ancestor up to (but excluding) `modalEl`. The modal root's own attributes are
   ignored (e.g. `#recovery-kit-modal` keeps template `aria-hidden="true"` until
   Bootstrap shows it; `aria-hidden` alone is **not** a usability rejection);
-- it is not inside a `.modal-footer` (action buttons are not fields; harmless
-  for the selectors above but future-proof for `[data-autofocus]`);
+- it is not inside a `.modal-footer` — except an explicitly `[data-autofocus]`
+  `<button>` (amended by `039` for the Session details Close button; other
+  footer elements stay unusable);
 - `type="hidden"` inputs are excluded by `TEXT_FIELD_SELECTOR`.
 
 `focus(modalEl)` must not throw when `modalEl`/`document` is absent or when

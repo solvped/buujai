@@ -51,6 +51,7 @@ import {
 } from '../e2e/lib/seed.js';
 import { fixtureForDb, readEncryptedRecord } from '../browser/crypto-fixtures.js';
 import { ROOT } from '../e2e/lib/artifacts.js';
+import { createAmdLoader } from '../browser/amd.js';
 import { createFetchHandler } from '../../src/server/index.js';
 import { seedAuth } from '../helpers/auth.js';
 
@@ -667,6 +668,16 @@ describe('shot demo data', () => {
     return false;
   }
 
+  test('DEMO_USER_AGENT renders as the friendly Firefox on Linux label', () => {
+    const loader = createAmdLoader({
+      jsDir: path.join(ROOT, 'src/client/js'),
+      templatesDir: path.join(ROOT, 'src/client/templates'),
+      handlebars: { compile() { throw new Error('templates not needed'); } },
+    });
+    const { browserLabel } = loader.load('util/browser-label');
+    expect(browserLabel(DEMO_USER_AGENT)).toBe('Firefox on Linux');
+  });
+
   test('seedDemoData is deterministic and produces the documented demo shape', async () => {
     expect(DEMO_NOW).toBe('2026-03-15T09:30:00.000Z');
     expect(DEMO_SESSION_SIGNED_IN).toBe('2026-03-13T09:30:00.000Z');
@@ -1088,8 +1099,10 @@ describe('shot scene/route/script clock behaviour (fake browser)', () => {
       expect(during.user.created_at).toBe(DEMO_SESSION_SIGNED_IN);
       expect(during.user.last_active_at).toBe(DEMO_NOW);
       expect(browser.contexts).toHaveLength(1);
-      expect(browser.contexts[0].initScripts).toHaveLength(2);
+      expect(browser.contexts[0].initScripts).toHaveLength(3);
       expect(browser.contexts[0].initScripts[1].arg).toBe(DEMO_NOW);
+      expect(browser.contexts[0].initScripts[2].arg.key).toMatch(/^buujai\.seenRelease\.v1\.\d+$/);
+      expect(typeof browser.contexts[0].initScripts[2].arg.version).toBe('string');
       expect(fs.existsSync(path.join(dir, 'fixed-scene.png'))).toBe(true);
       expect(new Date().toISOString()).not.toBe(DEMO_NOW);
     } finally {
@@ -1135,7 +1148,10 @@ describe('shot scene/route/script clock behaviour (fake browser)', () => {
         expect(during.session.user_agent, mode).toBe('Unknown browser');
         expect(during.session.created_at, mode).not.toBe(DEMO_SESSION_SIGNED_IN);
         expect(during.session.last_seen_at, mode).not.toBe(DEMO_NOW);
-        expect(browser.contexts[0].initScripts, mode).toHaveLength(1);
+        expect(browser.contexts[0].initScripts, mode).toHaveLength(2);
+        expect(browser.contexts[0].initScripts[1].arg.key, mode).toMatch(
+          /^buujai\.seenRelease\.v1\.\d+$/
+        );
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
@@ -1177,7 +1193,10 @@ describe('shot scene/route/script clock behaviour (fake browser)', () => {
       expect(scriptSeen.session.user_agent).toBe('Unknown browser');
       expect(scriptSeen.session.created_at).not.toBe(DEMO_SESSION_SIGNED_IN);
       expect(scriptSeen.session.last_seen_at).not.toBe(DEMO_NOW);
-      expect(scriptBrowser.contexts[0].initScripts).toHaveLength(1);
+      expect(scriptBrowser.contexts[0].initScripts).toHaveLength(2);
+      expect(scriptBrowser.contexts[0].initScripts[1].arg.key).toMatch(
+        /^buujai\.seenRelease\.v1\.\d+$/
+      );
 
       let routeShotTime = null;
       const routeBrowser = createFakeBrowser((context) => {
@@ -1200,7 +1219,10 @@ describe('shot scene/route/script clock behaviour (fake browser)', () => {
       expect(routeShotTime).toBeGreaterThanOrEqual(before);
       expect(routeShotTime - before).toBeLessThan(60000);
       expect(routeShotTime).not.toBe(Date.parse(DEMO_NOW));
-      expect(routeBrowser.contexts[0].initScripts).toHaveLength(1);
+      expect(routeBrowser.contexts[0].initScripts).toHaveLength(2);
+      expect(routeBrowser.contexts[0].initScripts[1].arg.key).toMatch(
+        /^buujai\.seenRelease\.v1\.\d+$/
+      );
       expect(fs.existsSync(routeFile)).toBe(true);
       expect(new Date().toISOString()).not.toBe(DEMO_NOW);
     } finally {

@@ -18,6 +18,12 @@
 > bottom-right `partials/footer-links.hbs` icon group (What's new, About,
 > GitHub) on login/join and the sidebar, and full license texts are bundled
 > under `src/client/licenses/` for the About modal.
+> Revised by: `038-mobile-layout-refinements.md` — when signed in, the
+> footer-links group (What's new, About, GitHub source) now lives inside the
+> account dropdown menu on **all** widths (`partials/app-topbar.hbs`,
+> `li.app-account-footer-item`), not in the sidebar; `#nav-source-link` id
+> stays; `#auth-footer-links` stays at the bottom-right of `.auth-panel` on
+> login/join.
 > Revised by: `027-vendor-and-base-image-updates.md` — the vendored files under
 > `src/client/vendor/` are now **generated** (git-ignored) by
 > `scripts/sync-vendor.js` from the MIT-licensed npm packages declared as exact

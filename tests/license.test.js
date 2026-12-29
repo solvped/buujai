@@ -120,13 +120,15 @@ describe('024 license files', () => {
     }
 
     const nav = read('src/client/templates/partials/app-nav.hbs').trim();
-    expect(nav).toMatch(
-      /<\/nav>\s*\{\{>\s*footer-links\s+prefix="nav"\s+sourceId="nav-source-link"\}\}$/
-    );
+    expect(nav).not.toContain('footer-links');
     expect(nav).not.toContain('{{> source-link');
 
     const topbar = read('src/client/templates/partials/app-topbar.hbs');
-    expect(topbar).not.toContain('nav-whats-new');
+    const menu = /<ul class="dropdown-menu dropdown-menu-end">([\s\S]*?)<\/ul>/.exec(topbar);
+    expect(menu).toBeTruthy();
+    expect(menu[1].trim()).toMatch(
+      /<li><button[^>]*id="nav-settings-link"[^>]*>Settings<\/button><\/li>\s*<li><button[^>]*id="logout-button"[^>]*>Log out<\/button><\/li>\s*<li class="app-account-footer-item">\{\{>\s*footer-links\s+prefix="nav"\s+sourceId="nav-source-link"\}\}<\/li>$/
+    );
     expect(topbar).not.toContain('nav-whats-new-version');
   });
 
@@ -153,36 +155,38 @@ describe('024 license files', () => {
     expect(svgs).toEqual([]);
   });
 
-  test('app.css pins the footer group to the bottom-right and styles footer icons like the source link', () => {
+  test('app.css places footer links in the account menu at all widths and pins auth footer links bottom-right', () => {
     const css = read('src/client/css/app.css');
 
     const sidebar = rule(css, '\\.app-sidebar-host');
     expect(sidebar).toMatch(/display\s*:\s*flex/);
     expect(sidebar).toMatch(/flex-direction\s*:\s*column/);
 
-    const sidebarGroup = rule(
-      css,
-      '\\.app-sidebar-host\\s*>\\s*\\.app-footer-links,\\s*#nav-footer-links'
-    );
-    expect(sidebarGroup).toMatch(/margin-top\s*:\s*auto/);
-    expect(sidebarGroup).toMatch(/align-self\s*:\s*flex-end/);
-    expect(sidebarGroup).toMatch(/margin-right\s*:\s*0\.9rem/);
-    expect(sidebarGroup).not.toMatch(/margin-left\s*:/);
+    // 038: footer links are in the account dropdown at every width; no sidebar footer rules remain.
+    expect(css).not.toMatch(/\.app-sidebar-host\s*>\s*\.app-footer-links/);
 
-    const sidebarGroupBlocks = Array.from(
-      css.matchAll(
-        /\.app-sidebar-host\s*>\s*\.app-footer-links,\s*#nav-footer-links\s*\{([^}]*)\}/g
-      ),
-      (match) => match[1]
+    const accountItem = rule(css, '\\.app-account-footer-item');
+    expect(accountItem).toMatch(/margin-top\s*:\s*0\.25rem/);
+    expect(accountItem).toMatch(/padding-top\s*:\s*0\.25rem/);
+    expect(accountItem).toMatch(/border-top\s*:\s*1px\s+solid\s+var\(--buu-border\)/);
+
+    const accountGroup = rule(css, '\\.app-account-footer-item #nav-footer-links');
+    expect(accountGroup).toMatch(/margin\s*:\s*0/);
+    expect(accountGroup).toMatch(/align-self\s*:\s*auto/);
+    expect(accountGroup).toMatch(/justify-content\s*:\s*flex-start/);
+    expect(accountGroup).toMatch(/padding\s*:\s*0\.15rem\s+0\.35rem/);
+
+    const accountIcons = rule(
+      css,
+      '\\.app-account-footer-item \\.app-footer-icon,\\s*\\.app-account-footer-item \\.app-source-link'
     );
-    expect(sidebarGroupBlocks.length).toBeGreaterThanOrEqual(2);
-    for (const block of sidebarGroupBlocks) {
-      expect(block).not.toMatch(/align-self\s*:\s*center/);
-      expect(block).not.toMatch(/align-self\s*:\s*flex-start/);
-      expect(block).not.toMatch(/margin-left\s*:/);
-    }
-    const railBlock = sidebarGroupBlocks[sidebarGroupBlocks.length - 1];
-    expect(railBlock).toMatch(/margin-right\s*:\s*0\.35rem/);
+    expect(accountIcons).toMatch(/width\s*:\s*44px/);
+    expect(accountIcons).toMatch(/height\s*:\s*44px/);
+
+    // Base (all-widths) placement: the account-menu rules live outside any @media block.
+    const topLevel = css.replace(/@media\b[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
+    expect(rule(topLevel, '\\.app-account-footer-item')).toBeTruthy();
+    expect(rule(topLevel, '\\.app-account-footer-item #nav-footer-links')).toBeTruthy();
 
     const panel = rule(css, '\\.auth-panel');
     expect(panel).toMatch(/position\s*:\s*relative/);
@@ -223,7 +227,7 @@ describe('024 license files', () => {
     expect(css).not.toMatch(/\.auth-hero\s+\.app-source-link/);
   });
 
-  test('AGENTS.md has a License section with the AGPL-3.0-or-later and footer source-link convention', () => {
+  test('AGENTS.md has a License section with the AGPL-3.0-or-later and account-menu footer source-link convention', () => {
     const lines = read('AGENTS.md').split(/\r?\n/);
     const start = lines.findIndex((line) => line.trim() === '## License');
     expect(start).toBeGreaterThan(-1);
@@ -241,6 +245,11 @@ describe('024 license files', () => {
     expect(section).toContain('icon-only');
     expect(section).toContain('#icon-github');
     expect(section).toContain('.auth-panel');
-    expect(section.toLowerCase()).toContain('sidebar');
+    expect(section).toContain('account dropdown');
+    expect(section).toContain('partials/app-topbar.hbs');
+    expect(section).toContain('app-account-footer-item');
+    expect(section).toContain('sidebar/rail');
+    expect(section).toContain('shell-layout.js');
   });
+
 });

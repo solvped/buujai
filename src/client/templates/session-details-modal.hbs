@@ -1,0 +1,44 @@
+<div class="modal fade" id="session-details-modal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Session details</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <dl class="app-details-list" id="session-details-list">
+          <div class="app-details-row">
+            <dt>Browser</dt>
+            <dd>
+              <span class="app-details-browser" id="session-details-browser">{{this.browserLabel}}</span>
+              {{#if this.current}}
+                <span id="session-details-current" class="badge rounded-pill app-session-badge">This browser</span>
+              {{/if}}
+            </dd>
+          </div>
+          <div class="app-details-row">
+            <dt>User agent</dt>
+            <dd><code id="session-details-user-agent" class="app-details-code">{{this.userAgent}}</code></dd>
+          </div>
+          <div class="app-details-row">
+            <dt>Signed in</dt>
+            <dd id="session-details-created">{{this.createdAtDisplay}}</dd>
+          </div>
+          <div class="app-details-row">
+            <dt>Last active</dt>
+            <dd id="session-details-last-seen">{{this.lastSeenAtDisplay}}</dd>
+          </div>
+          {{#each extraRows}}
+            <div class="app-details-row app-details-row--extra">
+              <dt>{{this.label}}</dt>
+              <dd>{{this.value}}</dd>
+            </div>
+          {{/each}}
+        </dl>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" id="session-details-close" data-bs-dismiss="modal" data-autofocus>Close</button>
+      </div>
+    </div>
+  </div>
+</div>

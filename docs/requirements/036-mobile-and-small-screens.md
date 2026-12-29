@@ -2,6 +2,30 @@
 
 > Status: ready
 > Owner: javascript-architect
+> Amended by: `038-mobile-layout-refinements.md` — 038 supersedes these
+> clauses of this spec and wins on any difference: the Months **Count** row
+> and column are removed from both tables; `#nav-footer-links` renders inside
+> the account dropdown on **all** widths (no `shell-layout.js`, no sidebar
+> footer links, no footer-links include in `app-nav.hbs`); the phone bottom
+> bar is **icon-only** (`.app-nav-label` hidden at `≤ 575.98px`); stacked
+> `app-stack-table` rows are **compact content-driven grid cards** (no
+> `data-label` `::before` labels; per-table cell classes); phone row actions
+> open as a **floating popup** (`data-bs-display="static"` removed); clicking/
+> tapping a transaction row toggles selection at **all** widths (checkbox kept
+> at `≥ 768px`, hidden on stacked cards); sessions show a friendly
+> `browserLabel` instead of the raw user-agent string.
+> Amended by: `039-mobile-interactions-and-layout-fixes.md` — the 64px rail
+> now applies at `≤ 1499.98px` (full 248px sidebar at `≥ 1500px`); icon-only
+> inline row buttons apply `1001–1499.98px` while stacked cards (`≤ 1000px`)
+> use the "⋯" popup menu; hold/long-press on a stacked row opens that popup
+> and suppresses the browser context menu; the phone "⋯" toggle is visually
+> hidden (keyboard `:focus-visible` reveal); stacked-table wrappers use
+> `app-stack-responsive` (`overflow: visible`); hover is neutral
+> `--buu-surface-hover` on the card only (stacked cells reset `box-shadow`) vs
+> selected `--buu-accent-soft`; rules/redaction cards show labels and hide the
+> whole Enabled cell; phone stacked actions cell is absolute (amounts flush
+> right); monthly overview rows match the Transactions page spacing; phone
+> month rows use short month labels.
 
 ## Summary & motivation
 
@@ -883,11 +907,17 @@ colours except the existing shadow rgba pattern):
 
 `tests/browser/*.ui.test.js` additions to existing suites:
 
-- `tests/browser/ui-refresh.ui.test.js` and `reports.ui.test.js`: row-button
-  text assertions stay as they are (they now read `.app-action-label` text via
-  `textContent`); no changes required unless a selector used `.table` as a
-  direct child (none do). `report-chart` height is no longer inline — no
-  existing test asserts inline height.
+- `tests/browser/ui-refresh.ui.test.js`: row-button text assertions stay as
+  they are (they now read `.app-action-label` text via `textContent`), but its
+  "every button in the row" class check scopes to `.btn-group button` because
+  the spec-mandated `.app-row-menu-toggle` adds a button outside the group.
+  `tests/browser/reports.ui.test.js` needs no change (`.app-action-label` text
+  via `textContent`; no selector uses `.table` as a direct child). `report-chart`
+  height is no longer inline — no existing test asserts inline height.
+- Version-coupled tests are updated for the mandatory `0.4.0` bump (`032`):
+  `tests/release.test.js`, `tests/browser/release-notes.ui.test.js`,
+  `tests/browser/about.ui.test.js` (release list/current version) and
+  `tests/e2eHarness.test.js` (`mobile-layout` scenario id).
 - Existing `tests/license.test.js`, `about.test.js`, `uiTokens.test.js`
   assertions must keep passing without edits; if the CSS restructuring requires
   moving lines, keep every regex-matched block intact.

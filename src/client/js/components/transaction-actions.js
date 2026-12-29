@@ -11,11 +11,12 @@ define([
   '../util/toast',
   './tag-chips',
   './date-picker',
+  './row-actions',
   './modal-focus',
   'bootstrap',
   'hbs!templates/transaction-edit-modal',
   'hbs!templates/transaction-delete-modal',
-], function (store, accountSettings, transactionsUtil, money, calendar, toast, tagChips, datePicker, modalFocus, bootstrap, editTpl, deleteTpl) {
+], function (store, accountSettings, transactionsUtil, money, calendar, toast, tagChips, datePicker, rowActions, modalFocus, bootstrap, editTpl, deleteTpl) {
   'use strict';
 
   /** @param {unknown} value @returns {string} */
@@ -237,6 +238,7 @@ define([
         if (transaction) openDeleteModal(transaction);
       });
     });
+    rowActions.wire(opts.root);
   }
 
   return { bindRowActions: bindRowActions };

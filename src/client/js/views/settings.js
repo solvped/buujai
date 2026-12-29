@@ -19,13 +19,16 @@ define([
   '../components/step-up',
   '../components/passkey-waiting',
   '../components/recovery-codes-modal',
+  '../components/row-actions',
   '../components/modal-focus',
   '../util/theme',
+  '../util/browser-label',
   'bootstrap',
   'hbs!templates/settings',
   'hbs!templates/forget-device-modal',
   'hbs!templates/session-revoke-modal',
   'hbs!templates/session-forget-modal',
+  'hbs!templates/session-details-modal',
   'hbs!templates/delete-data-modal',
   'hbs!templates/delete-account-modal',
   'hbs!templates/passkey-add-modal',
@@ -46,13 +49,16 @@ define([
   stepUp,
   passkeyWaiting,
   recoveryCodesModal,
+  rowActions,
   modalFocus,
   theme,
+  browserLabelUtil,
   bootstrap,
   settingsTpl,
   forgetDeviceTpl,
   sessionRevokeTpl,
   sessionForgetTpl,
+  sessionDetailsTpl,
   deleteDataTpl,
   deleteAccountTpl,
   passkeyAddTpl,
@@ -170,10 +176,12 @@ define([
     var settings = accountSettings.get();
     var themePref = theme.getPreference();
     var sessions = state.sessions.map(function (item) {
+      var userAgent = item.userAgent || 'Unknown browser';
       return {
         id: item.id,
         current: !!item.current,
-        userAgent: item.userAgent || 'Unknown browser',
+        userAgent: userAgent,
+        browserLabel: browserLabelUtil.browserLabel(userAgent),
         createdAt: item.createdAt,
         lastSeenAt: item.lastSeenAt,
         createdAtDisplay: format.formatDateTime(item.createdAt),
@@ -385,6 +393,26 @@ define([
           });
       });
     });
+  }
+
+  function openSessionDetailsModal(target) {
+    showModal(
+      sessionDetailsTpl,
+      {
+        browserLabel: browserLabelUtil.browserLabel(target.userAgent || 'Unknown browser'),
+        userAgent: target.userAgent || 'Unknown browser',
+        createdAtDisplay: format.formatDateTime(target.createdAt),
+        lastSeenAtDisplay: format.formatDateTime(target.lastSeenAt),
+        current: !!target.current,
+        extraRows: [], // future: push { label: 'IP address', value: ... } when provided
+      },
+      function (modalEl, modal) {
+        var closeBtn = modalEl.querySelector('#session-details-close');
+        if (closeBtn) closeBtn.addEventListener('click', function () { modal.hide(); });
+        var x = modalEl.querySelector('.btn-close');
+        if (x) x.addEventListener('click', function () { modal.hide(); });
+      }
+    );
   }
 
   function openForgetModal() {
@@ -1198,6 +1226,12 @@ define([
       var id = row.getAttribute('data-session-id');
       var target = findSession(id);
       if (!target) return;
+      var details = row.querySelector('[data-action="session-details"]');
+      if (details) {
+        details.addEventListener('click', function () {
+          openSessionDetailsModal(target);
+        });
+      }
       var signout = row.querySelector('[data-action="signout"]');
       if (signout) {
         signout.addEventListener('click', function () {
@@ -1240,6 +1274,7 @@ define([
         });
       }
     });
+    rowActions.wire(el);
   }
 
   function mount(container) {

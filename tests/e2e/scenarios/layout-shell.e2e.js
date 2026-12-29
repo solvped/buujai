@@ -28,6 +28,7 @@ export default {
       amountMinor: -8900,
     });
 
+    await page.setViewportSize({ width: 1500, height: 800 });
     await ctx.open('#/reports/2026');
     await ctx.waitFor(page.locator('#app-nav'), 'app sidebar shell', { timeout: 15000 });
     await ctx.waitFor(page.locator('#app'), 'app content root', { timeout: 15000 });
@@ -62,7 +63,7 @@ export default {
     assert.equal(styles.bodyBackground, 'rgb(244, 245, 247)', 'body background is token-derived');
     assert.ok(
       styles.noOverflow,
-      'no horizontal overflow at 1280x800 (scrollWidth ' + styles.scrollWidth + ' vs innerWidth ' + styles.innerWidth + ')'
+      'no horizontal overflow at 1500x800 (scrollWidth ' + styles.scrollWidth + ' vs innerWidth ' + styles.innerWidth + ')'
     );
 
     const vendor = await page.evaluate(
