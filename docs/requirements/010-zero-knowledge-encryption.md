@@ -1180,15 +1180,18 @@ methods are `api.session.*`, `api.vault.*`, `api.records.*`,
   `<div id="import-view" class="app-import app-content">` with `#import-alert`
   first, then stepper + `#import-step`, then `#import-modals`; no locked/
   corrupt cards or vault loading step. The wizard always renders File step.
-- Same DOM ids/flows as `001`/`009`: `#file-input` / file drop, Map step
-  options/headers/mapping/preview, preview table, commit/result step.
+- Same DOM ids/flows as `001`/`009`, refined by `041`: `#file-input` / file
+  drop, separate Map step (File format, Column mapping, Header row cards with
+  `#to-preview`) and Preview step (preview table with `#back-to-map`,
+  `#commit-button`), commit/result step (no report/transactions links; wizard
+  resets to File after Done).
 - All parsing, structure detection, record cells lookup, preview, redaction,
   duplicate detection, tag matching and commit are local. No
   `api.imports.*` requests; the file content never leaves browser memory.
 - Commit creates encrypted `transaction` records (and one `import_batch`
   record) via chunked `/api/records/batch`; on failure rolls back written
-  records best-effort and shows the error. Existing result fields/copy and
-  `reportYear` navigation link behavior stay.
+  records best-effort and shows the error. Result summary fields/copy stay;
+  the `reportYear` navigation link is removed by `041`.
 
 #### Other views
 

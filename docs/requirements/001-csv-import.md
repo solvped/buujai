@@ -17,6 +17,11 @@
 > entirely into the browser; all `/api/imports*` endpoints and server-side
 > import services are removed. Domain semantics/validation/warnings stay as
 > specified here; only storage and execution location change.
+> Superseded in part by: `041-import-wizard-refinements.md` — separate Map and
+> Preview steps with `#to-preview` / `#back-to-map`, three-card Map layout, no
+> `#opt-header-row` (header radio list limited to the first 10 records), rows
+> above the selected header hidden and excluded from counts/errors, Done step
+> without `Transactions`/`Yearly report` links, and wizard reset after Done.
 
 ## Summary & motivation
 
