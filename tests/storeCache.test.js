@@ -64,12 +64,12 @@ async function insertEncrypted(harness, recordId, payload) {
 }
 
 function tagPayload(name, over = {}) {
-  return { v: 1, kind: 'tag', name, color: '#198754', createdAt: STAMP, ...over };
+  return { v: 2, kind: 'tag', name, color: '#198754', createdAt: STAMP, ...over };
 }
 
 function rulePayload(tagId, over = {}) {
   return {
-    v: 1,
+    v: 2,
     kind: 'tag_rule',
     tagId,
     match: 'contains',
@@ -86,7 +86,7 @@ function rulePayload(tagId, over = {}) {
 
 function txPayload(over = {}) {
   return {
-    v: 1,
+    v: 2,
     kind: 'transaction',
     occurredOn: '2026-03-01',
     title: 'REWE',
@@ -94,6 +94,7 @@ function txPayload(over = {}) {
     currency: 'EUR',
     fingerprint: FP,
     source: 'manual',
+    comment: '',
     importBatchId: null,
     sourceRow: null,
     tags: [],
@@ -104,7 +105,7 @@ function txPayload(over = {}) {
 
 function batchPayload(over = {}) {
   return {
-    v: 1,
+    v: 2,
     kind: 'import_batch',
     filename: 'statement.csv',
     byteSize: 120,
@@ -227,7 +228,7 @@ describe('store cache reads and read-only views', () => {
         createdAt: STAMP,
       });
       expect(newTagView).toBe(store.get(newTagView.id));
-      expect(newTagView).toEqual({ id: newTagView.id, v: 1, kind: 'tag', name: 'New cached tag', color: '#123456', createdAt: STAMP });
+      expect(newTagView).toEqual({ id: newTagView.id, v: 2, kind: 'tag', name: 'New cached tag', color: '#123456', createdAt: STAMP });
       const tagsAfter = store.getAll('tag');
       expect(tagsAfter[tagsAfter.length - 1]).toBe(newTagView);
       expect(tagsAfter[0]).toBe(tagBefore);
@@ -350,7 +351,7 @@ describe('store cache writes, validation and rollback', () => {
       const recordList = await store.saveRecords([
         { kind: 'import_batch', id: id(0xbeef0010), payload: batchPayload({ filename: 'a.csv' }) },
         { kind: 'transaction', id: id(0xbeef0011), payload: txPayload({ title: 'Batch tx' }) },
-        { kind: 'redaction_rule', id: id(0xbeef0012), payload: { v: 1, kind: 'redaction_rule', match: 'word', pattern: 'Beta', caseSensitive: false, flags: null, replacement: '***', position: 100, createdAt: STAMP, updatedAt: STAMP } },
+        { kind: 'redaction_rule', id: id(0xbeef0012), payload: { v: 2, kind: 'redaction_rule', match: 'word', pattern: 'Beta', caseSensitive: false, flags: null, replacement: '***', position: 100, createdAt: STAMP, updatedAt: STAMP } },
       ]);
       expect(recordList).toEqual({ put: 3, deleted: 0 });
       expect(store.get(id(0xbeef0011)).title).toBe('Batch tx');
@@ -559,7 +560,7 @@ describe('store load ordering, phase stats and concurrency', () => {
           'INSERT OR REPLACE INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)'
         )
         .run(harness.auth.userId, id1, Buffer.from('123456789012').toString('base64'), Buffer.from('not-a-valid-ciphertext').toString('base64'), STAMP);
-      await insertEncrypted(harness, id2, tagPayload('newer', { v: 2 }));
+      await insertEncrypted(harness, id2, tagPayload('newer', { v: 3 }));
       let caught = null;
       try {
         await store.load(harness.fixture.dekKey);
@@ -581,7 +582,7 @@ describe('store load ordering, phase stats and concurrency', () => {
       await freshHarnessWithNoRecords(harness);
       const id1 = '0'.repeat(31) + '1';
       const id2 = '0'.repeat(31) + '2';
-      await insertEncrypted(harness, id1, tagPayload('newer', { v: 2 }));
+      await insertEncrypted(harness, id1, tagPayload('newer', { v: 3 }));
       harness.db
         .query(
           'INSERT OR REPLACE INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)'

@@ -93,6 +93,7 @@ describe('010 legacy snapshot migration mapping', () => {
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id).toMatch(/^[0-9a-f]{32}$/);
     records.validateAll(result.records);
+    expect(result.records.every((record) => record.payload.v === 2)).toBe(true);
 
     const byKind = {};
     for (const rec of result.records) {
@@ -114,6 +115,8 @@ describe('010 legacy snapshot migration mapping', () => {
 
     expect(byKind.transaction).toHaveLength(2);
     const firstTx = byKind.transaction.find((r) => r.payload.title === 'REWE Einkauf').payload;
+    expect(firstTx.comment).toBe('');
+    expect(firstTx.v).toBe(2);
     expect(firstTx.importBatchId).toBe(batchIds[0]);
     expect(firstTx.sourceRow).toBe(14);
     expect(firstTx.fingerprint).toBe('a'.repeat(64));

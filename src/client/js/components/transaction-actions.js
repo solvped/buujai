@@ -68,6 +68,7 @@ define([
       var dateValue = String(modalEl.querySelector('#edit-occurred-on').value || '');
       var titleValue = String(modalEl.querySelector('#edit-title').value || '');
       var amountValue = String(modalEl.querySelector('#edit-amount').value || '');
+      var commentValue = String(modalEl.querySelector('#edit-comment').value || '');
       if (errorEl) errorEl.innerHTML = '';
       if (titleValue.trim() === '') {
         showEditError(errorEl, 'Title is required');
@@ -98,17 +99,31 @@ define([
         showEditError(errorEl, 'Transaction not found');
         return;
       }
-      transactionsUtil
-        .updateTransaction(
+      function resetEditBusy() {
+        editBusy = false;
+        if (submit) submit.disabled = false;
+        var spinner = submit ? submit.querySelector('.spinner-border') : null;
+        if (spinner) spinner.remove();
+      }
+      var updatedPromise;
+      try {
+        updatedPromise = transactionsUtil.updateTransaction(
           current,
           {
             occurredOn: dateValue.trim(),
             title: titleValue.trim(),
             amountMinor: parsed.minor,
+            comment: commentValue,
           },
           new Date().toISOString(),
           currency
-        )
+        );
+      } catch (err) {
+        resetEditBusy();
+        showEditError(errorEl, err && err.message ? err.message : 'Could not update transaction');
+        return;
+      }
+      updatedPromise
         .then(function (updated) {
           return store.save('transaction', updated);
         })
@@ -119,10 +134,7 @@ define([
           notifyChanged({ kind: 'updated', id: transaction.id });
         })
         .catch(function (err) {
-          editBusy = false;
-          if (submit) submit.disabled = false;
-          var spinner = submit ? submit.querySelector('.spinner-border') : null;
-          if (spinner) spinner.remove();
+          resetEditBusy();
           showEditError(errorEl, err && err.message ? err.message : 'Could not update transaction');
         });
     }
@@ -130,18 +142,22 @@ define([
     function openEditModal(transaction) {
       editBusy = false;
       var amountText = money.minorToInput(transaction.amountMinor, accountSettings.get().currency);
+      var commentText = transaction.comment || '';
       container.innerHTML = editTpl({
         occurredOn: transaction.occurredOn,
         title: transaction.title,
         amount: amountText,
+        comment: commentText,
       });
       var modalEl = container.firstElementChild;
       var dateInput = modalEl.querySelector('#edit-occurred-on');
       var titleInput = modalEl.querySelector('#edit-title');
       var amountInput = modalEl.querySelector('#edit-amount');
+      var commentInput = modalEl.querySelector('#edit-comment');
       if (dateInput) dateInput.value = transaction.occurredOn;
       if (titleInput) titleInput.value = transaction.title;
       if (amountInput) amountInput.value = amountText;
+      if (commentInput) commentInput.value = commentText;
       var modal = new bootstrap.Modal(modalEl);
       var picker = datePicker.attach(modalEl);
       modalEl.addEventListener('hidden.bs.modal', function () {
@@ -153,6 +169,13 @@ define([
       var form = modalEl.querySelector('#transaction-edit-form');
       if (form) {
         form.addEventListener('submit', function (event) {
+          event.preventDefault();
+          submitEdit(modalEl, modal, transaction);
+        });
+        form.addEventListener('keydown', function (event) {
+          if (event.key !== 'Enter') return;
+          var target = event.target;
+          if (!target || target.tagName !== 'INPUT') return;
           event.preventDefault();
           submitEdit(modalEl, modal, transaction);
         });

@@ -655,7 +655,7 @@ describe('010 trusted device & vault lifecycle', () => {
     const id = clientCrypto.generateRecordId();
     const envelope = await clientCrypto.encryptRecord(
       id,
-      { v: 2, kind: 'tag', name: 'Future', color: '#198754', createdAt: now },
+      { v: 3, kind: 'tag', name: 'Future', color: '#198754', createdAt: now },
       fixture.dekKey
     );
     const db2Owner = db2.query('SELECT id FROM users ORDER BY id LIMIT 1').get().id;

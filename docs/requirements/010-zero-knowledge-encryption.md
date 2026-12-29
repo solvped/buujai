@@ -64,6 +64,14 @@
 > corrupt/unsupported cards unchanged). Password accounts keep the old
 > login/unlock flow until opt-in. Read `023` as authoritative for passkey
 > login/vault flows.
+>
+> **Superseded in part by `040-transaction-comments`** — the decrypted record
+> payload version advances from `1` to `2` (`records.RECORD_FORMAT_VERSION`,
+> `upgrades.CURRENT_RECORD_VERSION` and `crypto.RECORD_FORMAT_VERSION` are all
+> `2`); `RECORD_UPGRADES[1]` upgrades every v1 record kind to v2 and adds
+> `comment: ''` to v1 transactions. `RECORD_AAD_PREFIX` stays
+> `buujai-record-v1:` and the vault version stays `3`. Read `040` as
+> authoritative for transaction comments and the v1 → v2 upgrade.
 
 ## Summary & motivation
 

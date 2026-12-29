@@ -52,7 +52,7 @@ define(['text', 'handlebars'], function (text, Handlebars) {
       text.load(name, req, function (source) {
         var fn = cache[name];
         if (!fn) {
-          fn = Handlebars.compile(source);
+          fn = Handlebars.compile(source, { preventIndent: true });
           cache[name] = fn;
           Handlebars.registerPartial(partialName(name), fn);
         }

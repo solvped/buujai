@@ -60,7 +60,7 @@ export function createAmdLoader(opts) {
 
     const file = path.join(templatesDir, filename);
     const source = fs.readFileSync(file, 'utf8');
-    const fn = handlebars.compile(source);
+    const fn = handlebars.compile(source, { preventIndent: true });
     templateCache.set(key, fn);
     loadedTemplates.push(filename);
     handlebars.registerPartial(path.posix.basename(filename, '.hbs'), fn);

@@ -614,6 +614,7 @@ define([
         id: tx.id,
         occurredOn: tx.occurredOn,
         title: tx.title,
+        comment: tx.comment || '',
         amountDisplay: money.formatMinor(tx.amountMinor, data.currency),
         income: tx.amountMinor > 0,
         tags: tx.tags,

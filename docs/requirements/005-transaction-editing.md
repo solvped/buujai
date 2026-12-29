@@ -23,6 +23,11 @@
 > a transaction title (and scrubbing titles) no longer re-evaluates rule tags;
 > `applySetTags` replaces the whole tag set (rule-sourced tags are editable);
 > the transactions list gains a bulk tag modal with tri-state checkboxes.
+> Superseded in part by: `040-transaction-comments` — the editable transaction
+> fields gain an optional encrypted `comment` (0–2000 characters, stored on the
+> v2 transaction record, edited in `#transaction-edit-modal` and shown as a
+> clamped excerpt under the title in transaction tables); copy paths and title
+> edits preserve it, and title edits still never re-evaluate tags.
 
 ## Summary & motivation
 

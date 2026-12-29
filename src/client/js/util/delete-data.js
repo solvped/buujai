@@ -3,7 +3,7 @@
  * 017). Computes deletes/puts from the pre-delete record snapshot; never
  * touches `account_settings`.
  */
-define(function () {
+define(['./upgrades'], function (upgrades) {
   'use strict';
 
   function clone(value) {
@@ -101,7 +101,7 @@ define(function () {
         puts.push({
           id: tx.id,
           kind: 'transaction',
-          payload: Object.assign({ v: 1, kind: 'transaction' }, payload),
+          payload: Object.assign({ v: upgrades.CURRENT_RECORD_VERSION, kind: 'transaction' }, payload),
         });
       }
     });

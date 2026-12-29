@@ -2,14 +2,14 @@
  * Deterministic synthetic dataset generator for the 013 benchmarks.
  *
  * Pure AMD module: no crypto, no api, no DOM, no `Math.random()`. Payloads are
- * shaped exactly like decrypted v1 records (`{ v: 1, kind, ...fields }`) so the
+ * shaped exactly like decrypted v2 records (`{ v: 2, kind, ...fields }`) so the
  * bench can encrypt them with the real record codec and validate them with the
  * real `util/records` module.
  */
 define(['./profiles'], function (profiles) {
   'use strict';
 
-  var RECORD_VERSION = 1;
+  var RECORD_VERSION = 2;
   var KINDS = ['tag', 'tag_rule', 'transaction', 'redaction_rule', 'import_batch'];
   var END_YEAR = 2026;
   var TIMESTAMP_CUTOFF = '2026-12-01T00:00:00.000Z';
@@ -456,6 +456,7 @@ define(['./profiles'], function (profiles) {
           title: title,
           amountMinor: amountMinor,
           currency: makeCurrency(prng),
+          comment: '',
           fingerprint: fingerprint(prng),
           source: source,
           importBatchId: source === 'csv' ? pick(prng, batchIds) : null,

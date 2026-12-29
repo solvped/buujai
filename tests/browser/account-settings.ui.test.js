@@ -607,7 +607,7 @@ describe('017 password change — browser acceptance', () => {
     );
     const newDek = await clientCrypto.unwrapDek(newVault, newKek);
     const probeId = clientCrypto.generateRecordId();
-    const probePayload = { v: 1, kind: 'tag', name: 'probe', color: '#198754', createdAt: new Date().toISOString() };
+    const probePayload = { v: 2, kind: 'tag', name: 'probe', color: '#198754', createdAt: new Date().toISOString() };
     const probeEnv = await clientCrypto.encryptRecord(probeId, probePayload, env.fixture.dekKey);
     expect(await clientCrypto.decryptRecord(probeId, probeEnv, newDek)).toEqual(probePayload);
 
@@ -748,6 +748,7 @@ describe('017 delete data & delete account — browser acceptance', () => {
       occurredOn: YEAR + '-03-05',
       title: 'Secret Title',
       amountMinor: -1000,
+      comment: 'keep my note',
       tags: [
         { tagId: tag, source: 'rule', createdAt: new Date().toISOString() },
         { tagId: manualTag, source: 'manual', createdAt: new Date().toISOString() },
@@ -878,6 +879,8 @@ describe('017 delete data & delete account — browser acceptance', () => {
     expect(tagsStore.getAll('tag_rule')).toHaveLength(0);
     expect(tagsStore.getAll('transaction')).toHaveLength(2);
     for (const tx of tagsStore.getAll('transaction')) expect(tx.tags).toEqual([]);
+    expect(tagsStore.getAll('transaction').some((tx) => tx.comment === 'keep my note')).toBe(true);
+    expect(tagsStore.getAll('transaction').every((tx) => tx.v === 2)).toBe(true);
     expect(tagsEnv.loader.load('util/records').validateAll(tagsStore.getAll())).toBe(true);
 
     // Tag rules selected alone: manual assignments remain.
@@ -904,6 +907,8 @@ describe('017 delete data & delete account — browser acceptance', () => {
     const keptTx = rulesStore.get(manualTx);
     expect(keptTx.tags).toHaveLength(1);
     expect(keptTx.tags[0].source).toBe('manual');
+    expect(keptTx.comment).toBe('');
+    expect(keptTx.v).toBe(2);
 
     // Import history selected: batches removed and links nulled; sourceRow kept.
     const importSetup = await seedDeleteDb();
@@ -921,7 +926,9 @@ describe('017 delete data & delete account — browser acceptance', () => {
     for (const tx of importStore.getAll('transaction')) {
       expect(tx.importBatchId).toBeNull();
       expect([7, 8]).toContain(tx.sourceRow);
+      expect(tx.v).toBe(2);
     }
+    expect(importStore.getAll('transaction').some((tx) => tx.comment === 'keep my note')).toBe(true);
     expect(importEnv.loader.load('util/records').validateAll(importStore.getAll())).toBe(true);
 
     // Redaction rules selected: only redaction rules removed.

@@ -181,7 +181,7 @@ describe('tag rule matching helpers', () => {
     res.rules.forEach((r, index) => {
       expect(r.priority).toBe((index + 1) * 100);
       const payload = {
-        v: 1,
+        v: 2,
         kind: 'tag_rule',
         tagId: TAG1,
         match: r.match,
@@ -217,6 +217,39 @@ describe('tag rule module exports', () => {
 });
 
 describe('tag merge helper', () => {
+  test('preserves transaction comments and v2 payload fields during merge', () => {
+    const transactions = [
+      {
+        ...tx('t1', 'REWE', [[TAG1, 'rule']]),
+        v: 2,
+        comment: 'keep this note',
+      },
+    ];
+    const dry = mergeTagState({
+      transactions,
+      tags: TAGS,
+      rules: [rule({ tagId: TAG1 })],
+      sourceId: TAG1,
+      targetId: TAG2,
+      dryRun: true,
+      now: NOW,
+    });
+    expect(dry.transactions[0].comment).toBe('keep this note');
+    expect(dry.transactions[0].v).toBe(2);
+    const applied = mergeTagState({
+      transactions,
+      tags: TAGS,
+      rules: [rule({ tagId: TAG1 })],
+      sourceId: TAG1,
+      targetId: TAG2,
+      dryRun: false,
+      now: NOW,
+    });
+    expect(applied.transactions[0].comment).toBe('keep this note');
+    expect(applied.transactions[0].v).toBe(2);
+    expect(transactions[0].comment).toBe('keep this note');
+  });
+
   test('moves/collapses assignments, repoints/dedupes rules and deletes source in dry-run and apply', () => {
     const transactions = [
       tx('t1', 'A', [[TAG1, 'manual']]),

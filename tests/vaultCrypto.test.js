@@ -66,6 +66,8 @@ describe('010 vault crypto — key hierarchy', () => {
     expect(crypto.SECRET_KEY_BYTES).toBe(16);
     expect(crypto.DEK_BYTES).toBe(32);
     expect(crypto.IV_BYTES).toBe(12);
+    expect(crypto.RECORD_FORMAT_VERSION).toBe(2);
+    expect(crypto.RECORD_AAD_PREFIX).toBe('buujai-record-v1:');
   });
 
   test('deriveKek equals independently computed 2SKD key and is non-extractable', async () => {
@@ -107,7 +109,7 @@ describe('010 vault crypto — key hierarchy', () => {
     const dekKey = await crypto.unwrapDek(envelope, kek);
     expect(dekKey.extractable).toBe(false);
     expect(dekKey.algorithm.name).toBe('AES-GCM');
-    const ct = await crypto.encryptRecord('0123456789abcdef0123456789abcdef', { v: 1, kind: 'tag' }, dekKey);
+    const ct = await crypto.encryptRecord('0123456789abcdef0123456789abcdef', { v: 2, kind: 'tag' }, dekKey);
     expect(ct.ciphertext.length).toBeGreaterThan(0);
 
     const wrongPassword = await crypto.deriveKek('wrong password', EMAIL, envelope.salt, envelope.iterations, envelope.secretKey);
@@ -190,7 +192,7 @@ describe('010 vault crypto — records & trusted device', () => {
     const kek = await crypto.deriveKek(PASSWORD, EMAIL, envelope.salt, envelope.iterations, envelope.secretKey);
     const dekKey = await crypto.unwrapDek(envelope, kek);
     const id = crypto.generateRecordId();
-    const payload = { v: 1, kind: 'tag', name: 'secret-tag', color: '#198754', createdAt: new Date().toISOString() };
+    const payload = { v: 2, kind: 'tag', name: 'secret-tag', color: '#198754', createdAt: new Date().toISOString() };
     const a = await crypto.encryptRecord(id, payload, dekKey);
     const b = await crypto.encryptRecord(id, payload, dekKey);
     expect(a.iv).not.toBe(b.iv);
@@ -240,7 +242,7 @@ describe('010 vault crypto — records & trusted device', () => {
     expect(dekKey.extractable).toBe(false);
     expect(dekKey.algorithm.name).toBe('AES-GCM');
     const id = crypto.generateRecordId();
-    const enc = await crypto.encryptRecord(id, { v: 1, kind: 'tag', name: 'x' }, dekKey);
+    const enc = await crypto.encryptRecord(id, { v: 2, kind: 'tag', name: 'x' }, dekKey);
     expect((await crypto.decryptRecord(id, enc, dekKey)).name).toBe('x');
 
     await expect(crypto.unwrapLegacyTrustedDek(record, 'f'.repeat(64))).rejects.toBeTruthy();
@@ -316,7 +318,7 @@ describe('010 vault crypto — records & trusted device', () => {
 
     // Existing record ciphertext still decrypts with the re-wrapped DEK.
     const id = crypto.generateRecordId();
-    const payload = { v: 1, kind: 'tag', name: 'existing', color: '#198754', createdAt: new Date().toISOString() };
+    const payload = { v: 2, kind: 'tag', name: 'existing', color: '#198754', createdAt: new Date().toISOString() };
     const env = await crypto.encryptRecord(id, payload, envelope.dekKey);
     expect(await crypto.decryptRecord(id, env, newDek)).toEqual(payload);
   });

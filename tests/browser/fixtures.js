@@ -226,6 +226,7 @@ export async function seedTransaction(target, opts) {
     title: tx.title,
     amountMinor: tx.amountMinor,
     currency: tx.currency,
+    comment: tx.comment === undefined ? '' : tx.comment,
     fingerprint,
     source: tx.source === 'manual' ? 'manual' : 'csv',
     importBatchId: tx.importBatchId === undefined ? null : tx.importBatchId,
@@ -233,11 +234,14 @@ export async function seedTransaction(target, opts) {
     tags: tx.tags || [],
     createdAt: tx.createdAt || now(),
   };
+  const seedOpts = {};
+  if (tx.userId !== undefined) seedOpts.userId = tx.userId;
+  if (tx.version !== undefined) seedOpts.version = tx.version;
   return seedRecord(
     target,
     'transaction',
     fields,
-    tx.userId !== undefined ? { userId: tx.userId } : undefined
+    Object.keys(seedOpts).length ? seedOpts : undefined
   );
 }
 

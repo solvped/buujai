@@ -2,7 +2,7 @@
  * Legacy (plaintext tables + v2 redaction vault) -> v3 encrypted record mapping.
  * Pure mapping used by the vault migration flow; no network/server calls.
  */
-define(['./crypto', './redaction', './records', './import'], function (crypto, redaction, records, importUtil) {
+define(['./crypto', './redaction', './records', './import', './upgrades'], function (crypto, redaction, records, importUtil, upgrades) {
   'use strict';
 
   var FINGERPRINT_RE = /^[0-9a-f]{64}$/;
@@ -83,7 +83,7 @@ define(['./crypto', './redaction', './records', './import'], function (crypto, r
       mapped.push({
         id: id,
         payload: {
-          v: 1,
+          v: upgrades.CURRENT_RECORD_VERSION,
           kind: 'tag',
           name: tag.name,
           color: tag.color || '#6c757d',
@@ -97,7 +97,7 @@ define(['./crypto', './redaction', './records', './import'], function (crypto, r
       batchMap[idKey(batch.id)] = id;
       var status = batch.status === 'committed' ? 'committed' : 'discarded';
       var payload = {
-        v: 1,
+        v: upgrades.CURRENT_RECORD_VERSION,
         kind: 'import_batch',
         filename: batch.filename,
         byteSize: Number.isInteger(batch.byteSize) ? batch.byteSize : 0,
@@ -123,7 +123,7 @@ define(['./crypto', './redaction', './records', './import'], function (crypto, r
       mapped.push({
         id: id,
         payload: {
-          v: 1,
+          v: upgrades.CURRENT_RECORD_VERSION,
           kind: 'tag_rule',
           tagId: tagId,
           match: rule.match,
@@ -178,12 +178,13 @@ define(['./crypto', './redaction', './records', './import'], function (crypto, r
           mapped.push({
             id: id,
             payload: {
-              v: 1,
+              v: upgrades.CURRENT_RECORD_VERSION,
               kind: 'transaction',
               occurredOn: tx.occurredOn,
               title: tx.title,
               amountMinor: tx.amountMinor,
               currency: tx.currency,
+              comment: '',
               fingerprint: fp,
               source: tx.source === 'manual' ? 'manual' : 'csv',
               importBatchId: importBatchId,
@@ -207,7 +208,7 @@ define(['./crypto', './redaction', './records', './import'], function (crypto, r
             var ruleRecords = legacy.rules.map(function (rule, index) {
               var id = newId(used);
               var payload = {
-                v: 1,
+                v: upgrades.CURRENT_RECORD_VERSION,
                 kind: 'redaction_rule',
                 match: rule.match,
                 pattern: rule.pattern,
@@ -232,7 +233,7 @@ define(['./crypto', './redaction', './records', './import'], function (crypto, r
         mapped.push({
           id: settingsId,
           payload: {
-            v: 1,
+            v: upgrades.CURRENT_RECORD_VERSION,
             kind: 'account_settings',
             currency: 'CAD',
             idleTimeoutMinutes: 30,

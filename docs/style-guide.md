@@ -193,7 +193,13 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   on phones the actions cell is absolutely positioned so amounts align flush
   right). Hover highlights only the card `tr` with neutral
   `--buu-surface-hover`; cells reset `box-shadow` (no dark label/amount/date
-  highlight); selected cards use `--buu-accent-soft` + accent border. Monthly
+  highlight); selected cards use `--buu-accent-soft` + accent border.
+  **Transaction comment excerpt (`040`):** `.app-transaction-comment` sits
+  inside `.app-cell-title` under the title, uses `--buu-muted`,
+  `font-weight: 400`, smaller text, `white-space: pre-line`, a two-line
+  `-webkit-line-clamp` with hidden overflow and `overflow-wrap: anywhere`;
+  render it only for a non-empty comment with `data-comment-for="<id>"` and
+  the full text in `title`, with no extra label. Monthly
   overview transaction rows match the Transactions page card spacing
   (`.app-stack-table.table-sm` cell padding reset). Empty `td[colspan]` rows
   render centred as borderless cards and never highlight. Do not duplicate row

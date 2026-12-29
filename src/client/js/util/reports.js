@@ -433,6 +433,7 @@ define(['./format'], function (format) {
         title: tx.title,
         amountMinor: tx.amountMinor,
         currency: tx.currency,
+        comment: tx.comment || '',
         tags: transactionTagsView(tx, tagMap),
       };
     });

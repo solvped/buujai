@@ -24,6 +24,23 @@ define(function () {
   var RECORD_UPGRADES = {};
 
   /**
+   * v1 -> v2: every record kind bumps its payload version; transactions gain
+   * the required `comment` field (an existing string is preserved).
+   * @param {object} payload
+   * @returns {object}
+   */
+  function upgradeRecordV1ToV2(payload) {
+    var next = Object.assign({}, payload);
+    next.v = 2;
+    if (next.kind === 'transaction') {
+      next.comment = typeof payload.comment === 'string' ? payload.comment : '';
+    }
+    return next;
+  }
+
+  RECORD_UPGRADES[1] = upgradeRecordV1ToV2;
+
+  /**
    * Append-only vault envelope upgrades: keys are source version N, values are
    * pure `(envelope) => nextEnvelope` transforms to version N+1.
    * @type {Record<string|number, Function>}
@@ -192,7 +209,7 @@ define(function () {
   }
 
   var api = {
-    CURRENT_RECORD_VERSION: 1,
+    CURRENT_RECORD_VERSION: 2,
     CURRENT_VAULT_VERSION: 3,
     RECORD_UPGRADES: RECORD_UPGRADES,
     VAULT_UPGRADES: VAULT_UPGRADES,

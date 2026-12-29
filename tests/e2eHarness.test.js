@@ -45,6 +45,7 @@ const VALID_IDS = [
   'screenshots',
   'security-headers',
   'theme-dark-mode',
+  'transaction-comments',
   'trusted-device-key-storage',
   'ux-refinements',
 ];

@@ -501,7 +501,14 @@ Rules:
   global first/last; works across pagination) — no drag-and-drop and no visible
   Priority column/form. Internal `TagRule.priority` is non-negative (`100, 200,
   …` on reorder, default/next = `max + 100`); legacy negative stored priorities
-  stay readable and normalize on edit/reorder. The transaction edit date field
+  stay readable and normalize on edit/reorder. The transaction edit modal edits
+  date, title, amount and an optional encrypted `comment` (`#edit-comment`,
+  0–2000 characters, CRLF→LF + trimmed, `MAX_COMMENT_LENGTH`); comments are
+  shown as a two-line `.app-transaction-comment` excerpt under the title in
+  both transaction tables (`data-comment-for`, full plain text in `title`),
+  never affect fingerprints/tags/reports and are never mapped from CSV. Enter
+  in a single-line field submits; Enter in `#edit-comment` inserts a newline.
+  See `040-transaction-comments`. The transaction edit date field
   is the custom `.app-date-field` picker (`js/util/calendar.js` +
   `js/components/date-picker.js`, `#edit-occurred-on` text input with
   app-styled month/year selects, day grid, Today/Clear; selected day =
@@ -655,8 +662,8 @@ Rules:
   leaves it**: transactions, tags, tag rules, transaction-tag assignments,
   redaction rules and import-batch metadata are individual AES-256-GCM record
   envelopes stored in `encrypted_records`; the server never sees titles,
-  amounts, dates, tags, patterns, filenames, CSV content or reports and owns no
-  domain logic. Key hierarchy is 1Password-style 2SKD: account password +
+  amounts, dates, comments, tags, patterns, filenames, CSV content or reports
+  and owns no domain logic. Key hierarchy is 1Password-style 2SKD: account password +
   device-generated 128-bit **Secret Key** (2SKD-PBKDF2-SHA-256 650 000 +
   HKDF-SHA-256 + XOR, email-bound) → Account-Unlock-Key analog (KEK) →
   unwraps a random 256-bit **DEK** stored only as an opaque wrapped envelope
@@ -797,7 +804,14 @@ Rules:
   vault `version`) and adds an ordered pure step in
   `src/client/js/util/upgrades.js`; the store upgrades and re-encrypts older
   records on load, and newer unsupported versions show
-  `#vault-unsupported-card` (never delete/corrupt).
+  `#vault-unsupported-card` (never delete/corrupt). Current record payload
+  version is `2` (`records.RECORD_FORMAT_VERSION`,
+  `upgrades.CURRENT_RECORD_VERSION`, `crypto.RECORD_FORMAT_VERSION`);
+  `RECORD_UPGRADES[1]` upgrades every v1 record kind to v2 losslessly and
+  transactions gain `comment: ''`, while `RECORD_AAD_PREFIX` stays
+  `buujai-record-v1:` and the vault version stays `3`. Every record creator and
+  fixture stamps `CURRENT_RECORD_VERSION` (fixtures default to it, with an
+  explicit `version: 1` option for legacy seeding).
 - **Versioning, changelog & release notice (`032`).** `package.json.version` is
   the single version number (`MAJOR.MINOR.PATCH`: MAJOR = user/operator action
   or irreversible upgrade, MINOR = features, PATCH = fixes). Only change it
@@ -905,7 +919,9 @@ separate, small project-local Playwright suite (§Real-browser e2e (015)):
     correct clientData/authData/CBOR, UV/UP/counter/cancel switches).
   - `fixtures.js` seeds a v3 vault + **v3 device store and registry row** (marker in
     `localStorage` + non-extractable DEK CryptoKey in the fake store; legacy v1
-    helpers remain for migration tests) + encrypted records (helpers `seedTag`,
+    helpers remain for migration tests) + encrypted records at the current
+    record version by default (`insertEncryptedRecord` accepts `version: 1` for
+    legacy seeding; `seedTransaction` passes `comment`) (helpers `seedTag`,
     `seedRule`, `seedTransaction`, `assignTag`, `seedVault`, legacy-table/
     legacy-v2-vault helpers, plus passkey/legacy account seed helpers), plus
     `uploadCsv` and `selectedOptionValue`. Tests seed encrypted records via the

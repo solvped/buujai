@@ -132,11 +132,14 @@ describe('monthly per-day breakdown', () => {
 
   test('monthly transactions include resolved tag fragments and sort occurredOn/createdAt/id DESC', () => {
     const tags = [tag(1, 'Beta'), tag(2, 'alpha')];
-    const a = tx({ id: 'a'.repeat(32), occurredOn: '2026-03-02', amountMinor: -100, tags: [tagId(1), tagId(2)] });
+    const a = tx({ id: 'a'.repeat(32), occurredOn: '2026-03-02', amountMinor: -100, comment: 'split bill', tags: [tagId(1), tagId(2)] });
     const b = tx({ id: 'b'.repeat(32), occurredOn: '2026-03-02', amountMinor: -200, createdAt: '2026-03-03T00:00:00.000Z' });
     const c = tx({ id: 'c'.repeat(32), occurredOn: '2026-03-03', amountMinor: -300 });
     const report = monthly([a, b, c], tags, 2026, 3);
     expect(report.transactions.map((t) => t.id)).toEqual([c.id, b.id, a.id]);
+    expect(report.transactions[2].comment).toBe('split bill');
+    expect(report.transactions[1].comment).toBe('');
+    expect(report.transactions[0].comment).toBe('');
     expect(report.transactions[2].tags.map((t) => t.name)).toEqual(['alpha', 'Beta']);
     expect(report.transactions[2].tags[0]).toEqual({ id: tagId(2), name: 'alpha', color: '#198754', source: 'manual' });
   });

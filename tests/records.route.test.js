@@ -130,6 +130,59 @@ describe('encrypted records API', () => {
     expect((await body(res)).error.code).toBe('MALFORMED_JSON');
   });
 
+  test('a transaction edit with a comment sends only ciphertext and stores no comment plaintext', async () => {
+    const { db, auth, req } = setup();
+    const cookie = auth.cookie;
+    const id = rid('d');
+    const comment = 'Sam owes $42; pay back next week';
+    const title = 'Split dinner secret title';
+    const payload = {
+      v: 2,
+      kind: 'transaction',
+      occurredOn: '2026-03-01',
+      title,
+      amountMinor: -8400,
+      currency: 'CAD',
+      comment,
+      fingerprint: 'a'.repeat(64),
+      source: 'csv',
+      importBatchId: null,
+      sourceRow: 4,
+      tags: [],
+      createdAt: '2026-03-01T18:00:00.000Z',
+    };
+    const key = await globalThis.crypto.subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+    const ivBytes = globalThis.crypto.getRandomValues(new Uint8Array(12));
+    const aad = new TextEncoder().encode('buujai-record-v1:' + id);
+    const cipher = await globalThis.crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: ivBytes, additionalData: aad },
+      key,
+      new TextEncoder().encode(JSON.stringify(payload))
+    );
+    const envelope = {
+      iv: Buffer.from(ivBytes).toString('base64'),
+      ciphertext: Buffer.from(cipher).toString('base64'),
+    };
+    const bodyText = JSON.stringify(envelope);
+    expect(bodyText).not.toContain(comment);
+    expect(bodyText).not.toContain(title);
+    const res = await req('PUT', '/api/records/' + id, envelope, { cookie });
+    expect(res.status).toBe(200);
+    const responseText = JSON.stringify(await body(res));
+    expect(responseText).not.toContain(comment);
+    expect(responseText).not.toContain(title);
+    const stored = db.query('SELECT * FROM encrypted_records WHERE id = ?').get(id);
+    const storedText = JSON.stringify(stored);
+    expect(storedText).not.toContain(comment);
+    expect(storedText).not.toContain(title);
+    expect(stored.ciphertext).not.toContain(comment);
+    expect(stored.ciphertext).not.toContain(title);
+  });
+
   test('POST /api/records/batch validates atomically, updates counts and enforces limits', async () => {
     const { db, auth, req } = setup();
     const cookie = auth.cookie;

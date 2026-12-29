@@ -1340,6 +1340,57 @@ describe('008 monthly report — transaction row actions', () => {
     );
   });
 
+  test('monthly rows show comment excerpts and editing a comment keeps filter/card state and open dropdowns', async () => {
+    const db = openDatabase(':memory:');
+    const id = await seedTransaction(db, {
+      occurredOn: YEAR + '-03-05',
+      title: 'Split dinner',
+      amountMinor: -8400,
+      comment: 'Sam owes $42\npay back next week',
+    });
+    await seedTransaction(db, { occurredOn: YEAR + '-03-06', title: 'Plain row', amountMinor: -500 });
+    const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
+    await waitMonthlyRow(env, id);
+    const excerpt = env.$('#monthly-transactions-card .app-transaction-comment[data-comment-for="' + id + '"]');
+    expect(excerpt).toBeTruthy();
+    expect(excerpt.textContent).toBe('Sam owes $42\npay back next week');
+    expect(excerpt.getAttribute('title')).toBe('Sam owes $42\npay back next week');
+    expect(env.$$('#monthly-transactions-card .app-transaction-comment').length).toBe(1);
+
+    const filterCard = env.$('.app-filter-card');
+    const toggle = env.$('#filter-tags-toggle');
+    const menu = env.$('#filter-tags-menu');
+    const contextBefore = contextText(env);
+    menu.classList.add('show');
+
+    env.click(env.$('tr[data-transaction-id="' + id + '"] [data-action="edit-transaction"]'));
+    await env.waitFor(() => env.$('#transaction-edit-modal'), { label: 'edit modal' });
+    expect(env.$('#edit-comment').value).toBe('Sam owes $42\npay back next week');
+    env.change(env.$('#edit-comment'), 'Updated note');
+    env.click(env.$('#edit-submit'));
+    await env.waitFor(
+      () => env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/records/' + id),
+      { label: 'PUT record request' }
+    );
+    await env.waitFor(() => env.$('#transaction-edit-modal') === null, { label: 'modal closed' });
+    await env.waitFor(
+      () => {
+        const el = env.$('#monthly-transactions-card .app-transaction-comment[data-comment-for="' + id + '"]');
+        return el && el.textContent === 'Updated note';
+      },
+      { label: 'monthly excerpt updated' }
+    );
+    expect(env.$('.app-filter-card')).toBe(filterCard);
+    expect(env.$('#filter-tags-toggle')).toBe(toggle);
+    expect(menu.classList.contains('show')).toBe(true);
+    expect(contextText(env)).toBe(contextBefore);
+
+    const yearlyEnv = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await yearlyEnv.waitFor(() => yearlyEnv.$('#reports-content'), { label: 'yearly overview' });
+    expect(yearlyEnv.$('#monthly-transactions-card')).toBeNull();
+    expect(yearlyEnv.$('.app-transaction-comment')).toBeNull();
+  });
+
   test('invalid amount in the monthly edit modal shows #edit-error and makes no request', async () => {
     const db = openDatabase(':memory:');
     const id = await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'REWE', amountMinor: -1000 });

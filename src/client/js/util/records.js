@@ -1,12 +1,13 @@
 /**
- * Encrypted record payload codecs and validation (`v = 1`).
+ * Encrypted record payload codecs and validation (`v = 2`).
  * All fields live inside the ciphertext; records reference each other by
  * encrypted-record id.
  */
 define(['./redaction'], function (redaction) {
   'use strict';
 
-  var RECORD_FORMAT_VERSION = 1;
+  var RECORD_FORMAT_VERSION = 2;
+  var MAX_COMMENT_LENGTH = 2000;
   var recordKinds = [
     'tag',
     'tag_rule',
@@ -169,6 +170,7 @@ define(['./redaction'], function (redaction) {
         'title',
         'amountMinor',
         'currency',
+        'comment',
         'fingerprint',
         'source',
         'tags',
@@ -185,6 +187,12 @@ define(['./redaction'], function (redaction) {
     }
     if (typeof payload.currency !== 'string' || !CURRENCY_RE.test(payload.currency)) {
       throw invalid('INVALID_RECORD', 'currency must be a 3-letter uppercase code');
+    }
+    if (typeof payload.comment !== 'string') {
+      throw invalid('INVALID_RECORD', 'comment must be a string');
+    }
+    if (payload.comment.length > MAX_COMMENT_LENGTH) {
+      throw invalid('INVALID_RECORD', 'comment is too long');
     }
     if (typeof payload.fingerprint !== 'string' || !FINGERPRINT_RE.test(payload.fingerprint)) {
       throw invalid('INVALID_RECORD', 'fingerprint must be 64 lowercase hex characters');

@@ -11,6 +11,8 @@ const loader = createAmdLoader({
 });
 const txUtil = loader.load('util/transactions');
 const importUtil = loader.load('util/import');
+const deleteData = loader.load('util/delete-data');
+const tagRules = loader.load('util/tag-rules');
 
 const NOW = '2026-03-01T10:00:00.000Z';
 const TAG1 = '1'.repeat(32);
@@ -83,6 +85,35 @@ describe('validateTransactionEdit', () => {
       amountMinor: 0,
     });
   });
+
+  test('normalises an optional comment and validates type and normalised length', () => {
+    expect(txUtil.MAX_COMMENT_LENGTH).toBe(2000);
+    const base = { occurredOn: '2026-03-01', title: 'X', amountMinor: 100 };
+    expect(txUtil.validateTransactionEdit({ ...base, comment: '' })).toEqual({ ...base, comment: '' });
+    expect(txUtil.validateTransactionEdit({ ...base, comment: '  line1\r\nline2\rline3  ' })).toEqual({
+      ...base,
+      comment: 'line1\nline2\nline3',
+    });
+    expect(txUtil.validateTransactionEdit({ ...base, comment: ' \r\n\t ' })).toEqual({ ...base, comment: '' });
+    const omitted = txUtil.validateTransactionEdit(base);
+    expect(omitted).toEqual(base);
+    expect(Object.prototype.hasOwnProperty.call(omitted, 'comment')).toBe(false);
+    for (const bad of [null, 42, {}, [], true]) {
+      expectCode(
+        () => txUtil.validateTransactionEdit({ ...base, comment: bad }),
+        'INVALID_COMMENT'
+      );
+    }
+    expect(txUtil.validateTransactionEdit({ ...base, comment: '  ' + 'x'.repeat(2000) + '  ' }).comment.length).toBe(2000);
+    try {
+      txUtil.validateTransactionEdit({ ...base, comment: 'x'.repeat(2001) });
+      throw new Error('expected comment error');
+    } catch (err) {
+      expect(err.code).toBe('COMMENT_TOO_LONG');
+      expect(err.message).toBe('comment is more than 2000 characters long');
+      expect(err.status).toBe(422);
+    }
+  });
 });
 
 describe('updateTransaction', () => {
@@ -98,6 +129,81 @@ describe('updateTransaction', () => {
     expect(updated.fingerprint).toBe(
       await importUtil.fingerprint({ occurredOn: '2026-03-02', title: 'REWE Markt', amountMinor: -4230, currency: 'EUR' })
     );
+  });
+
+  test('updates, preserves and clears comments without changing fingerprint or tags', async () => {
+    const originalTags = [
+      { tagId: TAG1, source: 'rule', createdAt: NOW },
+      { tagId: TAG2, source: 'manual', createdAt: '2026-02-01T00:00:00.000Z' },
+    ];
+    const original = tx({ v: 2, comment: 'old comment', tags: originalTags });
+    const baseInput = { occurredOn: '2026-03-02', title: 'REWE Markt', amountMinor: -4230 };
+    const edited = await txUtil.updateTransaction(
+      original,
+      { ...baseInput, comment: '  Sam owes $42\r\npay back  ' },
+      NOW
+    );
+    expect(edited.comment).toBe('Sam owes $42\npay back');
+    expect(edited.v).toBe(2);
+    expect(edited.tags).toEqual(originalTags);
+    expect(edited.tags).not.toBe(original.tags);
+    expect(edited.occurredOn).toBe('2026-03-02');
+    expect(edited.title).toBe('REWE Markt');
+    expect(edited.amountMinor).toBe(-4230);
+
+    const plain = await txUtil.updateTransaction(original, baseInput, NOW);
+    expect(plain.comment).toBe('old comment');
+    expect(edited.fingerprint).toBe(plain.fingerprint);
+    expect(edited.tags).toEqual(plain.tags);
+
+    const cleared = await txUtil.updateTransaction(original, { ...baseInput, comment: '   ' }, NOW);
+    expect(cleared.comment).toBe('');
+    expect(cleared.fingerprint).toBe(plain.fingerprint);
+
+    const legacy = tx({ ...baseInput });
+    delete legacy.comment;
+    const legacyUpdated = await txUtil.updateTransaction(legacy, baseInput, NOW);
+    expect(legacyUpdated.comment).toBe('');
+  });
+
+  test('comment-only edit leaves non-comment fields unchanged', async () => {
+    const original = tx({
+      v: 2,
+      comment: 'before',
+      currency: 'CAD',
+      importBatchId: 'b'.repeat(32),
+      sourceRow: 7,
+      tags: [{ tagId: TAG1, source: 'rule', createdAt: NOW }],
+    });
+    original.fingerprint = await importUtil.fingerprint({
+      occurredOn: original.occurredOn,
+      title: original.title,
+      amountMinor: original.amountMinor,
+      currency: original.currency,
+    });
+    const snapshot = JSON.stringify(original);
+    const updated = await txUtil.updateTransaction(
+      original,
+      {
+        occurredOn: original.occurredOn,
+        title: original.title,
+        amountMinor: original.amountMinor,
+        comment: 'after',
+      },
+      NOW
+    );
+    expect(updated.comment).toBe('after');
+    expect(updated.fingerprint).toBe(original.fingerprint);
+    expect(updated.occurredOn).toBe(original.occurredOn);
+    expect(updated.title).toBe(original.title);
+    expect(updated.amountMinor).toBe(original.amountMinor);
+    expect(updated.currency).toBe(original.currency);
+    expect(updated.importBatchId).toBe(original.importBatchId);
+    expect(updated.sourceRow).toBe(original.sourceRow);
+    expect(updated.tags).toEqual(original.tags);
+    expect(updated.createdAt).toBe(original.createdAt);
+    expect(updated.v).toBe(2);
+    expect(JSON.stringify(original)).toBe(snapshot);
   });
 
   test('title edits never add or remove tags even when a rule matches the new title', async () => {
@@ -278,7 +384,9 @@ describe('deleteTransactions / updateTitles / list', () => {
   test('updateTransactionTitles recomputes fingerprint, leaves tags unchanged and preserves other fields', async () => {
     const current = tx({
       id: 'a',
+      v: 2,
       title: 'Payment REWE',
+      comment: 'keep this note',
       tags: [
         { tagId: TAG1, source: 'rule', createdAt: NOW },
         { tagId: TAG2, source: 'manual', createdAt: NOW },
@@ -298,6 +406,8 @@ describe('deleteTransactions / updateTitles / list', () => {
       { tagId: TAG1, source: 'rule', createdAt: NOW },
       { tagId: TAG2, source: 'manual', createdAt: NOW },
     ]);
+    expect(updated.comment).toBe('keep this note');
+    expect(updated.v).toBe(2);
     expect(updated.occurredOn).toBe(current.occurredOn);
     expect(updated.amountMinor).toBe(current.amountMinor);
     expect(updated.createdAt).toBe(current.createdAt);
@@ -316,6 +426,13 @@ describe('deleteTransactions / updateTitles / list', () => {
     expect(res.total).toBe(2);
     expect(res.items.map((i) => i.id)).toEqual(['b', 'a']);
     expect(res.items[1].tags).toEqual([{ id: TAG1, name: 'groceries', color: '#198754', source: 'manual' }]);
+    expect(res.items.every((item) => item.comment === '')).toBe(true);
+    res = txUtil.list(
+      [tx({ id: 'm', occurredOn: '2026-03-05', title: 'Note', comment: 'line 1\nline 2' })],
+      tags,
+      { year: 2026 }
+    );
+    expect(res.items[0].comment).toBe('line 1\nline 2');
     res = txUtil.list(transactions, tags, { tagIds: TAG1 });
     expect(res.items.map((i) => i.id)).toEqual(['a']);
     res = txUtil.list(transactions, tags, { untagged: true });
@@ -329,6 +446,79 @@ describe('deleteTransactions / updateTitles / list', () => {
     expectCode(() => txUtil.list(transactions, tags, { month: 3 }), 'INVALID_MONTH');
     expectCode(() => txUtil.list(transactions, tags, { year: 2026, month: 13 }), 'INVALID_MONTH');
     expectCode(() => txUtil.list(transactions, tags, { untagged: 'maybe' }), 'INVALID_TAG_FILTER');
+  });
+});
+
+describe('comment-preserving copy paths and delete-data', () => {
+  test('applySetTags, applyBulkTags, updateTransactionTitles and tagRules.mergeTagState preserve comment and v2', async () => {
+    const tags = [tag(TAG1, 'a'), tag(TAG2, 'b')];
+    const current = tx({
+      id: 'a',
+      v: 2,
+      comment: 'keep me',
+      tags: [{ tagId: TAG1, source: 'rule', createdAt: NOW }],
+    });
+    const setTags = txUtil.applySetTags(current, [TAG2], tags, NOW);
+    expect(setTags.comment).toBe('keep me');
+    expect(setTags.v).toBe(2);
+
+    const bulk = txUtil.applyBulkTags(
+      [current],
+      ['a'],
+      [{ tagId: TAG2, state: 'all' }],
+      tags,
+      NOW
+    );
+    expect(bulk.updatedTransactions[0].comment).toBe('keep me');
+    expect(bulk.updatedTransactions[0].v).toBe(2);
+
+    const titles = await txUtil.updateTransactionTitles([current], [{ id: 'a', title: 'Renamed' }], NOW);
+    expect(titles.updatedTransactions[0].comment).toBe('keep me');
+    expect(titles.updatedTransactions[0].v).toBe(2);
+
+    const merged = tagRules.mergeTagState({
+      transactions: [current],
+      tags,
+      rules: [],
+      sourceId: TAG1,
+      targetId: TAG2,
+      dryRun: false,
+      now: NOW,
+    });
+    expect(merged.transactions[0].comment).toBe('keep me');
+    expect(merged.transactions[0].v).toBe(2);
+  });
+
+  test('delete-data batch stamps the current version and keeps comments on kept records', () => {
+    const txRecord = {
+      id: 'a',
+      v: 2,
+      kind: 'transaction',
+      occurredOn: '2026-03-01',
+      title: 'Cafe',
+      amountMinor: -1000,
+      currency: 'EUR',
+      comment: 'keep me',
+      fingerprint: 'f'.repeat(64),
+      source: 'csv',
+      importBatchId: 'b'.repeat(32),
+      sourceRow: 3,
+      tags: [{ tagId: TAG1, source: 'rule', createdAt: NOW }],
+      createdAt: NOW,
+    };
+    const batch = deleteData.buildBatch(
+      { transactions: [txRecord], tags: [tag(TAG1, 'a')], importBatches: [{ id: 'b'.repeat(32) }] },
+      { tagRules: true, importBatches: true }
+    );
+    expect(batch.puts).toHaveLength(1);
+    expect(batch.puts[0].payload.v).toBe(2);
+    expect(batch.puts[0].payload.comment).toBe('keep me');
+    expect(batch.puts[0].payload.tags).toEqual([]);
+    expect(batch.puts[0].payload.importBatchId).toBeNull();
+
+    const dropped = deleteData.buildBatch({ transactions: [txRecord] }, { transactions: true });
+    expect(dropped.puts).toEqual([]);
+    expect(dropped.deletes).toEqual(['a']);
   });
 });
 

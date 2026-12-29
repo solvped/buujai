@@ -7,6 +7,9 @@
 > model, `encrypted-store`, REST/API storage), `001`–`009` (behaviour that must
 > stay unchanged).
 > Related: `docs/style-guide.md`.
+> Revised by: `040-transaction-comments` — decrypted record payloads are v2
+> and transaction views carry `comment`; the store cache/index/read-only-view
+> contract is unchanged.
 >
 > Implements **V1 client quick fixes** selected from the `013` baseline. It
 > changes **no storage format, no server code, no REST/API contract and no UI

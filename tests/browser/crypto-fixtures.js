@@ -16,6 +16,7 @@ const loader = createAmdLoader({
   handlebars: null,
 });
 export const clientCrypto = loader.load('util/crypto');
+const clientUpgrades = loader.load('util/upgrades');
 
 export const FIXED_SECRET_KEY = '0123456789abcdef0123456789abcdef';
 export const FIXED_DEK_HEX =
@@ -278,11 +279,14 @@ export function writeLegacyTrustedDevice(storage, fixture) {
  * @param {object} fixture
  * @param {string} kind
  * @param {object} fields
- * @param {{id?: string}} [opts]
+ * @param {{id?: string, version?: number}} [opts] `version` defaults to the
+ *   current record version; pass `1` to seed a legacy payload explicitly.
  */
 export async function insertEncryptedRecord(db, fixture, kind, fields, opts = {}) {
   const id = opts.id || clientCrypto.generateRecordId();
-  const payload = Object.assign({ v: 1, kind }, fields);
+  const version =
+    opts.version === undefined ? clientUpgrades.CURRENT_RECORD_VERSION : opts.version;
+  const payload = Object.assign({ v: version, kind }, fields);
   const envelope = await clientCrypto.encryptRecord(id, payload, fixture.dekKey);
   const now = new Date().toISOString();
   const ownerId = resolveOwnerId(db, opts.userId, fixture && fixture.email);

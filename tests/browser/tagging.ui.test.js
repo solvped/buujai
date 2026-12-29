@@ -209,7 +209,7 @@ describe('002 tagging rules — UI acceptance', () => {
   test('toggling a tag in a transaction row updates its chip immediately and persists after reload', async () => {
     const db = openDatabase(':memory:');
     const tagId = await seedTag(db, 'groceries');
-    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
+    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01', comment: 'tag note' });
     const env = await createEnv({ hash: '#/transactions', db });
     await env.waitFor(() => env.$('tr[data-transaction-id="' + txId + '"]'), { label: 'transactions list' });
     env.click(env.$('button[data-action=edit-tags][data-transaction-id="' + txId + '"]'));
@@ -228,6 +228,8 @@ describe('002 tagging rules — UI acceptance', () => {
     );
     const stored = storeFor(env).get(txId);
     expect(stored.tags.find((a) => a.tagId === tagId).source).toBe('manual');
+    expect(stored.comment).toBe('tag note');
+    expect(stored.v).toBe(2);
     expect(env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/records/' + txId)).toBe(true);
 
     const env2 = await createEnv({ hash: '#/transactions', db });
@@ -316,7 +318,7 @@ describe('002 tagging rules — UI acceptance', () => {
     const db = openDatabase(':memory:');
     const source = await seedTag(db, 'oldtag');
     const target = await seedTag(db, 'newtag');
-    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
+    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01', comment: 'merge note' });
     await assignTag(db, txId, source, 'manual');
     await seedRule(db, { tagId: source, pattern: 'REWE' });
     const env = await createEnv({ hash: '#/tags', db });
@@ -337,6 +339,8 @@ describe('002 tagging rules — UI acceptance', () => {
     const store = storeFor(env);
     expect(store.getAll('tag').map((t) => t.id)).toEqual([target]);
     expect(store.getAll('transaction')[0].tags[0].tagId).toBe(target);
+    expect(store.getAll('transaction')[0].comment).toBe('merge note');
+    expect(store.getAll('transaction')[0].v).toBe(2);
     expect(store.getAll('tag_rule')[0].tagId).toBe(target);
   });
 
@@ -370,7 +374,7 @@ describe('002 tagging rules — UI acceptance', () => {
     const tagId = await seedTag(db, 'groceries');
     const ruleA = await seedRule(db, { tagId, pattern: 'REWE' });
     const ruleB = await seedRule(db, { tagId, pattern: 'Markt' });
-    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01' });
+    const txId = await seedTransaction(db, { title: 'REWE', occurredOn: '2026-03-01', comment: 'delete note' });
     await assignTag(db, txId, tagId, 'rule');
     const env = await createEnv({ hash: '#/tags', db });
     await env.waitFor(() => env.$('tr[data-tag-id="' + tagId + '"]'), { label: 'tags list' });
@@ -387,6 +391,8 @@ describe('002 tagging rules — UI acceptance', () => {
     expect(store.getAll('tag')).toHaveLength(0);
     expect(store.getAll('tag_rule')).toHaveLength(0);
     expect(store.getAll('transaction')[0].tags).toEqual([]);
+    expect(store.getAll('transaction')[0].comment).toBe('delete note');
+    expect(store.getAll('transaction')[0].v).toBe(2);
   });
 
   test('deleting a tag with no rules always opens the delete modal with no-rules copy; cancel writes nothing and confirm deletes assignments', async () => {

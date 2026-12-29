@@ -48,6 +48,9 @@
 > locally via `util/password-policy.js`. Read `023` as authoritative where it
 > differs.
 >
+> **Revised by `040-transaction-comments`** — the `account_settings` record
+> `v` is the current `RECORD_FORMAT_VERSION` (`2`), not a literal `1`.
+>
 > Decisions confirmed with the user:
 > - Inactivity limit: any click/key/scroll/navigation or API call resets the
 >   timer; a 60-second warning with **Stay signed in** precedes sign-out; the

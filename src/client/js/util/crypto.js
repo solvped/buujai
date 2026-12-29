@@ -25,7 +25,7 @@ define(function () {
   var DEK_WRAP_AAD = 'buujai-vault-dek-v3';
   var DEVICE_WRAP_AAD = 'buujai-device-dek-v1';
   var RECORD_AAD_PREFIX = 'buujai-record-v1:';
-  var RECORD_FORMAT_VERSION = 1;
+  var RECORD_FORMAT_VERSION = 2;
   var TRUSTED_DEVICE_STORAGE_KEY = 'buujai.trustedDevice.v2';
   var LEGACY_TRUSTED_DEVICE_STORAGE_KEY = 'buujai.trustedDevice.v1';
   var REMEMBERED_ACCOUNT_STORAGE_KEY = 'buujai.rememberedAccount.v1';

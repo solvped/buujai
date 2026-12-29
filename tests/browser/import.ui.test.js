@@ -8,6 +8,7 @@ import {
   seedRedactionRule,
   seedRule,
   seedTag,
+  seedTransaction,
   selectedOptionValue,
   storeFor,
   uploadCsv,
@@ -132,6 +133,35 @@ describe('001 CSV import — local UI acceptance', () => {
       expect(call.body).not.toContain('statement.csv');
       expect(call.url).not.toContain('/api/imports');
     }
+  });
+
+  test('imported transactions and batches are v2 with empty comments and duplicates never overwrite an existing comment', async () => {
+    const db = openDatabase(':memory:');
+    const existingId = await seedTransaction(db, {
+      title: 'REWE Einkauf',
+      occurredOn: '2026-03-01',
+      amountMinor: -4210,
+      currency: 'CAD',
+      comment: 'keep my note',
+    });
+    const env = await createEnv({ hash: '#/import', db });
+    await uploadCsv(env, SIMPLE_CSV);
+    await env.waitFor(() => env.$('#commit-button') && !env.$('#commit-button').disabled, {
+      label: 'preview ready',
+    });
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'result step', timeout: 4000 });
+    const store = storeFor(env);
+    const transactions = store.getAll('transaction');
+    expect(transactions).toHaveLength(2);
+    const imported = transactions.find((tx) => tx.title === 'Cafe');
+    expect(imported.v).toBe(2);
+    expect(imported.comment).toBe('');
+    const kept = store.get(existingId);
+    expect(kept.fingerprint).toBeTruthy();
+    expect(kept.comment).toBe('keep my note');
+    expect(kept.v).toBe(2);
+    expect(store.getAll('import_batch')[0].v).toBe(2);
   });
 
   test('leaving with an uncommitted wizard shows a discard confirmation modal without any server discard call', async () => {

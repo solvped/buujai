@@ -4,10 +4,21 @@
 define(['./import'], function (importUtil) {
   'use strict';
 
-  var ALLOWED_EDIT_KEYS = { occurredOn: true, title: true, amountMinor: true };
+  var ALLOWED_EDIT_KEYS = { occurredOn: true, title: true, amountMinor: true, comment: true };
   var ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   var MAX_BULK_IDS = 500;
   var MAX_TITLE_UPDATES = 500;
+  var MAX_COMMENT_LENGTH = 2000;
+
+  /**
+   * Normalise a comment: CRLF/CR line endings become LF, then trim outer
+   * whitespace. Internal whitespace and line breaks are preserved.
+   * @param {string} value
+   * @returns {string}
+   */
+  function normalizeComment(value) {
+    return String(value).replace(/\r\n?/g, '\n').trim();
+  }
 
   function txError(code, message, status, details) {
     var err = new Error(message);
@@ -46,7 +57,22 @@ define(['./import'], function (importUtil) {
     if (!Number.isSafeInteger(source.amountMinor)) {
       throw txError('INVALID_AMOUNT', 'amountMinor must be an integer', 422);
     }
-    return { occurredOn: source.occurredOn, title: title, amountMinor: source.amountMinor };
+    var result = { occurredOn: source.occurredOn, title: title, amountMinor: source.amountMinor };
+    if (source.comment !== undefined) {
+      if (typeof source.comment !== 'string') {
+        throw txError('INVALID_COMMENT', 'comment must be a string', 422);
+      }
+      var comment = normalizeComment(source.comment);
+      if (comment.length > MAX_COMMENT_LENGTH) {
+        throw txError(
+          'COMMENT_TOO_LONG',
+          'comment is more than ' + MAX_COMMENT_LENGTH + ' characters long',
+          422
+        );
+      }
+      result.comment = comment;
+    }
+    return result;
   }
 
   function validateBulkIds(ids) {
@@ -244,6 +270,7 @@ define(['./import'], function (importUtil) {
         title: tx.title,
         amountMinor: tx.amountMinor,
         currency: tx.currency,
+        comment: tx.comment || '',
         source: tx.source,
         importBatchId: tx.importBatchId === undefined ? null : tx.importBatchId,
         sourceRow: tx.sourceRow === undefined ? null : tx.sourceRow,
@@ -277,11 +304,17 @@ define(['./import'], function (importUtil) {
         var nextTags = (transaction.tags || []).map(function (assignment) {
           return Object.assign({}, assignment);
         });
+        var nextComment = Object.prototype.hasOwnProperty.call(validated, 'comment')
+          ? validated.comment
+          : typeof transaction.comment === 'string'
+            ? transaction.comment
+            : '';
         return Object.assign({}, transaction, {
           occurredOn: validated.occurredOn,
           title: validated.title,
           amountMinor: validated.amountMinor,
           currency: nextCurrency,
+          comment: nextComment,
           fingerprint: nextFingerprint,
           tags: nextTags,
         });
@@ -576,6 +609,8 @@ define(['./import'], function (importUtil) {
   }
 
   return {
+    MAX_COMMENT_LENGTH: MAX_COMMENT_LENGTH,
+    normalizeComment: normalizeComment,
     list: list,
     filterTransactions: list,
     validateTransactionEdit: validateTransactionEdit,

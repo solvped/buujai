@@ -10,8 +10,9 @@ define([
   '../util/session',
   '../util/idle',
   '../util/theme',
+  '../util/upgrades',
   './encrypted-store',
-], function (api, crypto, format, session, idleUtil, theme, store) {
+], function (api, crypto, format, session, idleUtil, theme, upgrades, store) {
   'use strict';
 
   var SUPPORTED_CURRENCIES = format.SUPPORTED_CURRENCIES;
@@ -89,7 +90,7 @@ define([
     var existing = findRecord();
     var id = existing ? existing.id : crypto.generateRecordId();
     var payload = {
-      v: 1,
+      v: upgrades.CURRENT_RECORD_VERSION,
       kind: 'account_settings',
       currency: settings.currency,
       idleTimeoutMinutes: settings.idleTimeoutMinutes,

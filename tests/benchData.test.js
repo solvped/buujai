@@ -155,17 +155,18 @@ describe('bench/data.js', () => {
       const counts = profiles.getProfile(name);
       const all = allRecords(dataset);
       const ids = new Set();
+      expect(data.RECORD_VERSION).toBe(2);
       for (const { kind, rec } of all) {
         expect(rec.kind).toBe(kind);
         expect(rec.id).toMatch(/^[0-9a-f]{32}$/);
         expect(ids.has(rec.id)).toBe(false);
         ids.add(rec.id);
-        expect(rec.payload.v).toBe(1);
+        expect(rec.payload.v).toBe(2);
         expect(rec.payload.kind).toBe(kind);
-        expect(() => records.validateRecord(kind, rec.payload, { id: rec.id, version: 1 })).not.toThrow();
+        expect(() => records.validateRecord(kind, rec.payload, { id: rec.id, version: 2 })).not.toThrow();
       }
       expect(() =>
-        records.validateAll(all.map(({ rec }) => ({ id: rec.id, payload: rec.payload })), { version: 1 })
+        records.validateAll(all.map(({ rec }) => ({ id: rec.id, payload: rec.payload })), { version: 2 })
       ).not.toThrow();
 
       const tagIds = new Set(dataset.records.tag.map((r) => r.id));
@@ -253,9 +254,9 @@ describe('bench/data.js', () => {
         for (const index of new Set(indexes)) {
           const rec = list[index];
           expect(rec.kind).toBe(kind);
-          expect(rec.payload.v).toBe(1);
+          expect(rec.payload.v).toBe(2);
           expect(rec.payload.kind).toBe(kind);
-          expect(() => records.validateRecord(kind, rec.payload, { id: rec.id, version: 1 })).not.toThrow();
+          expect(() => records.validateRecord(kind, rec.payload, { id: rec.id, version: 2 })).not.toThrow();
         }
       }
 
@@ -291,7 +292,7 @@ describe('bench/data.js', () => {
 
       dataset.records.redaction_rule.forEach((rec, index) => {
         if (rec.payload.position !== index) throw new Error(name + ': redaction position');
-        expect(() => records.validateRecord('redaction_rule', rec.payload, { id: rec.id, version: 1 })).not.toThrow();
+        expect(() => records.validateRecord('redaction_rule', rec.payload, { id: rec.id, version: 2 })).not.toThrow();
       });
 
       const minYear = data.END_YEAR - counts.years + 1;
@@ -301,6 +302,7 @@ describe('bench/data.js', () => {
         const year = Number(p.occurredOn.slice(0, 4));
         if (year < minYear || year > data.END_YEAR) throw new Error(name + ': date outside range');
         if (!Number.isSafeInteger(p.amountMinor)) throw new Error(name + ': amount not safe int');
+        if (p.comment !== '') throw new Error(name + ': transaction comment must be empty');
         if (!/^[0-9a-f]{64}$/.test(p.fingerprint)) throw new Error(name + ': bad fingerprint');
         if (p.title !== p.title.trim() || p.title.length < 1 || p.title.length > 512) {
           throw new Error(name + ': invalid title');
@@ -343,7 +345,7 @@ describe('bench/data.js', () => {
         }
         previous = priority;
         priorities.add(priority);
-        expect(() => records.validateRecord('tag_rule', rec.payload, { id: rec.id, version: 1 })).not.toThrow();
+        expect(() => records.validateRecord('tag_rule', rec.payload, { id: rec.id, version: 2 })).not.toThrow();
       });
       expect(priorities.size).toBe(tagRuleCount);
       const first = dataset.records.tag_rule[0].payload.priority;

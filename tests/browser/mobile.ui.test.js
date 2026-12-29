@@ -1188,3 +1188,58 @@ describe('039 hold-to-open popup and compact rule labels', () => {
     }
   });
 });
+
+describe('040 transaction comments at phone width', () => {
+  function pointerEvent(env, type, opts) {
+    return new env.window.MouseEvent(
+      type,
+      Object.assign(
+        { bubbles: true, cancelable: true, button: 0, clientX: 10, clientY: 10 },
+        opts || {}
+      )
+    );
+  }
+
+  test('stacked card excerpt sits under the title, toggles selection, keeps hold-open popup and opens full-screen edit with the full comment', async () => {
+    const db = openDatabase(':memory:');
+    const comment = 'Sam owes $42\npay back next week';
+    const id = await seedTransaction(db, {
+      occurredOn: YEAR + '-03-05',
+      title: 'Split dinner',
+      amountMinor: -8400,
+      comment,
+    });
+    const env = await createEnv({ width: 390, hash: '#/transactions', db });
+    await env.waitFor(() => env.$('tr[data-transaction-id="' + id + '"]'), { label: 'transaction row' });
+    const row = env.$('tr[data-transaction-id="' + id + '"]');
+    const cell = row.querySelector('td.app-cell-title');
+    const excerpt = cell.querySelector('.app-transaction-comment[data-comment-for="' + id + '"]');
+    expect(excerpt).toBeTruthy();
+    expect(excerpt.closest('td')).toBe(cell);
+    expect(cell.textContent.indexOf('Split dinner')).toBeLessThan(cell.textContent.indexOf(comment));
+    expect(excerpt.textContent).toBe(comment);
+
+    env.click(excerpt);
+    expect(row.classList.contains('app-row-selected')).toBe(true);
+    expect(row.querySelector('input[data-action="select-transaction"]').checked).toBe(true);
+    expect(env.$('#transaction-edit-modal')).toBeNull();
+    env.click(excerpt);
+    expect(row.classList.contains('app-row-selected')).toBe(false);
+    expect(env.$('#transaction-edit-modal')).toBeNull();
+
+    const { HOLD_MS } = env.loader.load('components/row-actions');
+    const list = row.querySelector('.app-row-menu-list');
+    excerpt.dispatchEvent(pointerEvent(env, 'pointerdown'));
+    await sleep(HOLD_MS + 60);
+    expect(list.classList.contains('show')).toBe(true);
+    excerpt.dispatchEvent(pointerEvent(env, 'pointerup'));
+    await sleep(750);
+
+    env.click(row.querySelector('[data-action="edit-transaction"]'));
+    await env.waitFor(() => env.$('#transaction-edit-modal'), { label: 'edit modal opened' });
+    const dialog = env.$('#transaction-edit-modal .modal-dialog');
+    expect(dialog.classList.contains('modal-fullscreen-sm-down')).toBe(true);
+    expect(dialog.classList.contains('modal-dialog-scrollable')).toBe(true);
+    expect(env.$('#edit-comment').value).toBe(comment);
+  });
+});

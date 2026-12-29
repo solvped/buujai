@@ -89,6 +89,7 @@ define([
       var currency = accountSettings.get().currency;
       state.transactions = result.items.map(function (tx) {
         return Object.assign({}, tx, {
+          comment: tx.comment || '',
           amountDisplay: format.formatMinor(tx.amountMinor, currency),
           income: tx.amountMinor > 0,
         });

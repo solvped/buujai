@@ -349,7 +349,12 @@ describe('010 existing transaction scrub — local store', () => {
     const db = openDatabase(':memory:');
     const sensitive = await seedTag(db, 'sensitive', '#d93b41');
     await seedRule(db, { tagId: sensitive, pattern: 'John Smith', match: 'contains' });
-    const tx1 = await seedTransaction(db, { occurredOn: '2026-03-01', title: 'Payment John Smith', amountMinor: -4210 });
+    const tx1 = await seedTransaction(db, {
+      occurredOn: '2026-03-01',
+      title: 'Payment John Smith',
+      amountMinor: -4210,
+      comment: 'reimbursement note',
+    });
     const tx2 = await seedTransaction(db, { occurredOn: '2026-03-02', title: 'REWE', amountMinor: -1000 });
     await assignTag(db, tx1, sensitive, 'rule');
     const env = await seedPrivacyEnv([rule(1, 'John Smith')], db);
@@ -386,12 +391,15 @@ describe('010 existing transaction scrub — local store', () => {
     expect(call.url).toBe('/api/records/batch');
     expect(call.body).not.toContain('John Smith');
     expect(call.body).not.toContain('Payment ***');
+    expect(call.body).not.toContain('reimbursement note');
     const payload = JSON.parse(call.body);
     expect(payload.puts.length).toBe(1);
     expect(payload.deletes.length).toBe(0);
     const store = storeFor(env);
     const updated = store.get(tx1);
     expect(updated.title).toBe('Payment ***');
+    expect(updated.comment).toBe('reimbursement note');
+    expect(updated.v).toBe(2);
     expect(updated.tags).toEqual([{ tagId: sensitive, source: 'rule', createdAt: expect.any(String) }]);
     expect(store.get(tx1).fingerprint).toMatch(/^[0-9a-f]{64}$/);
     expect(toastTexts(env)).toContain('1 transaction title(s) redacted');

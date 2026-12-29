@@ -21,12 +21,12 @@ function nextId() {
 }
 
 function tag(name, over = {}) {
-  return { v: 1, kind: 'tag', name, color: '#198754', createdAt: STAMP, ...over };
+  return { v: 2, kind: 'tag', name, color: '#198754', createdAt: STAMP, ...over };
 }
 
 function rule(tagId, over = {}) {
   return {
-    v: 1,
+    v: 2,
     kind: 'tag_rule',
     tagId,
     match: 'contains',
@@ -43,7 +43,7 @@ function rule(tagId, over = {}) {
 
 function tx(over = {}) {
   return {
-    v: 1,
+    v: 2,
     kind: 'transaction',
     occurredOn: '2026-03-01',
     title: 'REWE',
@@ -51,6 +51,7 @@ function tx(over = {}) {
     currency: 'EUR',
     fingerprint: FP,
     source: 'csv',
+    comment: '',
     importBatchId: null,
     sourceRow: null,
     tags: [],
@@ -61,7 +62,7 @@ function tx(over = {}) {
 
 function redaction(over = {}) {
   return {
-    v: 1,
+    v: 2,
     kind: 'redaction_rule',
     match: 'word',
     pattern: 'John Smith',
@@ -77,7 +78,7 @@ function redaction(over = {}) {
 
 function settings(over = {}) {
   return {
-    v: 1,
+    v: 2,
     kind: 'account_settings',
     currency: 'CAD',
     idleTimeoutMinutes: 30,
@@ -88,7 +89,7 @@ function settings(over = {}) {
 
 function batch(over = {}) {
   return {
-    v: 1,
+    v: 2,
     kind: 'import_batch',
     filename: 'statement.csv',
     byteSize: 120,
@@ -134,7 +135,7 @@ function applyModel(model, changes) {
 
 function validateModel(model) {
   const entries = Object.keys(model).map((id) => ({ id, payload: model[id].payload }));
-  return records.validateAll(entries, { version: 1 });
+  return records.validateAll(entries, { version: 2 });
 }
 
 function snapshotIndex(index) {

@@ -118,7 +118,7 @@ function buildContext(opts) {
 
   function trackSeededFields(target, fields) {
     if (!fields || typeof fields !== 'object') return;
-    for (const key of ['title', 'name', 'pattern', 'filename']) {
+    for (const key of ['title', 'name', 'pattern', 'filename', 'comment']) {
       if (typeof fields[key] === 'string' && fields[key].length > 0) trackSecret(fields[key]);
     }
   }
