@@ -131,6 +131,42 @@ export default {
       await page.waitForTimeout(holdMs || 600);
     }
 
+    async function phoneToggleState(selector) {
+      return page.evaluate((sel) => {
+        const row = document.querySelector(sel);
+        const toggle = row ? row.querySelector('.app-row-menu-toggle') : null;
+        if (!toggle) return null;
+        const rect = toggle.getBoundingClientRect();
+        const style = getComputedStyle(toggle);
+        return {
+          width: rect.width,
+          height: rect.height,
+          clip: style.clip,
+          position: style.position,
+          display: style.display,
+          focused: document.activeElement === toggle,
+          focusVisible:
+            typeof toggle.matches === 'function' ? toggle.matches(':focus-visible') : false,
+          ariaExpanded: toggle.getAttribute('aria-expanded'),
+        };
+      }, selector);
+    }
+
+    function assertPhoneToggleHidden(info, label) {
+      assert.ok(info, label + ': toggle exists');
+      assert.ok(
+        info.width <= 2 && info.height <= 2,
+        label + ': toggle stays visually hidden (' + info.width + 'x' + info.height + ')'
+      );
+      assert.ok(
+        info.clip !== 'auto' || info.position === 'absolute',
+        label + ': toggle keeps sr-only clip/position (clip ' + info.clip + ', ' + info.position + ')'
+      );
+      assert.notEqual(info.display, 'none', label + ': toggle remains in the DOM');
+      assert.equal(info.focused, false, label + ': toggle is not focused');
+      assert.equal(info.focusVisible, false, label + ': toggle is not revealed by :focus-visible');
+    }
+
     async function remountTransactions() {
       await gotoHash('#/reports/2026', '#report-context');
       await gotoHash('#/transactions', 'tr[data-transaction-id]');
@@ -221,6 +257,26 @@ export default {
       await page.waitForTimeout(120);
       const hoverBg = await rowBackground(rowSelector);
       assert.equal(hoverBg, tokens.hover, 'stacked card hover uses --buu-surface-hover');
+      const hoverCells = await page.evaluate((sel) => {
+        const rowEl = document.querySelector(sel);
+        return Array.from(rowEl.querySelectorAll('td')).map((td) => {
+          const style = getComputedStyle(td);
+          return { boxShadow: style.boxShadow, backgroundColor: style.backgroundColor };
+        });
+      }, rowSelector);
+      assert.ok(hoverCells.length > 0, 'stacked hovered row has cells');
+      for (const cell of hoverCells) {
+        assert.equal(
+          cell.boxShadow,
+          'none',
+          'stacked cell resets box-shadow on hover (got ' + cell.boxShadow + ')'
+        );
+        assert.equal(
+          cell.backgroundColor,
+          'rgba(0, 0, 0, 0)',
+          'stacked cell has no own hover background (got ' + cell.backgroundColor + ')'
+        );
+      }
 
       await row.locator('.app-cell-title').click();
       await ctx.waitFor(
@@ -258,7 +314,6 @@ export default {
             ['tag', '.app-cell-tag', 'Tag'],
             ['match', '.app-cell-match', 'Match'],
             ['pattern', '.app-cell-pattern', 'Pattern'],
-            ['enabled', '.app-cell-enabled', 'Enabled'],
           ].map(([key, selector, label]) => {
             const cell = row.querySelector(selector);
             const before = cell ? getComputedStyle(cell, '::before') : null;
@@ -270,22 +325,25 @@ export default {
               display: cell ? getComputedStyle(cell).display : null,
             };
           });
-          const formCheck = row.querySelector('.app-cell-enabled .form-check');
-          const state = row.querySelector('.app-cell-enabled .app-cell-state');
+          const enabledCell = row.querySelector('.app-cell-enabled');
+          const state = row.querySelector('.app-cell-state');
           const input = row.querySelector('.app-cell-enabled input[type="checkbox"]');
           return {
             cells: cells,
-            formCheckDisplay: formCheck ? getComputedStyle(formCheck).display : null,
-            stateText: state ? state.textContent.trim() : null,
-            stateDisplay: state ? getComputedStyle(state).display : null,
+            enabledDisplay: enabledCell ? getComputedStyle(enabledCell).display : null,
+            enabledBefore:
+              enabledCell && getComputedStyle(enabledCell, '::before')
+                ? getComputedStyle(enabledCell, '::before').content
+                : null,
+            enabledText: enabledCell ? enabledCell.textContent.trim() : null,
+            stateExists: !!state,
             inputExists: !!input,
             inputWidth: input ? input.getBoundingClientRect().width : -1,
+            rowText: row.textContent.replace(/\s+/g, ' ').trim(),
           };
         });
       });
       assert.equal(ruleCards.length, 2, 'two rule cards for label checks');
-      const foundEnabled = ruleCards.map((card) => card.stateText);
-      assert.deepEqual(foundEnabled, ['Yes', 'No'], 'rule cards show Enabled state text');
       for (const card of ruleCards) {
         for (const cell of card.cells) {
           assert.equal(cell.dataLabel, cell.label, 'rule cell data-label ' + cell.label);
@@ -303,14 +361,17 @@ export default {
             'rule cell ' + cell.label + ' has a visible label pseudo-element (' + cell.content + ')'
           );
         }
+        assert.equal(card.enabledDisplay, 'none', 'stacked rule card hides the whole Enabled cell');
         assert.equal(
-          card.formCheckDisplay,
+          card.enabledBefore,
           'none',
-          'stacked rule card hides the Enabled switch'
+          'stacked rule card has no Enabled label pseudo-element'
         );
-        assert.notEqual(card.stateDisplay, 'none', 'stacked rule card shows state text');
+        assert.equal(card.enabledText, '', 'stacked rule card has no Enabled state text');
+        assert.ok(!card.stateExists, 'stacked rule card has no .app-cell-state span');
+        assert.ok(!/Enabled/i.test(card.rowText), 'stacked rule card shows no Enabled label');
         assert.ok(card.inputExists, 'stacked rule card keeps the switch input in the DOM');
-        assert.ok(card.inputWidth <= 1, 'stacked rule card switch input is not visibly rendered');
+        assert.equal(card.inputWidth, 0, 'stacked rule card switch input is not visibly rendered');
       }
 
       // Opening the second rule's popup near the bottom must not clip the menu.
@@ -890,8 +951,174 @@ export default {
     assert.equal(holdSelection.selected, false, 'hold does not select the transaction row');
     assert.equal(holdSelection.bulkDisabled, true, 'hold leaves #bulk-delete-button disabled');
     assert.equal(holdSelection.bulkText, 'Delete selected', 'hold leaves bulk delete text unchanged');
+
+    // The hold-opened popup stays open after release; hover highlights menu items.
+    const popupHover = await page.evaluate((sel) => {
+      const row = document.querySelector(sel);
+      const list = row.querySelector('.app-row-menu-list.show');
+      const item = list ? list.querySelector('.btn-group .btn') : null;
+      const surfaceProbe = document.createElement('span');
+      surfaceProbe.style.backgroundColor = 'var(--buu-surface)';
+      document.body.appendChild(surfaceProbe);
+      const surface = getComputedStyle(surfaceProbe).backgroundColor;
+      surfaceProbe.remove();
+      return {
+        hasList: !!list,
+        menuBg: list ? getComputedStyle(list).backgroundColor : null,
+        surface: surface,
+        itemRect: item ? item.getBoundingClientRect().toJSON() : null,
+      };
+    }, phoneRowSelector);
+    assert.ok(popupHover.hasList, 'hold-opened popup remains open after mouse release');
+    const tokensForHover = await tokenColors();
+    await page.mouse.move(
+      popupHover.itemRect.left + popupHover.itemRect.width / 2,
+      popupHover.itemRect.top + popupHover.itemRect.height / 2
+    );
+    await page.waitForTimeout(350);
+    const hoveredItemBg = await page.evaluate((sel) => {
+      const item = document.querySelector(sel + ' .app-row-menu-list.show .btn-group .btn');
+      return item ? getComputedStyle(item).backgroundColor : null;
+    }, phoneRowSelector);
+    assert.equal(
+      hoveredItemBg,
+      tokensForHover.accentSoft,
+      'hovering a hold-opened popup item uses --buu-accent-soft (got ' + hoveredItemBg + ')'
+    );
+    assert.notEqual(
+      hoveredItemBg,
+      popupHover.menuBg,
+      'hovered popup item background differs from the menu surface'
+    );
+    assert.notEqual(
+      hoveredItemBg,
+      popupHover.surface,
+      'hovered popup item background differs from the surface token'
+    );
+
+    // Phone card geometry: amount aligns to the card's right content edge, no reserved actions column.
+    const phoneCardGeometry = await page.evaluate((sel) => {
+      const row = document.querySelector(sel);
+      const rowStyle = getComputedStyle(row);
+      const amount = row.querySelector('.app-cell-amount');
+      const actionsCell = row.querySelector('td.app-col-actions');
+      const rowRect = row.getBoundingClientRect();
+      const amountRect = amount.getBoundingClientRect();
+      const actionsStyle = getComputedStyle(actionsCell);
+      return {
+        rowRight: rowRect.right,
+        rowPaddingRight: parseFloat(rowStyle.paddingRight),
+        amountRight: amountRect.right,
+        gridAreas: rowStyle.gridTemplateAreas,
+        gridColumns: rowStyle.gridTemplateColumns,
+        actionsPosition: actionsStyle.position,
+        actionsTop: actionsStyle.top,
+        actionsRight: actionsStyle.right,
+      };
+    }, phoneRowSelector);
+    assert.equal(
+      phoneCardGeometry.actionsPosition,
+      'absolute',
+      'phone actions cell is absolutely positioned'
+    );
+    assert.ok(
+      phoneCardGeometry.gridAreas.includes('title amount') &&
+        !phoneCardGeometry.gridAreas.includes('actions'),
+      'phone transaction grid has no actions column (' + phoneCardGeometry.gridAreas + ')'
+    );
+    const contentRight = phoneCardGeometry.rowRight - phoneCardGeometry.rowPaddingRight;
+    assert.ok(
+      Math.abs(phoneCardGeometry.amountRight - contentRight) <= 2,
+      'phone amount right edge matches card content edge (' +
+        phoneCardGeometry.amountRight +
+        ' vs ' +
+        contentRight +
+        ')'
+    );
     await ctx.screenshot('transactions-390');
 
+    // Monthly overview transaction rows match the Transactions page card spacing/typography.
+    const spacingTxSelector = 'table.app-selectable-table tbody tr[data-transaction-id="' + marchTx + '"]';
+    const transactionSpacing = await page.evaluate((sel) => {
+      const row = document.querySelector(sel);
+      const rowStyle = getComputedStyle(row);
+      const sample = {};
+      for (const cls of ['app-cell-title', 'app-cell-amount', 'app-cell-date', 'app-cell-tags']) {
+        const cell = row.querySelector('.' + cls);
+        const cellStyle = getComputedStyle(cell);
+        sample[cls] = {
+          paddingTop: cellStyle.paddingTop,
+          paddingRight: cellStyle.paddingRight,
+          paddingBottom: cellStyle.paddingBottom,
+          paddingLeft: cellStyle.paddingLeft,
+          fontSize: cellStyle.fontSize,
+          fontWeight: cellStyle.fontWeight,
+          lineHeight: cellStyle.lineHeight,
+        };
+      }
+      return {
+        padding: rowStyle.padding,
+        columnGap: rowStyle.columnGap,
+        rowGap: rowStyle.rowGap,
+        marginBottom: rowStyle.marginBottom,
+        height: row.getBoundingClientRect().height,
+        cells: sample,
+      };
+    }, spacingTxSelector);
+    await gotoHash(
+      '#/reports/2026/03',
+      '#monthly-transactions-card tr[data-transaction-id="' + marchTx + '"]'
+    );
+    await ctx.waitFor(
+      page.locator('#monthly-transactions-card tr[data-transaction-id="' + marchTx + '"]'),
+      'monthly rows'
+    );
+    const overviewSpacing = await page.evaluate((txId) => {
+      const row = document.querySelector('#monthly-transactions-card tr[data-transaction-id="' + txId + '"]');
+      const rowStyle = getComputedStyle(row);
+      const sample = {};
+      for (const cls of ['app-cell-title', 'app-cell-amount', 'app-cell-date', 'app-cell-tags']) {
+        const cell = row.querySelector('.' + cls);
+        const cellStyle = getComputedStyle(cell);
+        sample[cls] = {
+          paddingTop: cellStyle.paddingTop,
+          paddingRight: cellStyle.paddingRight,
+          paddingBottom: cellStyle.paddingBottom,
+          paddingLeft: cellStyle.paddingLeft,
+          fontSize: cellStyle.fontSize,
+          fontWeight: cellStyle.fontWeight,
+          lineHeight: cellStyle.lineHeight,
+        };
+      }
+      return {
+        padding: rowStyle.padding,
+        columnGap: rowStyle.columnGap,
+        rowGap: rowStyle.rowGap,
+        marginBottom: rowStyle.marginBottom,
+        height: row.getBoundingClientRect().height,
+        cells: sample,
+      };
+    }, marchTx);
+    assert.equal(overviewSpacing.padding, transactionSpacing.padding, 'overview row padding matches transactions');
+    assert.equal(overviewSpacing.columnGap, transactionSpacing.columnGap, 'overview row column gap matches');
+    assert.equal(overviewSpacing.rowGap, transactionSpacing.rowGap, 'overview row row gap matches');
+    assert.equal(overviewSpacing.marginBottom, transactionSpacing.marginBottom, 'overview row bottom margin matches');
+    assert.ok(
+      Math.abs(overviewSpacing.height - transactionSpacing.height) <= 1,
+      'overview row card height matches Transactions page (' +
+        overviewSpacing.height +
+        ' vs ' +
+        transactionSpacing.height +
+        ')'
+    );
+    assert.deepEqual(
+      overviewSpacing.cells,
+      transactionSpacing.cells,
+      'overview transaction cell padding/typography matches the Transactions page'
+    );
+    await ctx.screenshot('monthly-390');
+
+    await gotoHash('#/transactions', 'tr[data-transaction-id]');
     // Hover vs selected vs empty rows.
     await assertRowHoverSelectedAndEmpty();
 
@@ -914,8 +1141,86 @@ export default {
     await waitForOpenPopup('tr[data-tag-id]', 'holding a phone tag row opens its popup');
     const tagPopup = await popupInfo('tr[data-tag-id]');
     assertPopupComplete(tagPopup, 'phone tag hold popup');
+    assertPhoneToggleHidden(
+      await phoneToggleState('tr[data-tag-id]'),
+      'phone tag toggle during hold popup'
+    );
     await page.mouse.up();
     await page.waitForTimeout(80);
+    await page.locator('#app-topbar-title').click();
+    await waitForNoOpenPopup('tr[data-tag-id]', 'phone tag popup closes when clicking outside');
+    assertPhoneToggleHidden(
+      await phoneToggleState('tr[data-tag-id]'),
+      'phone tag toggle after popup close'
+    );
+
+    // Hard reload at phone width (039 0.8.1): hold-open keeps the hidden toggle hidden.
+    await page.reload({ waitUntil: 'load' });
+    await ctx.waitFor(page.locator('tr[data-tag-id]').first(), 'tags rows after hard reload', {
+      timeout: 15000,
+    });
+    await dismissWhatsNew(800);
+    assertPhoneToggleHidden(
+      await phoneToggleState('tr[data-tag-id]'),
+      'tag toggle after hard reload'
+    );
+    await holdRow('tr[data-tag-id]', 600, '.app-cell-name');
+    await waitForOpenPopup('tr[data-tag-id]', 'hard-reload hold opens the tag popup');
+    const reloadTagPopup = await popupInfo('tr[data-tag-id]');
+    assertPopupComplete(reloadTagPopup, 'hard-reload phone tag hold popup');
+    assert.equal(
+      reloadTagPopup.ariaExpanded,
+      'true',
+      'hard-reload hold popup toggle aria-expanded is true'
+    );
+    assertPhoneToggleHidden(
+      await phoneToggleState('tr[data-tag-id]'),
+      'tag toggle during hard-reload hold popup'
+    );
+    await page.mouse.up();
+    await page.waitForTimeout(120);
+    assertPhoneToggleHidden(
+      await phoneToggleState('tr[data-tag-id]'),
+      'tag toggle after hard-reload hold release'
+    );
+    await page.locator('#app-topbar-title').click();
+    await waitForNoOpenPopup('tr[data-tag-id]', 'hard-reload tag popup closes');
+    assertPhoneToggleHidden(
+      await phoneToggleState('tr[data-tag-id]'),
+      'tag toggle after hard-reload popup close'
+    );
+
+    // Navigating away and back shows the same hidden toggle on hold-open.
+    await gotoHash('#/transactions', 'tr[data-transaction-id]');
+    await gotoHash('#/tags', 'tr[data-tag-id]');
+    assertPhoneToggleHidden(
+      await phoneToggleState('tr[data-tag-id]'),
+      'tag toggle after navigating away and back'
+    );
+    await holdRow('tr[data-tag-id]', 600, '.app-cell-name');
+    await waitForOpenPopup('tr[data-tag-id]', 'navigate-away hold opens the tag popup');
+    const navTagPopup = await popupInfo('tr[data-tag-id]');
+    assert.equal(
+      navTagPopup.ariaExpanded,
+      'true',
+      'navigate-away hold popup toggle aria-expanded is true'
+    );
+    assertPhoneToggleHidden(
+      await phoneToggleState('tr[data-tag-id]'),
+      'tag toggle during navigate-away hold popup'
+    );
+    await page.mouse.up();
+    await page.waitForTimeout(120);
+    assertPhoneToggleHidden(
+      await phoneToggleState('tr[data-tag-id]'),
+      'tag toggle after navigate-away hold release'
+    );
+    await page.locator('#app-topbar-title').click();
+    await waitForNoOpenPopup('tr[data-tag-id]', 'navigate-away tag popup closes');
+    assertPhoneToggleHidden(
+      await phoneToggleState('tr[data-tag-id]'),
+      'tag toggle after navigate-away popup close'
+    );
 
     // Rules and redaction compact labels/layout and second-rule popup clipping.
     await rulesAndRedactionLabels();
@@ -1298,7 +1603,7 @@ export default {
     }
     await page.keyboard.press('Escape');
 
-    // --- Phase 6: breakpoint tiers at 576, 766, 768, 1200, 1279 and 1280 ---
+    // --- Phase 6: breakpoint tiers at 576, 766, 1000, 1001, 1200, 1499 and 1500 ---
     await gotoHash('#/transactions', 'tr[data-transaction-id]');
 
     // 576: narrow tier keeps the 64px rail, stacked cards and visible toggle.
@@ -1396,24 +1701,60 @@ export default {
     await page.mouse.up();
     await page.waitForTimeout(80);
 
-    // 768, 926, 1200 and 1279: 64px rail, normal tables, icon-only row buttons, no overlap.
+    // 1000: still stacked cards with the 64px rail and visible popup toggle.
     await remountTransactions();
-    await compactTierCheck(768, 900, '768px');
-    // Holding a table row at >= 768px does not open a popup.
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await page.waitForTimeout(150);
+    const at1000 = await page.evaluate(() => {
+      const nav = document.querySelector('#app-nav').getBoundingClientRect();
+      const row = document.querySelector('#app table tbody tr[data-transaction-id]');
+      const table = row.closest('table');
+      const thead = table.querySelector('thead');
+      const toggle = row.querySelector('.app-row-menu-toggle');
+      const toggleRect = toggle.getBoundingClientRect();
+      return {
+        navWidth: nav.width,
+        rowDisplay: getComputedStyle(row).display,
+        theadDisplay: getComputedStyle(thead).display,
+        toggleDisplay: getComputedStyle(toggle).display,
+        toggleWidth: toggleRect.width,
+        toggleHeight: toggleRect.height,
+        navFooter: !!document.querySelector('#app-nav #nav-footer-links') || !!document.querySelector('#app-nav .app-footer-links'),
+      };
+    });
+    assert.ok(Math.abs(at1000.navWidth - 64) <= 1, '1000px sidebar is the 64px rail (got ' + at1000.navWidth + ')');
+    assert.equal(at1000.rowDisplay, 'grid', '1000px tables are compact grid cards');
+    assert.equal(at1000.theadDisplay, 'none', '1000px table thead is hidden');
+    assert.equal(at1000.toggleDisplay, 'inline-flex', '1000px row menu toggle is visible');
+    assert.ok(
+      at1000.toggleWidth >= 43.5 && at1000.toggleHeight >= 43.5,
+      '1000px row menu toggle is at least 44x44 (' + at1000.toggleWidth + 'x' + at1000.toggleHeight + ')'
+    );
+    assert.ok(!at1000.navFooter, '1000px rail has no footer links');
+    await assertNoOverflow('1000px transactions');
+    const toggle1000 = page.locator('#app table tbody tr[data-transaction-id] .app-row-menu-toggle').first();
+    await toggle1000.click();
+    await waitForOpenPopup('#app table tbody tr[data-transaction-id]', '1000px toggle opens popup');
+    const popup1000 = await popupInfo('#app table tbody tr[data-transaction-id]');
+    assertPopupComplete(popup1000, '1000px row popup');
+
+    // 1001, 1200 and 1499: 64px rail, normal tables, icon-only row buttons, no overlap.
+    await remountTransactions();
+    await compactTierCheck(1001, 900, '1001px');
+    // Holding a table row at >= 1001px does not open a popup.
     await holdRow('#app table tbody tr[data-transaction-id]', 600, '.app-cell-title');
     await page.mouse.up();
     await page.waitForTimeout(120);
     const wideMenuOpen = await page.evaluate(
       () => !!document.querySelector('#app table tbody tr[data-transaction-id] .app-row-menu-list.show')
     );
-    assert.equal(wideMenuOpen, false, '768px hold does not open a row popup');
+    assert.equal(wideMenuOpen, false, '1001px hold does not open a row popup');
 
-    await compactTierCheck(926, 800, '926px');
     await compactTierCheck(1200, 800, '1200px');
-    await compactTierCheck(1279, 800, '1279px');
+    await compactTierCheck(1499, 800, '1499px');
 
-    // 1280: full 248px sidebar with text row buttons.
-    await page.setViewportSize({ width: 1280, height: 800 });
+    // 1500: full 248px sidebar with text row buttons.
+    await page.setViewportSize({ width: 1500, height: 800 });
     await page.waitForTimeout(150);
     const desktopTier = await page.evaluate(() => {
       const nav = document.querySelector('#app-nav').getBoundingClientRect();
@@ -1445,24 +1786,24 @@ export default {
     });
     assert.ok(
       Math.abs(desktopTier.navWidth - 248) <= 1,
-      '1280px sidebar is the full 248px sidebar (got ' + desktopTier.navWidth + ')'
+      '1500px sidebar is the full 248px sidebar (got ' + desktopTier.navWidth + ')'
     );
-    assert.equal(desktopTier.rowDisplay, 'table-row', '1280px table rows render as table rows');
-    assert.notEqual(desktopTier.theadDisplay, 'none', '1280px table thead is visible');
-    assert.ok(desktopTier.theadHeight > 0, '1280px table thead has height');
-    assert.equal(desktopTier.toggleDisplay, 'none', '1280px desktop row menu toggle is hidden');
+    assert.equal(desktopTier.rowDisplay, 'table-row', '1500px table rows render as table rows');
+    assert.notEqual(desktopTier.theadDisplay, 'none', '1500px table thead is visible');
+    assert.ok(desktopTier.theadHeight > 0, '1500px table thead has height');
+    assert.equal(desktopTier.toggleDisplay, 'none', '1500px desktop row menu toggle is hidden');
     assert.ok(
       desktopTier.labelWidth > 8 && desktopTier.labelHeight > 4,
-      '1280px row action labels are visible text (' + desktopTier.labelWidth + 'x' + desktopTier.labelHeight + ')'
+      '1500px row action labels are visible text (' + desktopTier.labelWidth + 'x' + desktopTier.labelHeight + ')'
     );
-    assert.notEqual(desktopTier.labelPosition, 'absolute', '1280px row action label is in normal flow');
-    assert.notEqual(desktopTier.labelDisplay, 'none', '1280px row action label display is visible');
-    assert.equal(desktopTier.labelText, 'Edit', '1280px row action label text is Edit');
-    assert.equal(desktopTier.iconDisplay, 'none', '1280px row action icons are hidden');
-    assert.ok(!desktopTier.navFooter, '1280px sidebar has no footer links');
+    assert.notEqual(desktopTier.labelPosition, 'absolute', '1500px row action label is in normal flow');
+    assert.notEqual(desktopTier.labelDisplay, 'none', '1500px row action label display is visible');
+    assert.equal(desktopTier.labelText, 'Edit', '1500px row action label text is Edit');
+    assert.equal(desktopTier.iconDisplay, 'none', '1500px row action icons are hidden');
+    assert.ok(!desktopTier.navFooter, '1500px sidebar has no footer links');
     assert.ok(
       desktopTier.scrollWidth <= desktopTier.innerWidth,
-      '1280px transactions page has no horizontal overflow'
+      '1500px transactions page has no horizontal overflow'
     );
 
     // Session details modal at desktop width (039).

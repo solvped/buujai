@@ -84,7 +84,7 @@ describe('006 UI refresh — design tokens & offline assets', () => {
     expect(match[1]).toMatch(/display\s*:\s*flex/);
     expect(match[1]).toMatch(/flex-direction\s*:\s*column/);
     expect(match[1]).toMatch(/gap\s*:\s*1\.25rem/);
-    expect(css).toMatch(/@media\s*\(max-width:\s*767\.98px\)[\s\S]*?\.app-content\s*\{[^}]*gap\s*:\s*0\.9rem/);
+    expect(css).toMatch(/@media\s*\(max-width:\s*1000px\)[\s\S]*?\.app-content\s*\{[^}]*gap\s*:\s*0\.9rem/);
   });
 
   test('018 hero zero-knowledge title is single-line block with description below', () => {
@@ -196,7 +196,7 @@ describe('016 report live updates — tokens, templates & docs', () => {
     expect(content[1]).toMatch(/flex-direction\s*:\s*column/);
     expect(content[1]).toMatch(/gap\s*:\s*1\.25rem/);
     expect(content[1]).toMatch(/min-width\s*:\s*0/);
-    expect(css).toMatch(/@media\s*\(max-width:\s*767\.98px\)[\s\S]*?\.app-report-content\s*\{[^}]*gap\s*:\s*0\.9rem/);
+    expect(css).toMatch(/@media\s*\(max-width:\s*1000px\)[\s\S]*?\.app-report-content\s*\{[^}]*gap\s*:\s*0\.9rem/);
 
     const pulse = /\.app-value-pulse\s*\{([^}]*)\}/.exec(css);
     expect(pulse).toBeTruthy();

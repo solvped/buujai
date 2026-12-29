@@ -605,7 +605,9 @@ Rules:
   `576–1000px`, visually hidden (keyboard `:focus-visible` reveal) on phones
   `≤ 575.98px`, and a 500ms **hold/long-press on a stacked row** opens that
   row's popup (suppresses native `contextmenu`, ignores interactive targets,
-  never toggles selection). Popup menu items use a clear hover/focus
+  never toggles selection; hold-open blurs the toggle so the phone "⋯" stays
+  hidden after a page refresh as well as after navigation). Popup menu items
+  use a clear hover/focus
   background (`--buu-accent-soft` / `--buu-danger-soft`). Stacked table
   wrappers carry `app-stack-responsive` with `overflow: visible`. Action
   clicks close the menu via `js/components/row-actions.js#wire(root)` (views

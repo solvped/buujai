@@ -27,10 +27,24 @@ define(['../util/viewport', 'bootstrap'], function (viewport, bootstrap) {
   }
 
   /**
+   * Blur a toggle only when it currently holds focus (039, 0.8.1).
+   * @param {HTMLElement} toggle
+   */
+  function blurToggle(toggle) {
+    if (!toggle) return;
+    var doc = toggle.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    if (doc && doc.activeElement === toggle && typeof toggle.blur === 'function') {
+      toggle.blur();
+    }
+  }
+
+  /**
    * Open one row menu, closing any other open row menus first.
    * @param {HTMLElement} menu
+   * @param {{ fromHold?: boolean }} [opts] hold/long-press opens blur the
+   *   toggle so the sr-only phone toggle stays hidden (039, 0.8.1).
    */
-  function open(menu) {
+  function open(menu, opts) {
     if (!menu) return;
     if (typeof document !== 'undefined' && document.querySelectorAll) {
       var openLists = document.querySelectorAll('.app-row-menu-list.show');
@@ -51,6 +65,12 @@ define(['../util/viewport', 'bootstrap'], function (viewport, bootstrap) {
     }
     if (list && !list.classList.contains('show')) list.classList.add('show');
     if (toggle) toggle.setAttribute('aria-expanded', 'true');
+    if (opts && opts.fromHold && toggle) {
+      blurToggle(toggle);
+      setTimeout(function () {
+        blurToggle(toggle);
+      }, 0);
+    }
   }
 
   /**
@@ -137,7 +157,7 @@ define(['../util/viewport', 'bootstrap'], function (viewport, bootstrap) {
         var menu = activeRow.querySelector('.app-row-menu');
         if (!menu) return;
         suppressClickUntil = Date.now() + CLICK_SUPPRESS_MS;
-        open(menu);
+        open(menu, { fromHold: true });
       }, HOLD_MS);
     });
 

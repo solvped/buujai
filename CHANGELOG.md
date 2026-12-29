@@ -2,6 +2,22 @@
 
 All notable user-visible changes to Buujai are recorded here, newest first.
 
+## [0.8.1] - 2026-12-29 — Phone row menu stays hidden
+
+### Fixed
+
+- Holding a row on a phone no longer reveals the row menu button while the action menu opens after a page refresh.
+
+## [0.8.0] - 2026-12-29 — Phone cards and menu polish
+
+### Changed
+
+- The sidebar collapses to the compact icon rail below 1500px, tables switch to stacked cards at 1000px and below, and the row action popup is used from 1000px down.
+- Phone transaction cards now align amounts to the right edge, and monthly overview transaction cards use the same spacing as the Transactions page.
+- Hovering a stacked card now highlights only the card without shading individual labels, amounts or dates.
+- Row action menu items on small screens now show a clear highlight when hovered or focused.
+- Stacked rule cards no longer show the Enabled switch or status text.
+
 ## [0.7.0] - 2026-12-29 — Session details dialog
 
 ### Added

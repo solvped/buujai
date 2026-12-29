@@ -13,7 +13,7 @@
 > Also covers: **Session details modal** (`#session-details-modal`) opened from
 > the session's browser-name button in `#sessions-table` (see
 > §Session details modal). This part ships in `0.7.0`; the layout/interaction
-> changes ship in `0.6.0`/`0.8.0`.
+> changes ship in `0.6.0`/`0.8.0`/`0.8.1`.
 
 ## Summary & motivation
 
@@ -77,6 +77,13 @@ Follow-up feedback on the 038 mobile layout:
   accent background; the Enabled status cell is completely hidden in stacked
   rule cards; monthly-overview transaction rows use the identical card spacing
   as the Transactions page (override `table-sm` cell padding in stacked mode).
+- **Hold-open hides the phone "⋯" fix (`0.8.1`):** on a refreshed page at
+  phone width, Bootstrap's `Dropdown.show()` focuses the hidden toggle and
+  `:focus-visible` reveals the "⋯" while the hold-open popup is visible. When
+  the popup is opened from hold/long-press, blur the toggle so it stays
+  visually hidden in its sr-only state; keyboard/click opening via the toggle
+  still keeps focus and reveals it. The "⋯" must stay hidden on a refreshed
+  page exactly as after route navigation.
 - **Rules/redaction labels:** compact cards show `Tag:`, `Match:`, `Pattern:`,
   and `Replacement:` labels; the **entire Enabled cell** (switch and status)
   is not visible on stacked cards (no toggle/status and no replacement action,
@@ -90,8 +97,8 @@ Follow-up feedback on the 038 mobile layout:
   last active, current-browser badge); its body has `extraRows` for future
   details (e.g. IP address) with no IP capture now.
 - Versions `0.6.0` (layout/interaction changes), `0.7.0` (session details
-  modal) and `0.8.0` (refinement round 2) each with a `CHANGELOG.md` entry
-  (`032`).
+  modal), `0.8.0` (refinement round 2) and `0.8.1` (hold-open hides the phone
+  toggle fix) each with a `CHANGELOG.md` entry (`032`).
 
 ## Non-goals
 
@@ -534,10 +541,15 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
 - `src/client/js/components/row-actions.js`:
   - Add `viewport` dependency (`../util/viewport`), export `HOLD_MS = 500`.
   - Keep `close(menu)` and the click-close behavior.
-  - Add `open(menu)`: close any other `.app-row-menu-list.show` menu via
+  - Add `open(menu, opts)`: close any other `.app-row-menu-list.show` menu via
     `close`, then `bootstrap.Dropdown.getOrCreateInstance(toggle).show()` with a
     fallback (`list.classList.add('show')`, `aria-expanded="true"`) when
-    Bootstrap is absent.
+    Bootstrap is absent. When `opts && opts.fromHold` (hold/long-press open),
+    blur the toggle after showing (and again on next tick after Bootstrap's
+    focus step) if it has focus, so the sr-only phone toggle never becomes
+    visible through `:focus-visible` because of the programmatic open; keep
+    `aria-expanded="true"`. Normal toggle click/keyboard open (`fromHold`
+    falsy) keeps focus on the toggle.
   - `wire(root)` (idempotent via `data-row-actions-wired="1"`) also binds:
     - `pointerdown` on `root`: only when `viewport.isNarrow()`, primary button
       (mouse button 0) or touch/pen pointer; find `tr[data-transaction-id]`,
@@ -548,10 +560,11 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
       start a 500ms timer.
     - `pointermove`: cancel the timer if movement exceeds 10px.
     - `pointerup`/`pointercancel`/`pointerleave`: cancel the pending timer.
-    - Timer fire: open that row's menu, mark a hold-opened guard (e.g.
-      `holdGuardUntil = Date.now() + 700` and/or a row flag), and suppress the
-      next click via a capture-phase click listener on `root`
-      (`event.stopPropagation()`, `event.preventDefault()` once).
+    - Timer fire: open that row's menu with `{ fromHold: true }` (see above),
+      mark a hold-opened guard (e.g. `holdGuardUntil = Date.now() + 700`
+      and/or a row flag), and suppress the next click via a capture-phase
+      click listener on `root` (`event.stopPropagation()`,
+      `event.preventDefault()` once).
     - `contextmenu` on `root` (capture): when `viewport.isNarrow()` and the
       target is inside a stack row with an `.app-row-menu`, call
       `event.preventDefault()`.
@@ -842,6 +855,12 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
       toggle `aria-expanded="true"`, other open row menus close, and a
       following `click` does not check the checkbox / select the row /
       update `#bulk-delete-button`.
+- [ ] `[browser]` Given the same hold-open, then the hidden
+      `.app-row-menu-toggle` is not left focused (`document.activeElement !==
+      toggle`, no `:focus-visible` reveal) after `rowActions.open(menu, { fromHold: true })`
+      or the hold timer fires; a normal toggle click/keyboard open keeps focus
+      on the toggle. Static unit check: `open` accepts `{ fromHold }` and
+      blurs the toggle (including a deferred blur) only for hold opens.
 - [ ] `[browser]` Given the same env, when dispatching `pointerdown` then
       `pointermove` > 10px (or `pointerup` before 500ms), then no menu opens
       and a normal click still toggles transaction selection.
@@ -883,6 +902,12 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
       visible and inside the viewport, card height unchanged); the checkbox
       is not selected by the hold; the toggle is visually hidden by default
       (rect width/height ≤ 2px or clip) and reveals on keyboard focus.
+- [ ] `[e2e]` Given scenario `mobile-layout` at 390×844: after a hard page
+      reload on `#/tags` (or `#/transactions`), long-pressing a row opens the
+      popup while the row's `.app-row-menu-toggle` stays visually hidden
+      (computed clip/rect ≤ 2px, no `:focus-visible` reveal and no visible
+      "⋯" button) during and after the popup closes; the same holds after
+      navigating away and back (no toggle flash).
 - [ ] `[e2e]` Given scenario `mobile-layout` at 390×844 on `#/rules`: opening
       the second rule's popup displays the complete menu (bottom edge inside
       the viewport; not clipped by the table wrapper/card) and the card shows
@@ -957,7 +982,8 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
       other `.modal-footer` elements (e.g. `input[data-autofocus]`) remain
       unusable (`tests/modalFocus.test.js` passes).
 - [ ] `[unit]` Given `package.json` and `CHANGELOG.md`, then versions `0.6.0`,
-      `0.7.0` and `0.8.0` entries are valid (`032` changelog guard passes).
+      `0.7.0`, `0.8.0` and `0.8.1` entries are valid (`032` changelog guard
+      passes).
 - [ ] `[unit]` Given tests that assert `[data-session-user-agent]`, then
       friendly text, raw `title`, and raw UA in the revoke/forget modals still
       hold.
@@ -1054,6 +1080,9 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
      phone actions column removal/amount right align, stacked cell box-shadow
      reset, popup hover styles, overview `table-sm` padding reset, rules
      Enabled cell hidden.
+   - `0.8.1` fix: hold-open blurs the hidden toggle (`open(menu, { fromHold:
+     true })`) so the "⋯" stays hidden after a page refresh; update the
+     browser/e2e tests (including reload flow) and version-coupled tests.
    - Run `bun test` (known readme LFS baseline may fail), full
      `bun run e2e` (Firefox; all non-Chromium pass), optionally
      `bun run shot -- --route='#/rules' --viewport=390x844`,

@@ -77,7 +77,7 @@ describe('036 env viewport support', () => {
     expect(env.window.innerWidth).toBe(390);
     expect(env.window.outerWidth).toBe(390);
     expect(env.window.matchMedia('(max-width: 575.98px)').matches).toBe(true);
-    expect(env.window.matchMedia('(max-width: 767.98px)').matches).toBe(true);
+    expect(env.window.matchMedia('(max-width: 1000px)').matches).toBe(true);
     expect(env.window.matchMedia('(min-width: 576px)').matches).toBe(false);
     expect(env.window.matchMedia('(max-width: 991.98px) and (min-width: 576px)').matches).toBe(false);
 
@@ -934,6 +934,68 @@ describe('039 hold-to-open popup and compact rule labels', () => {
     expect(env.$('#bulk-delete-button').textContent.trim()).toBe('Delete selected');
   });
 
+  test('hold-open blurs the hidden phone toggle while normal toggle open keeps focus', async () => {
+    const { env, tx } = await seededListEnv(390);
+    const { HOLD_MS, open, close } = env.loader.load('components/row-actions');
+    const row = env.$('tr[data-transaction-id="' + tx + '"]');
+    const menu = row.querySelector('.app-row-menu');
+    const title = row.querySelector('.app-cell-title');
+    const toggle = row.querySelector('.app-row-menu-toggle');
+    const list = row.querySelector('.app-row-menu-list');
+    const Dropdown = env.bootstrap.Dropdown;
+    const originalShow = Dropdown.prototype.show;
+
+    // Simulate real Bootstrap show() focusing the toggle on a later task too.
+    Dropdown.prototype.show = function () {
+      originalShow.call(this);
+      var el = this.el;
+      setTimeout(function () {
+        if (el && typeof el.focus === 'function') el.focus();
+      }, 0);
+    };
+    try {
+      toggle.focus();
+      expect(env.document.activeElement).toBe(toggle);
+      open(menu, { fromHold: true });
+      expect(list.classList.contains('show')).toBe(true);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(env.document.activeElement).not.toBe(toggle);
+      await sleep(20);
+      expect(env.document.activeElement).not.toBe(toggle);
+    } finally {
+      Dropdown.prototype.show = originalShow;
+    }
+    close(menu);
+    expect(list.classList.contains('show')).toBe(false);
+
+    // Normal toggle click/keyboard open keeps focus on the toggle.
+    toggle.focus();
+    expect(env.document.activeElement).toBe(toggle);
+    open(menu);
+    expect(list.classList.contains('show')).toBe(true);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(env.document.activeElement).toBe(toggle);
+    await sleep(20);
+    expect(env.document.activeElement).toBe(toggle);
+    close(menu);
+    toggle.focus();
+    env.click(toggle);
+    expect(list.classList.contains('show')).toBe(true);
+    expect(env.document.activeElement).toBe(toggle);
+    close(menu);
+
+    // The hold timer itself opens with fromHold and never leaves the toggle focused.
+    toggle.focus();
+    expect(env.document.activeElement).toBe(toggle);
+    title.dispatchEvent(pointerEvent(env, 'pointerdown'));
+    await sleep(HOLD_MS + 60);
+    expect(list.classList.contains('show')).toBe(true);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(env.document.activeElement).not.toBe(toggle);
+    await sleep(20);
+    expect(env.document.activeElement).not.toBe(toggle);
+  });
+
   test('moving more than 10px or releasing before the hold threshold cancels the hold and normal selection still works', async () => {
     const { env, tx } = await seededListEnv(390);
     const { HOLD_MS } = env.loader.load('components/row-actions');
@@ -1011,7 +1073,7 @@ describe('039 hold-to-open popup and compact rule labels', () => {
     );
   });
 
-  test('rules and redaction rows at 390 show enabled state text, keep hidden switches and open the same row actions', async () => {
+  test('rules and redaction rows at 390 have no Enabled state text, keep hidden switches and open the same row actions', async () => {
     const db = openDatabase(':memory:');
     const tag = await seedTag(db, 'groceries');
     const enabledRule = await seedRule(db, { tagId: tag, pattern: 'One', enabled: true });
@@ -1025,8 +1087,10 @@ describe('039 hold-to-open popup and compact rule labels', () => {
     });
     const enabledRow = env.$('tr[data-rule-id="' + enabledRule + '"]');
     const disabledRow = env.$('tr[data-rule-id="' + disabledRule + '"]');
-    expect(enabledRow.querySelector('.app-cell-state').textContent.trim()).toBe('Yes');
-    expect(disabledRow.querySelector('.app-cell-state').textContent.trim()).toBe('No');
+    expect(enabledRow.querySelector('.app-cell-state')).toBeNull();
+    expect(disabledRow.querySelector('.app-cell-state')).toBeNull();
+    expect(enabledRow.textContent).not.toMatch(/\bYes\b/);
+    expect(disabledRow.textContent).not.toMatch(/\bNo\b/);
     const enabledSwitch = enabledRow.querySelector('input[data-action="toggle"]');
     const disabledSwitch = disabledRow.querySelector('input[data-action="toggle"]');
     expect(enabledSwitch).toBeTruthy();
@@ -1063,14 +1127,14 @@ describe('039 hold-to-open popup and compact rule labels', () => {
     ).toEqual(['Move up', 'Move down', 'Edit', 'Delete']);
   });
 
-  test('shell DOM ids and routes stay stable across 390, 576, 767, 768, 1024, 1279 and 1280 widths', async () => {
+  test('shell DOM ids and routes stay stable across 390, 576, 766, 1000, 1001, 1200, 1499 and 1500 widths', async () => {
     const db = openDatabase(':memory:');
     await seedTransaction(db, {
       occurredOn: YEAR + '-03-05',
       title: 'March groceries',
       amountMinor: -4210,
     });
-    for (const width of [390, 576, 767, 768, 1024, 1279, 1280]) {
+    for (const width of [390, 576, 766, 1000, 1001, 1200, 1499, 1500]) {
       const env = await createEnv({ width, hash: '#/reports/' + YEAR, db });
       await env.waitFor(() => env.$('#report-year') && env.$('#app-shell'), {
         label: 'shell at ' + width,
@@ -1084,7 +1148,41 @@ describe('039 hold-to-open popup and compact rule labels', () => {
       expect(env.$('#report-context').textContent.trim()).toBe('Overview \u00b7 ' + YEAR);
       const viewport = env.loader.load('util/viewport');
       expect(viewport.isPhone()).toBe(width <= 575.98);
-      expect(viewport.isNarrow()).toBe(width <= 767.98);
+      expect(viewport.isNarrow()).toBe(width <= 1000);
+    }
+  });
+
+  test('monthly overview and Transactions page rows share cell classes and phone card structure at 390', async () => {
+    const db = openDatabase(':memory:');
+    await seedTransaction(db, {
+      occurredOn: YEAR + '-03-05',
+      title: 'March groceries',
+      amountMinor: -4210,
+    });
+    const transactionsEnv = await createEnv({ width: 390, hash: '#/transactions', db });
+    await transactionsEnv.waitFor(() => transactionsEnv.$('tr[data-transaction-id]'), {
+      label: 'transactions row',
+    });
+    const txRow = transactionsEnv.$('tr[data-transaction-id]');
+    const txCells = Array.from(txRow.querySelectorAll('td'))
+      .map((td) => td.className.split(/\s+/).filter((c) => c.indexOf('app-cell-') === 0 || c === 'app-col-actions').sort().join(' '))
+      .filter(Boolean);
+
+    const monthlyEnv = await createEnv({ width: 390, hash: '#/reports/' + YEAR + '/03', db });
+    await monthlyEnv.waitFor(() => monthlyEnv.$('#monthly-transactions-card tr[data-transaction-id]'), {
+      label: 'monthly transactions row',
+    });
+    const overviewTable = monthlyEnv.$('#monthly-transactions-card table.app-stack-table');
+    expect(overviewTable.classList.contains('table-sm')).toBe(true);
+    const overviewRow = monthlyEnv.$('#monthly-transactions-card tr[data-transaction-id]');
+    const overviewCells = Array.from(overviewRow.querySelectorAll('td'))
+      .map((td) => td.className.split(/\s+/).filter((c) => c.indexOf('app-cell-') === 0 || c === 'app-col-actions').sort().join(' '))
+      .filter(Boolean);
+    expect(overviewCells).toEqual(txCells);
+    expect(overviewRow.querySelector('td.app-col-actions')).toBeTruthy();
+    expect(overviewRow.querySelector('.app-cell-amount')).toBeTruthy();
+    for (const cls of ['app-cell-title', 'app-cell-amount', 'app-cell-date', 'app-cell-tags']) {
+      expect(overviewRow.querySelector('td.' + cls), 'overview ' + cls).toBeTruthy();
     }
   });
 });

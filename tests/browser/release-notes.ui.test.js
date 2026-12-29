@@ -8,8 +8,8 @@ import { createEnv, sleep } from './env.js';
 const EMAIL = 'reader@example.com';
 const PASSWORD = 'test-passphrase-2026';
 const SEEN_PREFIX = 'buujai.seenRelease.v1.';
-const CURRENT_VERSION = '0.7.0';
-const PREVIOUS_VERSION = '0.6.0';
+const CURRENT_VERSION = '0.8.1';
+const PREVIOUS_VERSION = '0.8.0';
 
 function seenKey(userId) {
   return SEEN_PREFIX + userId;
@@ -59,9 +59,9 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
       label: 'whats-new modal after older stored version',
     });
     expect(modal.querySelectorAll('.app-whats-new-release')).toHaveLength(1);
-    expect(modal.textContent).toContain('v0.7.0');
-    expect(modal.textContent).toContain('Session details dialog');
-    expect(modal.querySelector('[data-release-version="0.7.0"]')).toBeTruthy();
+    expect(modal.textContent).toContain('v0.8.1');
+    expect(modal.textContent).toContain('Phone row menu stays hidden');
+    expect(modal.querySelector('[data-release-version="0.8.1"]')).toBeTruthy();
 
     env.click(modal.querySelector('#whats-new-close'));
     await env.waitFor(() => env.$('#whats-new-modal') === null, { label: 'whats-new closed' });
@@ -140,7 +140,7 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
       label: 'whats-new after recovery kit closes',
       timeout: 8000,
     });
-    expect(modal.textContent).toContain('v0.7.0');
+    expect(modal.textContent).toContain('v0.8.1');
   }, 40000);
 
   test('different session.version shows #update-banner; dismiss hides it; further version shows again; reload only on click', async () => {
@@ -219,12 +219,16 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
     const releases = Array.from(modal.querySelectorAll('.app-whats-new-release'));
     expect(releases.map((el) => el.getAttribute('data-release-version'))).toEqual([
       CURRENT_VERSION,
+      '0.8.0',
+      '0.7.0',
       '0.6.0',
       '0.5.0',
       '0.4.0',
       '0.3.0',
       '0.2.0',
     ]);
+    expect(modal.textContent).toContain('Phone cards and menu polish');
+    expect(modal.textContent).toContain('Phone row menu stays hidden');
     expect(modal.textContent).toContain('Session details dialog');
     expect(modal.textContent).toContain('Mobile hold menus and layout fixes');
     expect(modal.textContent).toContain('Compact mobile cards and account menu links');

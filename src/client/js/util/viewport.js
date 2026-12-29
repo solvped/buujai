@@ -8,7 +8,7 @@ define(function () {
   'use strict';
 
   var PHONE_QUERY = '(max-width: 575.98px)';
-  var NARROW_QUERY = '(max-width: 767.98px)';
+  var NARROW_QUERY = '(max-width: 1000px)';
 
   /**
    * @param {string} query
@@ -83,7 +83,7 @@ define(function () {
     return subscribe(PHONE_QUERY, handler);
   }
 
-  /** Subscribe to narrow (≤767.98px) changes; returns an unsubscribe function. */
+  /** Subscribe to narrow (≤1000px) changes; returns an unsubscribe function. */
   function onNarrowChange(handler) {
     return subscribe(NARROW_QUERY, handler);
   }

@@ -171,7 +171,7 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   count when rows are selected. Bulk actions stay per page (no cross-page
   select-all). Since `038`, clicking/tapping a transaction row
   (`table.app-selectable-table`) also toggles its selection at every width
-  (`tr.app-row-selected`); the checkbox stays visible at `≥ 768px` and is
+  (`tr.app-row-selected`); the checkbox stays visible at `≥ 1001px` and is
   hidden on compact stacked cards.
 - Empty state text is an in-table row or `.app-empty-state` card, with a clear
   next action (e.g. `btn btn-primary btn-sm` link to Import).
@@ -199,12 +199,13 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   preview) are **not** stacked — they keep `.table-responsive` horizontal
   scrolling. Any new list table follows the `app-stack-table` contract and the
   grids in `038`/`039`.
-- **Months table (`036`, refined by `038`):** `≥ 768px` keeps the transposed
-  `partials/month-table.hbs` (`table.app-month-table`, rows `Expenses`,
-  `Income`, `Net`); `≤ 767.98px` renders `partials/month-rows.hbs`
+- **Months table (`036`, refined by `038`/`039`):** `≥ 1001px` keeps the
+  transposed `partials/month-table.hbs` (`table.app-month-table`, rows
+  `Expenses`, `Income`, `Net`); `≤ 1000px` renders `partials/month-rows.hbs`
   (`table.app-month-rows-table`): one row per month `tr[data-month-row]` with
-  `th[scope="row"][data-month] > button.app-month-link` (full month name) and
-  Expenses / Income / Net cells. There is no Count row or column (`038`).
+  `th[scope="row"][data-month] > button.app-month-link` (short month label
+  `Jan`…`Dec`, full `aria-label`) and Expenses / Income / Net cells. There is
+  no Count row or column (`038`).
   Render only one orientation at a time via `util/viewport.js#isNarrow()` and
   swap it in place inside `#months-table-host` on breakpoint change; never
   duplicate `data-month` hooks in the DOM.
@@ -426,7 +427,7 @@ their existing `.alert`s until migrated.
   top-level roots into `#app.app-content` or wraps them in a single view root —
   must produce the same vertical rhythm: page title → first content equals the
   standard gap, and every card/admonition/step is separated by the shared gap
-  (`1.25rem`; `0.9rem` at `≤767.98px`). A wrapper root therefore carries
+  (`1.25rem`; `0.9rem` at `≤ 1000px`). A wrapper root therefore carries
   `class="app-content"` (Import additionally keeps `class="app-import"` for its
   `006` contract) and keeps the empty alert slot as its **first child** before
   any card/admonition/content:

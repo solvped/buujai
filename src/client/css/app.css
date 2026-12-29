@@ -894,10 +894,6 @@ code {
   display: none;
 }
 
-.app-cell-state {
-  display: none;
-}
-
 /* Row action menu scaffold (036) */
 .app-row-menu {
   display: inline-block;
@@ -2072,7 +2068,7 @@ ul.app-stepper .nav-link.active .badge {
   }
 }
 
-@media (min-width: 768px) and (max-width: 1279.98px) {
+@media (min-width: 1001px) and (max-width: 1499.98px) {
   .app-row-menu .btn-group {
     gap: 0.35rem;
   }
@@ -2107,7 +2103,7 @@ ul.app-stepper .nav-link.active .badge {
   }
 }
 
-@media (max-width: 1279.98px) {
+@media (max-width: 1499.98px) {
   .app-sidebar-host {
     flex: 0 0 var(--buu-rail-width);
     width: var(--buu-rail-width);
@@ -2140,7 +2136,7 @@ ul.app-stepper .nav-link.active .badge {
   }
 }
 
-@media (max-width: 767.98px) {
+@media (max-width: 1000px) {
   .app-shell {
     padding: 8px;
     gap: 8px;
@@ -2188,7 +2184,7 @@ ul.app-stepper .nav-link.active .badge {
   }
 }
 
-@media (max-width: 767.98px) {
+@media (max-width: 1000px) {
   .app-topbar {
     position: sticky;
     top: 0;
@@ -2248,12 +2244,21 @@ ul.app-stepper .nav-link.active .badge {
     background-color: transparent;
   }
 
+  .app-stack-table tbody td,
+  .app-stack-table tbody tr:hover > td {
+    box-shadow: none !important;
+  }
+
   .app-stack-table tbody td {
     border: none;
     padding: 0;
     min-width: 0;
     text-align: left;
     overflow-wrap: anywhere;
+  }
+
+  .app-stack-table.table-sm > tbody > tr > td {
+    padding: 0;
   }
 
   .app-stack-table tbody td::before {
@@ -2263,7 +2268,6 @@ ul.app-stepper .nav-link.active .badge {
   .app-stack-table tbody tr[data-rule-id] .app-cell-tag::before,
   .app-stack-table tbody tr[data-rule-id] .app-cell-match::before,
   .app-stack-table tbody tr[data-rule-id] .app-cell-pattern::before,
-  .app-stack-table tbody tr[data-rule-id] .app-cell-enabled::before,
   .app-stack-table tbody tr[data-redaction-rule-id] .app-cell-match::before,
   .app-stack-table tbody tr[data-redaction-rule-id] .app-cell-pattern::before,
   .app-stack-table tbody tr[data-redaction-rule-id] .app-cell-replacement::before {
@@ -2374,11 +2378,11 @@ ul.app-stepper .nav-link.active .badge {
   }
 
   .app-stack-table tbody tr[data-rule-id] {
-    grid-template-columns: minmax(0, 1fr) auto 44px;
+    grid-template-columns: minmax(0, 1fr) 44px;
     grid-template-areas:
-      "tag tag actions"
-      "match enabled actions"
-      "pattern pattern actions";
+      "tag actions"
+      "match actions"
+      "pattern actions";
   }
 
   .app-stack-table tbody tr[data-rule-id] .app-cell-tag {
@@ -2397,15 +2401,7 @@ ul.app-stepper .nav-link.active .badge {
   }
 
   .app-stack-table tbody tr[data-rule-id] .app-cell-enabled {
-    grid-area: enabled;
-  }
-
-  .app-stack-table tbody tr[data-rule-id] .app-cell-enabled .form-check {
     display: none;
-  }
-
-  .app-stack-table tbody tr[data-rule-id] .app-cell-enabled .app-cell-state {
-    display: inline;
   }
 
   .app-stack-table tbody tr[data-rule-id] .app-col-actions {
@@ -2580,6 +2576,22 @@ ul.app-stepper .nav-link.active .badge {
     background-color: var(--buu-surface-hover);
   }
 
+  .app-row-menu-list .btn-group > .btn:hover,
+  .app-row-menu-list .btn-group > .btn:focus-visible {
+    background-color: var(--buu-accent-soft);
+    color: var(--buu-accent-strong);
+  }
+
+  .app-row-menu-list .btn-group > .btn-outline-danger:hover,
+  .app-row-menu-list .btn-group > .btn-outline-danger:focus-visible {
+    background-color: var(--buu-danger-soft);
+    color: var(--buu-danger);
+  }
+
+  .app-row-menu-list .btn-group > .btn:active {
+    background-color: var(--buu-accent-soft-2);
+  }
+
   .app-row-menu-list .btn-outline-danger {
     color: var(--buu-danger);
   }
@@ -2645,6 +2657,70 @@ ul.app-stepper .nav-link.active .badge {
 
   .app-col-select {
     display: none;
+  }
+
+  .app-stack-table tbody tr {
+    position: relative;
+  }
+
+  .app-stack-table tbody td.app-col-actions {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    width: auto;
+    grid-area: auto;
+  }
+
+  .app-stack-table tbody tr[data-transaction-id] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "title amount"
+      "date date"
+      "tags tags";
+  }
+
+  .app-stack-table tbody tr[data-tag-id] {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "color name"
+      "color sub";
+  }
+
+  .app-stack-table tbody tr[data-rule-id] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "tag"
+      "match"
+      "pattern";
+  }
+
+  .app-stack-table tbody tr[data-redaction-rule-id] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "match"
+      "pattern"
+      "replacement";
+  }
+
+  .app-stack-table tbody tr[data-session-id] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "browser"
+      "signed"
+      "active";
+  }
+
+  .app-stack-table tbody tr[data-passkey-id] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "name"
+      "added"
+      "used";
+  }
+
+  .app-stack-table tbody tr[data-transaction-id] .app-cell-amount {
+    justify-self: end;
+    text-align: right;
   }
 
   .app-sidebar-host {
