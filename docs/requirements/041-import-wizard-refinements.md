@@ -87,21 +87,25 @@ removes the result-step navigation links, and resets the wizard after Done.
      format, sign handling.
    - **Column mapping** (`#import-mapping-card`): date, title, amount, sign
      selects.
-   - **Header row** (`#import-header-card`): "No header" radio plus one radio row
-     per record in `structure.headerCandidates` (first 10 records max).
-   A single primary button `#to-preview` (`Continue to preview`) is disabled
+   - **Select header row** (`#import-header-card`): "No header" radio plus one
+     radio row per record in `structure.headerCandidates` (first 10 records
+     max).
+   A consistent action bar `#import-actions` sits **outside** the cards below
+   them: `#to-preview` (`Continue to preview`, primary, right side) is disabled
    while the required mapping (`date`, `title`, `amount`) is incomplete or while
    `busy`. Option changes update `state.options` only; they never compute a
    preview and never change the step. Column labels update immediately when the
    header radio changes.
 3. **Preview.** Clicking `#to-preview` runs `buildRows` asynchronously (button
    disabled, `busy` spinner), then sets `step = 'preview'` and renders the
-   Preview step: a summary/controls card (summary badges, ignored-rows note,
-   warnings and duplicates switch) above a table card (preview table,
-   truncation note, `Import N transactions` `#commit-button` and
-   `Back to mapping` `#back-to-map`). There is no progress bar. `#back-to-map`
-   sets `step = 'map'` and renders Map with `state.options` and the header
-   selection unchanged.
+   Preview step: `#import-preview-summary-card` (heading `Summary`: summary
+   badges, compact ignored-rows line, compact warnings note) above
+   `#import-preview-table-card` (heading `Preview` with the duplicates switch
+   `#opt-duplicates` on the right of the card head: preview table, truncation
+   note), then the same `#import-actions` bar outside the cards (`Back to
+   mapping` `#back-to-map` and `Import N transactions` `#commit-button` on the
+   right). There is no progress bar. `#back-to-map` sets `step = 'map'` and
+   renders Map with `state.options` and the header selection unchanged.
 4. **Commit.** `#commit-button` runs the existing local commit. Success sets
    `step = 'result'`; failure shows the alert and stays on Preview.
 5. **Done.** Shows the summary cards, tags applied and `Start over`
@@ -147,11 +151,17 @@ are selectable, so their cells come from `structure.headerCandidates`),
 - `buildRows` returns an additional field `ignoredBeforeHeader`: the count of
   non-blank records ignored because they are before the header
   (`headerRow ? Math.min(headerRow - 1, records.length) : 0`).
-- `detectDateFormat`/`detectDecimalFormat` sampling inside `buildRows` uses only
-  the data records after the header (so preamble text cannot skew sampling).
-- File-level parse warnings (e.g. `UNTERMINATED_QUOTE`) and the `raggedCount` /
-  `RAGGED_ROWS` warning continue to be derived from the whole tokenized file, as
-  today.
+- `buildRows`'s `auto` date-format detection (`detectDateFormat`) samples only
+  the data records after the header, so preamble text cannot skew it. Decimal
+  `auto` parsing stays per row and is not sampled file-wide in `buildRows` (the
+  Map default `detectedDecimalFormat` still comes from `detectStructure`).
+- File-level parse warnings (e.g. `UNTERMINATED_QUOTE`) continue to be derived
+  from the whole tokenized file, as today. The `raggedCount` / `RAGGED_ROWS`
+  warning is derived only from the processed data records (after the header,
+  never the ignored pre-header records or the header row itself), so a ragged
+  preamble or ignored row does not raise a warning. Message copy is pluralised:
+  `1 record has a different column count than the header` vs
+  `N records have a different column count than the header`.
 - Commit (`doCommit`) uses the same `buildRows` result, so `imported`,
   `duplicatesSkipped`, `duplicatesImported`, `errors`, `tagsApplied`, `untagged`
   and `import_batch` counts reflect only post-header records. The batch's
@@ -211,13 +221,13 @@ the source file (so post-header rows keep their original record numbers).
 
 | Template | Change |
 | -------- | ------ |
-| `templates/import-wizard.hbs` | Unchanged (stepper + `#import-step`). |
+| `templates/import-wizard.hbs` | Stepper unchanged except no `text-success` on done steps (styling in `components/stepper.js` / `app.css`). |
 | `templates/import-step-file.hbs` | Unchanged. |
-| `templates/import-step-map.hbs` | Rewritten into three cards: `#import-format-card`, `#import-mapping-card`, `#import-header-card`, plus `#to-preview`. No `#opt-header-row`, no `#import-preview`, no preview list. |
+| `templates/import-step-map.hbs` | Rewritten into three cards: `#import-format-card`, `#import-mapping-card`, `#import-header-card` (heading `Select header row`), then `#import-actions` outside the cards containing `#to-preview`. No `#opt-header-row`, no `#import-preview`, no preview list. |
 | `templates/import-header-candidate.hbs` | Unchanged radio row partial (`name="headerRow"`, `id="header-{{record}}"`, `Record {{record}}`). |
-| `templates/import-step-preview.hbs` | Rendered directly into `#import-step` on the Preview step (not inside Map). Two cards: `#import-preview-summary-card` (summary badges, `#ignored-before-header` note, warnings, `#opt-duplicates`) and `#import-preview-table-card` (preview table, truncation note, `#commit-button`, `#back-to-map`). No progress bar. |
-| `templates/import-preview-row.hbs` | Unchanged. |
-| `templates/import-step-result.hbs` | Remove the `Transactions` and `Yearly report` links. Keeps `alert-success`, summary cards, tag list and `#start-over`. |
+| `templates/import-step-preview.hbs` | Rendered directly into `#import-step` on the Preview step (not inside Map). Two titled cards — `#import-preview-summary-card` (heading `Summary`: badges, compact `#ignored-before-header` line, compact warnings note) and `#import-preview-table-card` (heading `Preview` with `#opt-duplicates` on the right of the card head: table, truncation note) — then `#import-actions` outside the cards holding `#back-to-map` + `#commit-button` (right). No progress bar, no full-width info/warning alert boxes, no warning code badges. |
+| `templates/import-preview-row.hbs` | Tags cell renders the shared `partials/tag-chip.hbs` partial (`{{> tag-chip}}`) with the tag's stored `name`/`color`, like every other page — not `bg-info-subtle text-info-emphasis`. |
+| `templates/import-step-result.hbs` | Remove the `Transactions` and `Yearly report` links. Keeps `alert-success`, summary cards; tag list uses the shared `tag-chip` partial per applied tag plus the count; `#start-over` renders in the same outside-cards `#import-actions` bar. |
 | `templates/partials/row-errors.hbs` | Unchanged. |
 
 ### Map step layout (exact structure)
@@ -231,8 +241,10 @@ the source file (so post-header rows keep their original record numbers).
      `Auto-detect`).
    - `#opt-decimal-format` (`Decimal format`; existing option list).
    - `#opt-amount-sign` (`Sign handling`; existing option list).
-   Structure warnings (e.g. `RAGGED_ROWS`, `AMBIGUOUS_DATE_FORMAT`) render
-   below this card as `alert alert-warning` only when non-empty.
+   Structure warnings are NOT shown on Map. Row-dependent warnings
+   (`RAGGED_ROWS`, `AMBIGUOUS_DATE_FORMAT`, `AMBIGUOUS_NUMBER_FORMAT`, …)
+   depend on the chosen header and options, so they render only in the Preview
+   summary card (below). Map shows only file-level errors in `#import-alert`.
 2. **Card `#import-mapping-card`** — heading `Column mapping`. One responsive row
    with four `.col-md-3` fields in order: `#map-date` (`Date column`),
    `#map-title` (`Title column`), `#map-amount` (`Amount column`),
@@ -242,50 +254,85 @@ the source file (so post-header rows keep their original record numbers).
    placeholder `Choose a column…` (value `""`); sign keeps `None`. When mapping
    is incomplete show the inline `text-danger` hint `Choose a date, title and
    amount column to continue.` and disable `#to-preview`.
-3. **Card `#import-header-card`** — heading `Header row`. The candidate table
-   (`table-responsive`, `table table-sm table-hover align-middle`) with:
+3. **Card `#import-header-card`** — heading `Select header row`. The candidate
+   table (`table-responsive`, `table table-sm table-hover align-middle`) with:
    - a "No header" radio row (`#header-none`, `value=""`, label `No header`,
      hint `Record 1 is treated as data; map columns by position.`),
    - one `import-header-candidate` row per item in `structure.headerCandidates`
      (first 10 records max, never the whole file).
    Below the table: when `recordTotal > headerCandidates.length`, render the
    small muted note `Showing the first 10 records. Rows above the selected
-   header are ignored.`; otherwise render
-   `Rows above the selected header are ignored.`
-4. **Actions**: `<button type="button" id="to-preview" class="btn btn-primary">`
-   label `Continue to preview`; disabled when `!mappingComplete || busy`; shows
-   `spinner-border spinner-border-sm` while `busy`. Optional secondary button
-   `#change-file` (`Choose another file`) that resets to File without a modal
-   (no committed batch exists at Map). Not required for acceptance except that
-   it must not appear if omitted.
+   header will be ignored.`; otherwise render
+   `Rows above the selected header will be ignored.`
+4. **Action bar `#import-actions`** (outside the cards, below the last card, on
+   every wizard step that has actions): `<div id="import-actions" class="d-flex
+   flex-wrap align-items-center gap-2 mt-4">` with an optional left slot and a
+   right group `<div class="ms-auto d-flex flex-wrap gap-2">`. Map: optional
+   secondary `#change-file` (`Choose another file`) on the left and
+   `<button type="button" id="to-preview" class="btn btn-primary">` label
+   `Continue to preview` on the right; disabled when `!mappingComplete || busy`;
+   shows `spinner-border spinner-border-sm` while `busy`. `#change-file` is
+   optional and not required for acceptance.
 
 ### Preview step layout
 
-Rendered by `renderPreview()` into `#import-step` as two cards in this order:
-a controls card, then a preview table card. The previous `progress` bar
-(valid/total percentage) is **removed**: the badges already state the exact
-counts, and the bar added no information while suggesting import progress that
-does not exist (nothing is imported until commit).
+Rendered by `renderPreview()` into `#import-step` as two cards followed by the
+outside-cards `#import-actions` bar. The previous `progress` bar (valid/total
+percentage) is **removed**: the badges already state the exact counts, and the
+bar added no information while suggesting import progress that does not exist
+(nothing is imported until commit). Full-width info/warning alert boxes and
+warning code badges are **removed** to reduce visual clutter.
 
-1. **Card `#import-preview-summary-card`** (controls), above the table:
+1. **Card `#import-preview-summary-card`** — `.app-card-head` with
+   `<h2 class="app-card-title">Summary</h2>`:
    - Summary badges in one row: `Valid N` (`bg-success`),
      `Duplicates N` (`bg-warning text-dark`), `Errors N` (`bg-danger`) and
      `of N records` (`text-muted`).
-   - When `ignoredBeforeHeader > 0`, an `alert alert-info` with id
-     `#ignored-before-header` reading `1 row above the header is ignored.` or
-     `N rows above the header are ignored.` (plural for `N != 1`).
-   - Warnings list (when non-empty) as `alert alert-warning` (from `buildRows`,
-     including `AMBIGUOUS_DATE_FORMAT` and `AMBIGUOUS_NUMBER_FORMAT`).
-   - Duplicates switch `#opt-duplicates` (`Import duplicate rows`).
-2. **Card `#import-preview-table-card`**:
+   - When `ignoredBeforeHeader > 0`, a compact muted line with id
+     `#ignored-before-header` (`<p class="small text-muted mb-0">`) reading
+     `1 row above the header is ignored.` or
+     `N rows above the header are ignored.` (plural for `N != 1`). No alert
+     box.
+   - Warnings list (when non-empty), from `buildRows`, rendered as ONE compact
+     `.app-inline-note.app-inline-note--warning` (role `note`) containing one
+     line per warning (`<div class="import-warning" data-code="{{this.code}}">`).
+     Each line shows only the message text (no `RAGGED_ROWS`/code badge and no
+     separate `(count)` suffix; messages carry their own counts). Hidden when
+     there are no warnings.
+2. **Card `#import-preview-table-card`** — `.app-card-head` with
+   `<h2 class="app-card-title">Preview</h2>` on the left and the duplicates
+   switch `#opt-duplicates` (`form-check form-switch`, label
+   `Import duplicate rows`) on the right:
    - Preview table (`table.preview-table`, first `PREVIEW_PAGE_SIZE` rows), rows
      in record order (record numbers start at `headerRow + 1` when a header is
      chosen).
    - Truncation note when `rowsTruncated`.
-   - Actions: `#commit-button` (`Import N transactions`, disabled when
-     `importCount === 0 || busy`, spinner while busy) and `#back-to-map`
-     (`Back to mapping`, `btn btn-outline-secondary`, always enabled; disabled
-     while `busy`).
+3. **Action bar `#import-actions`** outside the cards, right-aligned buttons
+   only: `#back-to-map` (`Back to mapping`, `btn btn-outline-secondary`,
+   disabled while `busy`) then `#commit-button` (`Import N transactions`,
+   `btn btn-primary`, disabled when `importCount === 0 || busy`, spinner while
+   busy).
+
+### Result step layout
+
+`import-step-result.hbs` keeps `alert-success`, summary cards and tag list.
+`#start-over` (`btn btn-primary`, label `Start over`) renders in the shared
+outside-cards `#import-actions` bar (right side), matching Map and Preview.
+
+### Stepper styling
+
+The import stepper uses brand accents, not success green:
+
+- **Active** step (`nav-link.active`): solid `--buu-accent-strong` background
+  with `--buu-on-accent` text (unchanged).
+- **Completed** step (`nav-link.done`): `--buu-accent-soft` background,
+  `--buu-accent-soft-2` border and `--buu-accent-strong` text; its number
+  badge uses `--buu-accent-soft-2` background / `--buu-accent-strong` text.
+- **Upcoming** step: neutral `--buu-surface-subtle` background with
+  `--buu-ink-soft` text (unchanged).
+- Remove the green done styling (`--buu-success-soft` / `--buu-success`) and
+  the `text-success` class from the wizard template; keep the `done` class
+  toggle in `components/stepper.js` and `data-step` attributes.
 
 ### Interactions & events
 
@@ -310,12 +357,14 @@ with a loaded file, so leaving after Done never shows the discard modal.
 
 ### Bootstrap 5 components
 
-Existing components only: `.card`/`.card-body` with `<h6 class="card-title">` for
-the three Map cards, `.row g-3` + `.col-md-3` for selects, `.table-responsive` +
-`table table-sm table-hover align-middle` for header candidates/preview,
-`.form-check` radios, `.form-check form-switch` for duplicates, `.badge`,
-`.alert alert-warning` / `alert-info` / `alert-danger` /
-`alert-success`, `.btn btn-primary` / `.btn-outline-secondary`,
+Existing components only: `.card`/`.card-body` with `.app-card-head` +
+`<h2 class="app-card-title">` for every titled import card (same bold title
+style as the rest of the app), `.row g-3` + `.col-md-3` for selects,
+`.table-responsive` + `table table-sm table-hover align-middle` for header
+candidates/preview, `.form-check` radios, `.form-check form-switch` for
+duplicates, `.badge`, `.app-inline-note.app-inline-note--warning` for the
+compact warning note, `.alert alert-danger` / `alert-success`,
+`.btn btn-primary` / `.btn-outline-secondary`,
 `.spinner-border spinner-border-sm`. No new components, icons, CSS framework or
 mobile-specific layout.
 
@@ -327,12 +376,19 @@ mobile-specific layout.
   still holds only records 1–10, so the UI default clamps to record 1; user can
   pick another of the 10 or "No header". No row-number input is offered.
 - **File with ≤ 10 records**: candidate list shows all of them; hint reads
-  `Rows above the selected header are ignored.`.
+  `Rows above the selected header will be ignored.`.
 - **"No header"**: no records are hidden, `ignoredBeforeHeader` is 0, the note
   is absent, record 1 is data.
 - **Header row 1**: `ignoredBeforeHeader` is 0, note absent.
 - **Pre-header rows with invalid dates/amounts**: never validated, no errors
   shown, not counted.
+- **Ragged pre-header/header rows**: a ragged record above the selected header
+  (or the header row itself) is not counted in `RAGGED_ROWS` and raises no
+  warning; only ragged processed data rows warn. Changing the header in Preview
+  terms (via Back to mapping + Continue) recomputes it.
+- **Warnings on Map**: none are rendered from structure detection except file
+  load errors in `#import-alert`; row-dependent warnings only appear in
+  Preview.
 - **All rows after header invalid**: Preview shows errors; commit button
   disabled (`importCount === 0`), user can go back to Map or choose another
   header.
@@ -375,6 +431,13 @@ mobile-specific layout.
       on commit contains no entry from pre-header rows.
 - [ ] `[unit]` Given `detectStructure` on a file with 20 non-blank records, then
       `headerCandidates.length === 10` and record numbers are `1..10`.
+- [ ] `[unit]` Given a ragged pre-header record and uniform post-header records,
+      when `buildRows` runs with that header, then no warning has
+      `code === 'RAGGED_ROWS'`.
+- [ ] `[unit]` Given one ragged post-header record, when `buildRows` runs, then
+      the `RAGGED_ROWS` warning message is
+      `1 record has a different column count than the header` (singular) and
+      for two rows `2 records have a different column count than the header`.
 
 ### Browser ([browser] — `tests/browser/import.ui.test.js`)
 
@@ -385,7 +448,15 @@ mobile-specific layout.
       table exist, and `#commit-button`, `#import-preview` and `#opt-header-row`
       do not exist.
 - [ ] `[browser]` Given the Map step, then the cards appear in DOM order
-      `#import-format-card`, `#import-mapping-card`, `#import-header-card`.
+      `#import-format-card`, `#import-mapping-card`, `#import-header-card`,
+      then `#import-actions`; `#import-header-card .app-card-title` text is
+      `Select header row`; every titled card in `#import-step` uses
+      `h2.app-card-title` inside `.app-card-head` (no `h6.card-title`); the
+      header hint text ends with
+      `Rows above the selected header will be ignored.`; `#to-preview` is inside
+      `#import-actions` and is not inside any `.card`.
+- [ ] `[browser]` Given the Map step, then no `.alert-warning` and no
+      `RAGGED_ROWS` warning text is rendered on Map.
 - [ ] `[browser]` Given a file with 20 records, when the Map step renders, then
       the header radio table renders at most 10 `input[name=headerRow]` record
       radios plus `#header-none`, and the note contains
@@ -393,6 +464,11 @@ mobile-specific layout.
 - [ ] `[browser]` Given the Map step, `#opt-delimiter` is a `select.form-select`
       with label `Delimiter` and no `.input-group`, `.input-group-text` or `Sep`
       text exists inside `#import-format-card`.
+- [ ] `[browser]` Given the Map step with File completed, the completed stepper
+      item has `.done` and no `.text-success` class, and its computed
+      background/text classes use the accent classes/attributes specified in
+      §Stepper styling (the markup/CSS does not reference
+      `--buu-success-soft`/`--buu-success` for the import stepper).
 - [ ] `[browser]` Given the Map step, when `#map-amount` is set to the
       placeholder `""`, then `#to-preview` is disabled and the mapping hint is
       visible.
@@ -413,20 +489,35 @@ mobile-specific layout.
 - [ ] `[browser]` Given a file with a pre-header row containing an invalid date,
       when Preview renders with the header below it, then the pre-header row is
       absent and `Errors 0` is shown.
-- [ ] `[browser]` Given the Preview step, `#import-preview-summary-card` appears
-      before `#import-preview-table-card` in DOM order and contains the summary
-      badges, `#opt-duplicates`, warnings (when any) and
-      `#ignored-before-header` (when any); `#import-step .progress` does not
-      exist; `#import-preview-table-card` contains `table.preview-table`,
-      `#commit-button` and `#back-to-map`.
+- [ ] `[browser]` Given the Preview step, `#import-preview-summary-card`
+      (heading `Summary`) appears before `#import-preview-table-card` (heading
+      `Preview`), then `#import-actions`; the summary card contains the badges,
+      `#ignored-before-header` (when any) as a `<p class="small text-muted">`
+      without `.alert`, warnings (when any) inside a single
+      `.app-inline-note.app-inline-note--warning` with one
+      `.import-warning[data-code]` line per warning and no `.badge`/code text
+      visible, and not `#opt-duplicates`; `#import-preview-table-card` contains
+      `table.preview-table` and `#opt-duplicates` in its card head, and not
+      `#commit-button`/`#back-to-map`; `#import-actions` contains
+      `#back-to-map` and `#commit-button` only and is outside all cards;
+      `#import-step .progress` does not exist.
+- [ ] `[browser]` Given a file whose ragged record is above the selected header
+      and whose post-header rows all have the modal width, when Preview renders,
+      then no `RAGGED_ROWS` warning or `.import-warning[data-code="RAGGED_ROWS"]`
+      exists.
+- [ ] `[browser]` Given Preview with a ragged post-header row, when Preview
+      renders, then exactly one
+      `.import-warning[data-code="RAGGED_ROWS"]` line exists whose text starts
+      with `1 record has a different column count than the header` and the line
+      contains no `RAGGED_ROWS` badge text and no duplicated `(1)` count.
 - [ ] `[browser]` Given Preview with duplicates rows, when `#opt-duplicates` is
       toggled on, then the summary and `Import N transactions` count update while
       the stepper stays on `preview`.
 - [ ] `[browser]` Given I navigate away from Map or Preview, when the discard
       modal appears and I discard, then `#/import` shows the File step.
 - [ ] `[browser]` Given I complete an import and land on Done, then
-      `#start-over` exists and no link to `#/transactions` or `#/reports/` exists
-      inside `#import-step`.
+      `#start-over` exists inside `#import-actions` (outside the cards) and no
+      link to `#/transactions` or `#/reports/` exists inside `#import-step`.
 - [ ] `[browser]` Given I complete an import and land on Done, when I navigate to
       `#/transactions` and back to `#/import`, then the File step renders
       (`#file-input` exists, active stepper step `file`) with no discard modal.
@@ -454,7 +545,11 @@ mobile-specific layout.
 
 - [ ] `[e2e]` Screenshot scene `import-mapping` (`bun run shot -- --scene=import-mapping`)
       succeeds against the new Map step (no `#import-preview` wait); it captures
-      the Map step with its three cards.
+      the Map step with its three cards (`Select header row`) and the
+      outside-cards `#import-actions` row.
+- [ ] `[e2e]` In scenario `csv-import`, Preview's `#import-preview-summary-card`
+      and `#import-preview-table-card` render with titles and `#import-actions`
+      sits below the cards outside them.
 
 ## Task breakdown
 
@@ -506,6 +601,81 @@ mobile-specific layout.
    `010-zero-knowledge-encryption.md` import-view clause. No `AGENTS.md` change
    (no stack/API/layout convention change).
 
+## Revision 041.1 — layout & clarity polish
+
+Supersedes the inline clauses above where they differ. Follow-up tasks:
+
+1. **`util/import.js`.** Compute `RAGGED_ROWS` over processed post-header data
+   records only (not pre-header or header rows); pluralise the message
+   (`1 record has…` / `N records have…`) and stop rendering duplicate `(count)`
+   suffixes if the message already carries the number.
+2. **`app.css` + `import-wizard.hbs`.** Replace the green `.done` stepper style
+   with the accent-soft style from §Stepper styling; drop `text-success` from
+   the done step and remove `--buu-success-soft`/`--buu-success` usage for it.
+3. **Templates.**
+   - Map: rename `#import-header-card` heading to `Select header row`; move
+     `#to-preview` into an outside-cards `#import-actions` bar; remove all
+     structure warnings from Map.
+   - Preview: give `#import-preview-summary-card` heading `Summary` and
+     `#import-preview-table-card` heading `Preview`; replace alert boxes with a
+     compact muted `#ignored-before-header` line and one
+     `.app-inline-note.app-inline-note--warning` with `.import-warning` lines
+     (no code badges/count suffix); place `#opt-duplicates` on the right of
+     `#import-preview-table-card`'s card head, and keep `#back-to-map` /
+     `#commit-button` right-aligned in `#import-actions` outside the cards.
+   - Result: render `#start-over` inside the outside-cards `#import-actions` bar.
+4. **Tests.** Update `tests/import.test.js`, `tests/browser/import.ui.test.js`,
+   `tests/e2e/scenarios/csv-import.e2e.js` and any mobile/browser test that
+   asserts the old card/alert markup; add the new `[unit]`/`[browser]`/`[e2e]`
+   criteria above. Re-capture `import-mapping` scene if it changes.
+
+## Revision 041.2 — consistency polish
+
+1. **Card titles.** Every titled card in the import wizard (Map: `File format`,
+   `Column mapping`, `Select header row`; Preview: `Summary`, `Preview`) uses the
+   app-wide card heading markup `.app-card-head` +
+   `<h2 class="app-card-title">` (bold 700, `--buu-ink`), replacing
+   `<h6 class="card-title">`.
+2. **Tags.** Preview-row tags and Done "Tags applied" entries use the shared
+   `partials/tag-chip.hbs` partial (`.badge.rounded-pill.app-tag` with the tag's
+   color dot) and the tag's stored `color`, matching Transactions, Tagging rules
+   and Report filters. Preview tags must carry `{ name, color }` (map
+   `row.tagIds`/`row.tags` against the store's tags); the result list carries
+   `{ name, color, count }`. Load `hbs!templates/partials/tag-chip` in
+   `views/import.js` so the partial is registered. No new tag colors/classes.
+3. **Copy.** Header hint text is `Showing the first 10 records. Rows above the
+   selected header will be ignored.` (long) and `Rows above the selected header
+   will be ignored.` (short). The Preview note `1 row above the header is
+   ignored.` / `N rows above the header are ignored.` is unchanged.
+
+Acceptance criteria:
+
+- [ ] `[browser]` Every titled card in `#import-step` renders an
+      `h2.app-card-title` inside `.app-card-head` (titles `File format`,
+      `Column mapping`, `Select header row`, `Summary`, `Preview`); no
+      `h6.card-title` exists in `#import-step`.
+- [ ] `[browser]` Preview row tags render as `.badge.rounded-pill.app-tag`
+      with an `.app-tag-dot` whose inline `background-color` is the stored tag
+      color, not `bg-info-subtle`/`text-info-emphasis`; Done "Tags applied"
+      renders the same `.app-tag` chip for each applied tag plus its count.
+- [ ] `[browser]` On Map, the header hint text contains
+      `Rows above the selected header will be ignored.` (both long and short
+      variants).
+
+Tasks:
+
+1. **Templates/CSS.** Update `import-step-map.hbs`, `import-step-preview.hbs`,
+   `import-preview-row.hbs` and `import-step-result.hbs` per items 1–3; keep
+   existing `.app-card-head` spacing/toolbars; no new CSS unless a needed rule is
+   missing (reuse `.app-card-head`/`.app-card-title`/`.app-tag`).
+2. **View.** In `views/import.js`, register the `tag-chip` partial, map preview
+   tags to `{ name, color }` from `store.getAll('tag')`, build result tag list
+   with colors, and update the header hint strings.
+3. **Tests/scenes.** Update `tests/browser/import.ui.test.js` (and any
+   ui-refresh/mobile browser tests) for the new heading markup, tag chip markup
+   and copy; update `tests/e2e/scenarios/csv-import.e2e.js` if it asserts the
+   old hint text; recapture `import-mapping` scene if needed.
+
 ## Open questions
 
 None. Decisions confirmed with the user:
@@ -517,3 +687,19 @@ None. Decisions confirmed with the user:
   with a short note.
 - Remove the `Transactions` and `Yearly report` buttons from Done.
 - Map card order: File format, Column mapping, Header row; keep auto-detection.
+- Delimiter select has no `Sep` addon: the field label `Delimiter` is enough.
+- Preview summary badges, ignored note, warnings and duplicates switch live in
+  their own card above the preview table card; the progress bar is removed.
+- 041.1 decisions: completed stepper step uses brand accent-soft (not green);
+  header card heading is `Select header row`; `RAGGED_ROWS` only counts
+  post-header data rows and is shown only in Preview with compact copy;
+  step action buttons live in one outside-cards `#import-actions` bar on Map,
+  Preview and Done; Preview cards have titles `Summary` and `Preview`; warnings
+  and the ignored note are compact (no full-width alert boxes, no code badges);
+  duplicates switch lives in the `Preview` table card head on the right (it
+  changes which rows are imported, so it belongs with the rows it affects; the
+  summary card stays read-only stats and notes; the action bar stays commit and
+  navigation only).
+- 041.2 decisions: card titles use `.app-card-title` bold style for consistency;
+  preview and result tags use the shared `tag-chip` partial/colors; header hint
+  copy uses future tense `will be ignored`.

@@ -16,6 +16,24 @@ import {
 
 const SIMPLE_CSV = 'Date;Description;Amount\n2026-03-01;REWE Einkauf;-42.10\n2026-03-02;Cafe;-3.50\n';
 
+const PREAMBLE_CSV = [
+  'Account statement export',
+  'Date,Description,Amount',
+  '2026-03-01,REWE Supermarket,-42.10',
+  '2026-03-02,Cafe Central,-3.50',
+  '',
+].join('\n');
+
+function activeSteps(env) {
+  return env.$$('#import-stepper .nav-link.active').map((el) => el.getAttribute('data-step'));
+}
+
+async function goToPreview(env) {
+  await env.waitFor(() => env.$('#to-preview'), { label: 'Map step with to-preview' });
+  env.click(env.$('#to-preview'));
+  await env.waitFor(() => env.$('#import-preview-table-card'), { label: 'Preview step' });
+}
+
 describe('001 CSV import — local UI acceptance', () => {
   test('opening #/import shows the four-step wizard at step File inside the page-stack root', async () => {
     const env = await createEnv({ hash: '#/import' });
@@ -33,7 +51,7 @@ describe('001 CSV import — local UI acceptance', () => {
     expect(children[3].id).toBe('import-modals');
     const steps = env.$$('#import-stepper [data-step]').map((el) => el.getAttribute('data-step'));
     expect(steps).toEqual(['file', 'map', 'preview', 'result']);
-    expect(env.$$('#import-stepper .nav-link.active').map((el) => el.getAttribute('data-step'))).toEqual(['file']);
+    expect(activeSteps(env)).toEqual(['file']);
     expect(env.$('#file-input')).toBeTruthy();
     expect(env.$('#import-step').textContent).toContain('Drop a CSV file here');
     expect(env.$('#import-vault-locked-card')).toBeNull();
@@ -47,7 +65,9 @@ describe('001 CSV import — local UI acceptance', () => {
     expect(root.classList.contains('app-import')).toBe(true);
     expect(root.classList.contains('app-content')).toBe(true);
     expect(Array.from(root.children).map((el) => el.id)).toEqual(['import-alert', '', 'import-step', 'import-modals']);
+    expect(activeSteps(env)).toEqual(['map']);
     expect(selectedOptionValue(env.$('#opt-delimiter'))).toBe(';');
+    expect(env.$('#opt-delimiter').value).toBe(';');
     const checkedHeader = env.$$('input[name=headerRow]').filter((r) => r.checked);
     expect(checkedHeader.map((r) => r.value)).toEqual(['1']);
     expect(selectedOptionValue(env.$('#map-date'))).toBe('0');
@@ -55,23 +75,400 @@ describe('001 CSV import — local UI acceptance', () => {
     expect(selectedOptionValue(env.$('#map-amount'))).toBe('2');
   });
 
-  test('changing the date format updates the preview after 300ms without network calls or reload', async () => {
+  test('Map settles without auto-preview and shows only Map controls', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIMPLE_CSV);
+    await sleep(350);
+    expect(activeSteps(env)).toEqual(['map']);
+    for (const selector of [
+      '#opt-delimiter',
+      '#opt-date-format',
+      '#opt-decimal-format',
+      '#opt-amount-sign',
+      '#map-date',
+      '#map-title',
+      '#map-amount',
+      '#to-preview',
+    ]) {
+      expect(env.$(selector), selector).toBeTruthy();
+    }
+    expect(env.$$('input[name=headerRow]').length).toBeGreaterThan(0);
+    expect(env.$('#commit-button')).toBeNull();
+    expect(env.$('#import-preview')).toBeNull();
+    expect(env.$('#opt-header-row')).toBeNull();
+  });
+
+  test('Map cards, header title and outside-cards actions render in order', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIMPLE_CSV);
+    const cards = env.$$('#import-step .card').map((card) => card.id);
+    expect(cards).toEqual(['import-format-card', 'import-mapping-card', 'import-header-card']);
+    expect(env.$('#import-step').children.length).toBe(4);
+    expect(Array.from(env.$('#import-step').children).map((el) => el.id)).toEqual([
+      'import-format-card',
+      'import-mapping-card',
+      'import-header-card',
+      'import-actions',
+    ]);
+    expect(env.$('#import-header-card .app-card-head .app-card-title').textContent.trim()).toBe(
+      'Select header row'
+    );
+    expect(env.$('#import-actions #to-preview')).toBeTruthy();
+    expect(env.$('#to-preview').closest('.card')).toBeNull();
+    const hint = env.$('#import-header-card').textContent;
+    expect(hint).toContain('Rows above the selected header will be ignored.');
+    expect(hint).not.toContain('Showing the first 10 records.');
+  });
+
+  test('Map titled cards use app-card-head with h2.app-card-title and no h6.card-title', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIMPLE_CSV);
+    const titles = ['File format', 'Column mapping', 'Select header row'];
+    for (const id of ['import-format-card', 'import-mapping-card', 'import-header-card']) {
+      const card = env.$('#' + id);
+      const head = card.querySelector('.app-card-head');
+      expect(head).toBeTruthy();
+      const heading = head.querySelector('h2.app-card-title');
+      expect(heading, id).toBeTruthy();
+      expect(titles).toContain(heading.textContent.trim());
+    }
+    expect(env.$$('#import-step h6.card-title').length).toBe(0);
+  });
+
+  test('Map renders no structure warnings', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    const csv = [
+      'Preamble,one,extra,cells',
+      'Date,Description,Amount',
+      '2026-03-01,Shop,-10.00',
+      '2026-03-02,Cafe,-5.00',
+      '',
+    ].join('\n');
+    await uploadCsv(env, csv);
+    expect(activeSteps(env)).toEqual(['map']);
+    expect(env.$('#import-step .alert-warning')).toBeNull();
+    expect(env.$('#import-step').textContent).not.toContain('RAGGED_ROWS');
+    expect(env.$('#import-step').textContent).not.toContain('different column count');
+  });
+
+  test('completed stepper step uses accent-soft done style without text-success', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIMPLE_CSV);
+    const done = env.$('#import-stepper .nav-link[data-step="file"]');
+    expect(done.classList.contains('done')).toBe(true);
+    expect(done.classList.contains('text-success')).toBe(false);
+    expect(env.$$('#import-stepper .nav-link.text-success').length).toBe(0);
+    const wizard = fs.readFileSync(
+      path.resolve(import.meta.dir, '../../src/client/templates/import-wizard.hbs'),
+      'utf8'
+    );
+    expect(wizard).not.toContain('text-success');
+    const css = fs.readFileSync(path.resolve(import.meta.dir, '../../src/client/css/app.css'), 'utf8');
+    const doneBlock = /ul\.app-stepper \.nav-link\.done\s*\{([^}]*)\}/.exec(css);
+    expect(doneBlock).toBeTruthy();
+    expect(doneBlock[1]).toContain('background-color: var(--buu-accent-soft)');
+    expect(doneBlock[1]).toContain('border-color: var(--buu-accent-soft-2)');
+    expect(doneBlock[1]).toContain('color: var(--buu-accent-strong)');
+    expect(doneBlock[1]).not.toContain('--buu-success');
+    const badgeBlock = /ul\.app-stepper \.nav-link\.done \.badge\s*\{([^}]*)\}/.exec(css);
+    expect(badgeBlock).toBeTruthy();
+    expect(badgeBlock[1]).toContain('background-color: var(--buu-accent-soft-2)');
+    expect(badgeBlock[1]).toContain('color: var(--buu-accent-strong)');
+    expect(css).not.toContain('ul.app-stepper .nav-link.text-success');
+  });
+
+  test('header candidates cap at 10 record radios plus No header with the truncation note', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    const lines = ['Date,Description,Amount'];
+    for (let i = 1; i <= 19; i++) {
+      lines.push(`2026-03-${String((i % 28) + 1).padStart(2, '0')},Row ${i},-${i}.00`);
+    }
+    await uploadCsv(env, lines.join('\n') + '\n');
+    const radios = env.$$('input[name=headerRow]');
+    const recordRadios = radios.filter((radio) => radio.id !== 'header-none');
+    expect(recordRadios.length).toBe(10);
+    expect(recordRadios.map((radio) => radio.value)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+    expect(env.$('#header-none')).toBeTruthy();
+    const hint = env.$('#import-header-card').textContent;
+    expect(hint).toContain(
+      'Showing the first 10 records. Rows above the selected header will be ignored.'
+    );
+  });
+
+  test('delimiter is a plain form-select labelled Delimiter without Sep addon or input group', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIMPLE_CSV);
+    const card = env.$('#import-format-card');
+    const select = env.$('#opt-delimiter');
+    expect(select.tagName).toBe('SELECT');
+    expect(select.classList.contains('form-select')).toBe(true);
+    const label = card.querySelector('label[for="opt-delimiter"]');
+    expect(label).toBeTruthy();
+    expect(label.textContent.trim()).toBe('Delimiter');
+    expect(label.nextElementSibling).toBe(select);
+    expect(card.querySelector('.input-group')).toBeNull();
+    expect(card.querySelector('.input-group-text')).toBeNull();
+    expect(card.textContent).not.toContain('Sep');
+  });
+
+  test('unmapped required column disables continue and shows the inline hint', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    const csv = 'Date;Description\n2026-03-01;REWE\n2026-03-02;Cafe\n';
+    await uploadCsv(env, csv);
+    const amountSelect = env.$('#map-amount');
+    const placeholder = amountSelect.querySelector('option[value=""]');
+    expect(placeholder).toBeTruthy();
+    expect(placeholder.textContent).toContain('Choose a column');
+    expect(selectedOptionValue(amountSelect)).toBe('');
+    expect(env.$('#to-preview').disabled).toBe(true);
+    const hint = env.$('#import-mapping-card .text-danger');
+    expect(hint).toBeTruthy();
+    expect(hint.textContent).toContain('Choose a date, title and amount column to continue.');
+  });
+
+  test('clearing a required mapping on Map disables continue and shows the hint in place', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIMPLE_CSV);
+    expect(env.$('#to-preview').disabled).toBe(false);
+    env.change(env.$('#map-amount'), '');
+    expect(env.$('#to-preview').disabled).toBe(true);
+    const hint = env.$('#import-mapping-card .text-danger');
+    expect(hint).toBeTruthy();
+    expect(hint.textContent).toContain('Choose a date, title and amount column to continue.');
+    expect(activeSteps(env)).toEqual(['map']);
+    expect(env.$('#commit-button')).toBeNull();
+  });
+
+  test('clicking Continue to preview enters Preview with the preview table and actions', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIMPLE_CSV);
+    env.click(env.$('#to-preview'));
+    await env.waitFor(() => env.$('#import-preview-table-card'), { label: 'Preview step' });
+    expect(activeSteps(env)).toEqual(['preview']);
+    expect(env.$$('#import-step table.preview-table tbody tr').length).toBe(2);
+    expect(env.$('#commit-button')).toBeTruthy();
+    expect(env.$('#back-to-map')).toBeTruthy();
+  });
+
+  test('Back to mapping returns to Map with selected mapping and header unchanged', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    const csv = 'Date;Description;Category;Amount\n2026-03-01;Shop;Food;-10.00\n';
+    await uploadCsv(env, csv);
+    env.change(env.$('#map-amount'), '3');
+    env.change(env.$('#map-title'), '1');
+    env.check(env.$('#header-1'), true);
+    env.click(env.$('#to-preview'));
+    await env.waitFor(() => env.$('#import-preview-table-card'), { label: 'Preview step' });
+    expect(activeSteps(env)).toEqual(['preview']);
+    env.click(env.$('#back-to-map'));
+    await env.waitFor(() => env.$('#to-preview'), { label: 'Map step again' });
+    expect(activeSteps(env)).toEqual(['map']);
+    expect(env.$('#import-format-card')).toBeTruthy();
+    expect(env.$('#import-mapping-card')).toBeTruthy();
+    expect(env.$('#import-header-card')).toBeTruthy();
+    expect(selectedOptionValue(env.$('#map-date'))).toBe('0');
+    expect(selectedOptionValue(env.$('#map-title'))).toBe('1');
+    expect(selectedOptionValue(env.$('#map-amount'))).toBe('3');
+    const checked = env.$$('input[name=headerRow]').filter((r) => r.checked);
+    expect(checked.map((r) => r.value)).toEqual(['1']);
+  });
+
+  test('Preview hides a preamble row above the header and shows the one-row ignored note', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, PREAMBLE_CSV);
+    const checked = env.$$('input[name=headerRow]').filter((r) => r.checked);
+    expect(checked.map((r) => r.value)).toEqual(['2']);
+    await goToPreview(env);
+    const note = env.$('#ignored-before-header');
+    expect(note).toBeTruthy();
+    expect(note.tagName).toBe('P');
+    expect(note.className).toContain('small');
+    expect(note.className).toContain('text-muted');
+    expect(note.className).not.toContain('alert');
+    expect(note.textContent.trim()).toBe('1 row above the header is ignored.');
+    expect(env.$('#import-step .app-inline-note--warning')).toBeNull();
+    const rows = env.$$('#import-preview-table-card table.preview-table tbody tr');
+    expect(rows.length).toBe(2);
+    expect(rows[0].querySelector('td:nth-child(1)').textContent.trim()).toBe('3');
+    const summaryText = env.$('#import-preview-summary-card').textContent.replace(/\s+/g, ' ').trim();
+    expect(summaryText).toContain('Valid 2');
+    expect(summaryText).toContain('Errors 0');
+    expect(summaryText).toContain('of 2 records');
+  });
+
+  test('Preview with header row 1 has no ignored-before-header note', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, PREAMBLE_CSV);
+    env.check(env.$('#header-1'), true);
+    await goToPreview(env);
+    expect(env.$('#ignored-before-header')).toBeNull();
+  });
+
+  test('plural ignored-before-header note counts all rows above the header', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    const csv = [
+      'Preamble,one,meta',
+      'Preamble,two,meta',
+      'Preamble,three,meta',
+      'Date,Description,Amount',
+      '2026-03-01,Shop,-10.00',
+      '',
+    ].join('\n');
+    await uploadCsv(env, csv);
+    await goToPreview(env);
+    expect(env.$('#ignored-before-header').textContent.trim()).toBe('3 rows above the header are ignored.');
+  });
+
+  test('invalid pre-header dates are absent from Preview and do not count as errors', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    const csv = [
+      'not-a-date,Preheader,-1.00',
+      'Date,Description,Amount',
+      '2026-03-01,Good,-10.00',
+      '',
+    ].join('\n');
+    await uploadCsv(env, csv);
+    await goToPreview(env);
+    const table = env.$('#import-preview-table-card');
+    expect(table.textContent).not.toContain('Preheader');
+    const rows = env.$$('#import-preview-table-card tbody tr');
+    expect(rows.length).toBe(1);
+    expect(rows[0].querySelector('td:nth-child(1)').textContent.trim()).toBe('3');
+    expect(env.$('#import-preview-summary-card').textContent).toContain('Errors 0');
+  });
+
+  test('Preview summary card sits before the table card with badges, note, warnings and controls', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    const csv = [
+      'Preamble',
+      'Date,Description,Amount',
+      '2026-03-01,One',
+      '',
+    ].join('\n');
+    await uploadCsv(env, csv);
+    await goToPreview(env);
+    const cardIds = env.$$('#import-step .card').map((card) => card.id);
+    expect(cardIds).toEqual(['import-preview-summary-card', 'import-preview-table-card']);
+    expect(Array.from(env.$('#import-step').children).map((el) => el.id)).toEqual([
+      'import-preview-summary-card',
+      'import-preview-table-card',
+      'import-actions',
+    ]);
+
+    const summary = env.$('#import-preview-summary-card');
+    const table = env.$('#import-preview-table-card');
+    const summaryHead = summary.querySelector('.app-card-head');
+    expect(summaryHead).toBeTruthy();
+    expect(summaryHead.querySelector('h2.app-card-title').textContent.trim()).toBe('Summary');
+    expect(env.$$('#import-step h6.card-title').length).toBe(0);
+    expect(summary.querySelector('.badge.bg-success')).toBeTruthy();
+    expect(summary.querySelector('.badge.bg-warning')).toBeTruthy();
+    expect(summary.querySelector('.badge.bg-danger')).toBeTruthy();
+    expect(summary.querySelector('.alert')).toBeNull();
+    expect(summary.querySelector('#opt-duplicates')).toBeNull();
+    const note = summary.querySelector('#ignored-before-header');
+    expect(note).toBeTruthy();
+    expect(note.tagName).toBe('P');
+    expect(note.classList.contains('small')).toBe(true);
+    expect(note.classList.contains('text-muted')).toBe(true);
+    expect(note.classList.contains('alert')).toBe(false);
+    const warningNote = summary.querySelector('.app-inline-note.app-inline-note--warning');
+    expect(warningNote).toBeTruthy();
+    expect(warningNote.getAttribute('role')).toBe('note');
+    const warningLines = warningNote.querySelectorAll('.import-warning[data-code]');
+    expect(warningLines.length).toBe(1);
+    expect(warningLines[0].getAttribute('data-code')).toBe('RAGGED_ROWS');
+    expect(warningLines[0].querySelector('.badge')).toBeNull();
+    expect(warningLines[0].textContent).not.toContain('RAGGED_ROWS');
+    expect(warningLines[0].textContent).not.toContain('(1)');
+    expect(env.$('#import-step .progress')).toBeNull();
+
+    const css = fs.readFileSync(path.resolve(import.meta.dir, '../../src/client/css/app.css'), 'utf8');
+    const warningBlock = /\.app-inline-note--warning\s*\{([^}]*)\}/.exec(css);
+    expect(warningBlock).toBeTruthy();
+    expect(warningBlock[1]).toContain('background-color: var(--buu-warning-soft)');
+    expect(warningBlock[1]).toContain('border-left-color: var(--buu-warning)');
+
+    const tableHead = table.querySelector('.app-card-head');
+    expect(tableHead).toBeTruthy();
+    expect(tableHead.querySelector('h2.app-card-title').textContent.trim()).toBe('Preview');
+    expect(tableHead.querySelector('#opt-duplicates')).toBeTruthy();
+    expect(table.querySelector('table.preview-table')).toBeTruthy();
+    expect(table.querySelector('#commit-button')).toBeNull();
+    expect(table.querySelector('#back-to-map')).toBeNull();
+
+    const actions = env.$('#import-actions');
+    expect(actions).toBeTruthy();
+    expect(actions.closest('.card')).toBeNull();
+    expect(Array.from(actions.querySelectorAll('button')).map((b) => b.id)).toEqual([
+      'back-to-map',
+      'commit-button',
+    ]);
+    expect(actions.querySelector('#back-to-map').textContent.trim()).toBe('Back to mapping');
+    expect(actions.querySelector('#commit-button').textContent.replace(/\s+/g, ' ').trim()).toContain(
+      'Import '
+    );
+  });
+
+  test('Preview hides RAGGED_ROWS when only a pre-header row is ragged', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    const csv = [
+      'Preamble,one,extra,cells',
+      'Date,Description,Amount',
+      '2026-03-01,Shop,-10.00',
+      '2026-03-02,Cafe,-5.00',
+      '',
+    ].join('\n');
+    await uploadCsv(env, csv);
+    const checked = env.$$('input[name=headerRow]').filter((r) => r.checked);
+    expect(checked.map((r) => r.value)).toEqual(['2']);
+    await goToPreview(env);
+    expect(env.$('.import-warning[data-code="RAGGED_ROWS"]')).toBeNull();
+    expect(env.$('#import-step').textContent).not.toContain('RAGGED_ROWS');
+    expect(env.$('#import-step .app-inline-note--warning')).toBeNull();
+  });
+
+  test('Preview shows one compact singular RAGGED_ROWS warning line for a ragged post-header row', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    const csv = [
+      'Date,Description,Amount',
+      '2026-03-01,Shop,-10.00',
+      '2026-03-02,Cafe,-5.00',
+      '2026-03-03,Extra,-1.00,oops',
+      '',
+    ].join('\n');
+    await uploadCsv(env, csv);
+    await goToPreview(env);
+    const warnings = env.$$('.import-warning[data-code="RAGGED_ROWS"]');
+    expect(warnings.length).toBe(1);
+    expect(warnings[0].textContent.trim()).toBe(
+      '1 record has a different column count than the header'
+    );
+    expect(warnings[0].textContent).not.toContain('RAGGED_ROWS');
+    expect(warnings[0].textContent).not.toContain('(1)');
+    expect(warnings[0].querySelector('.badge')).toBeNull();
+    expect(env.$('#import-step .progress')).toBeNull();
+  });
+
+  test('changing the date format updates the preview only after clicking Continue to preview', async () => {
     const env = await createEnv({ hash: '#/import' });
     const csv = 'Date;Description;Amount\n03/04/2026;One;-10.00\n05/06/2026;Two;-20.00\n';
     await uploadCsv(env, csv);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
     const formatSelect = env.$('#opt-date-format');
     const currentFormat = selectedOptionValue(formatSelect);
     const targetFormat = currentFormat === 'MM/DD/YYYY' ? 'DD/MM/YYYY' : 'MM/DD/YYYY';
     expect(['DD/MM/YYYY', 'MM/DD/YYYY']).toContain(currentFormat);
-    const dateCell = () => env.$('#import-preview tbody tr:first-child td:nth-child(3)').textContent.trim();
-    const beforeDate = dateCell();
     const callsBefore = env.fetchLog.length;
     const appElement = env.document.getElementById('app');
-    env.change(env.$('#opt-date-format'), targetFormat);
-    await sleep(100);
+    env.change(formatSelect, targetFormat);
+    await sleep(350);
+    expect(activeSteps(env)).toEqual(['map']);
+    expect(env.$('#commit-button')).toBeNull();
     expect(env.fetchLog.length).toBe(callsBefore);
-    await env.waitFor(() => dateCell() !== beforeDate, { label: 'preview date cell to update', timeout: 2000 });
+    env.click(env.$('#to-preview'));
+    await env.waitFor(() => env.$('#import-preview-table-card'), { label: 'Preview after format change' });
+    const firstDate = env.$('#import-preview-table-card tbody tr:first-child td:nth-child(3)').textContent.trim();
+    expect(firstDate).toBe(targetFormat === 'MM/DD/YYYY' ? '2026-03-04' : '2026-04-03');
     expect(env.fetchLog.length).toBe(callsBefore);
     expect(env.document.getElementById('app')).toBe(appElement);
     expect(env.window.location.hash).toBe('#/import');
@@ -88,11 +485,11 @@ describe('001 CSV import — local UI acceptance', () => {
       '2026-03-04;Bad Amount;abc',
     ].join('\n').concat('\n');
     await uploadCsv(env, csv);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
-    const summaryText = env.$('#import-preview .card-body').textContent;
+    await goToPreview(env);
+    const summaryText = env.$('#import-preview-summary-card').textContent;
     expect(summaryText).toContain('Errors 3');
     expect(summaryText).toContain('Valid 2');
-    const rows = env.$$('#import-preview tbody tr');
+    const rows = env.$$('#import-preview-table-card tbody tr');
     expect(rows.length).toBe(5);
     expect(rows.filter((row) => row.querySelector('.badge.bg-danger')).length).toBe(3);
     expect(rows.filter((row) => row.querySelector('.badge.bg-success')).length).toBe(2);
@@ -105,19 +502,20 @@ describe('001 CSV import — local UI acceptance', () => {
     await seedRule(db, { tagId: groceries, pattern: 'REWE' });
     const env = await createEnv({ hash: '#/import', db });
     await uploadCsv(env, SIMPLE_CSV);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
+    await goToPreview(env);
     await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'commit button enabled' });
     const callsBefore = env.fetchLog.length;
     env.click(env.$('#commit-button'));
     await env.waitFor(() => env.$('#start-over'), { label: 'Done step', timeout: 4000 });
-    const active = env.$$('#import-stepper .nav-link.active').map((el) => el.getAttribute('data-step'));
-    expect(active).toEqual(['result']);
+    expect(activeSteps(env)).toEqual(['result']);
     const stepText = env.$('#import-step').textContent.replace(/\s+/g, ' ').trim();
     expect(stepText).toContain('Import complete.');
     expect(stepText).toContain('2Imported');
     expect(stepText).toContain('0Rows with errors');
     expect(stepText).toContain('groceries × 1');
     expect(stepText).toContain('1 transaction(s) had no matching tag rule.');
+    expect(env.$('#import-step a[href="#/transactions"]')).toBeNull();
+    expect(env.$('#import-step a[href^="#/reports/"]')).toBeNull();
 
     const store = storeFor(env);
     const transactions = store.getAll('transaction');
@@ -135,6 +533,114 @@ describe('001 CSV import — local UI acceptance', () => {
     }
   });
 
+  test('Preview row tags and Done tags rendered as app-tag chips with stored colors', async () => {
+    const db = openDatabase(':memory:');
+    const groceries = await seedTag(db, 'groceries', '#198754');
+    await seedRule(db, { tagId: groceries, pattern: 'REWE' });
+    const env = await createEnv({ hash: '#/import', db });
+    await uploadCsv(env, SIMPLE_CSV);
+    await goToPreview(env);
+    const previewChip = env.$('#import-preview-table-card tbody span.badge.rounded-pill.app-tag');
+    expect(previewChip).toBeTruthy();
+    expect(previewChip.textContent.trim()).toBe('groceries');
+    const previewDot = previewChip.querySelector('span.app-tag-dot');
+    expect(previewDot).toBeTruthy();
+    expect(previewDot.getAttribute('style')).toContain('#198754');
+    expect(env.$('#import-preview-table-card .bg-info-subtle')).toBeNull();
+    expect(env.$('#import-preview-table-card .text-info-emphasis')).toBeNull();
+
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'commit enabled' });
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'Done', timeout: 4000 });
+    const doneChip = env.$('#import-step li span.badge.rounded-pill.app-tag');
+    expect(doneChip).toBeTruthy();
+    expect(doneChip.textContent.trim()).toBe('groceries');
+    const doneDot = doneChip.querySelector('span.app-tag-dot');
+    expect(doneDot).toBeTruthy();
+    expect(doneDot.getAttribute('style')).toContain('#198754');
+    const itemText = doneChip.closest('li').textContent.replace(/\s+/g, ' ').trim();
+    expect(itemText).toContain('groceries × 1');
+    expect(env.$('#import-step .bg-info-subtle')).toBeNull();
+    expect(env.$('#import-step .text-info-emphasis')).toBeNull();
+  });
+
+  test('pre-header titles never receive tags or appear in commit tag counts', async () => {
+    const db = openDatabase(':memory:');
+    const groceries = await seedTag(db, 'groceries', '#198754');
+    await seedRule(db, { tagId: groceries, pattern: 'REWE' });
+    const env = await createEnv({ hash: '#/import', db });
+    const csv = [
+      '2026-03-01,REWE,-10.00',
+      'Date,Description,Amount',
+      '2026-03-02,Cafe,-5.00',
+      '',
+    ].join('\n');
+    await uploadCsv(env, csv);
+    await goToPreview(env);
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'commit enabled' });
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'Done', timeout: 4000 });
+    const stepText = env.$('#import-step').textContent;
+    expect(stepText).not.toContain('groceries');
+    const txs = storeFor(env).getAll('transaction');
+    expect(txs).toHaveLength(1);
+    expect(txs[0].title).toBe('Cafe');
+    expect(txs[0].sourceRow).toBe(3);
+    expect(txs[0].tags).toEqual([]);
+    const batch = storeFor(env).getAll('import_batch')[0];
+    expect(batch.rowCount).toBe(1);
+  });
+
+  test('preview table shows records from the header onwards with their original record numbers', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, PREAMBLE_CSV);
+    await goToPreview(env);
+    const rows = env.$$('#import-preview-table-card tbody tr');
+    expect(rows.map((row) => row.querySelector('td:nth-child(1)').textContent.trim())).toEqual(['3', '4']);
+  });
+
+  test('toggling duplicate rows on Preview recomputes counts without leaving Preview', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    const csv = [
+      'Date,Description,Amount',
+      '2026-03-01,Coffee,-4.50',
+      '2026-03-01,Coffee,-4.50',
+      '',
+    ].join('\n');
+    await uploadCsv(env, csv);
+    await goToPreview(env);
+    const summaryText = () =>
+      env.$('#import-preview-summary-card').textContent.replace(/\s+/g, ' ').trim();
+    expect(summaryText()).toContain('Valid 1');
+    expect(summaryText()).toContain('Duplicates 1');
+    expect(env.$('#commit-button').textContent.replace(/\s+/g, ' ').trim()).toContain('Import 1 transactions');
+    env.check(env.$('#opt-duplicates'), true);
+    await env.waitFor(
+      () => env.$('#commit-button') && env.$('#commit-button').textContent.replace(/\s+/g, ' ').includes('Import 2 transactions'),
+      { label: 'duplicate import count update' }
+    );
+    expect(activeSteps(env)).toEqual(['preview']);
+    expect(summaryText()).toContain('Valid 1');
+    expect(summaryText()).toContain('Duplicates 1');
+    expect(env.$('#opt-duplicates').checked).toBe(true);
+  });
+
+  test('changing the delimiter on Map stays on Map with no preview until Continue is clicked', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIMPLE_CSV);
+    const callsBefore = env.fetchLog.length;
+    env.change(env.$('#opt-delimiter'), ',');
+    await sleep(350);
+    expect(activeSteps(env)).toEqual(['map']);
+    expect(env.$('#commit-button')).toBeNull();
+    expect(env.$('#import-preview-table-card')).toBeNull();
+    expect(env.fetchLog.length).toBe(callsBefore);
+    expect(selectedOptionValue(env.$('#opt-delimiter'))).toBe(',');
+    env.click(env.$('#to-preview'));
+    await env.waitFor(() => env.$('#import-preview-table-card'), { label: 'Preview after delimiter change' });
+    expect(activeSteps(env)).toEqual(['preview']);
+  });
+
   test('imported transactions and batches are v2 with empty comments and duplicates never overwrite an existing comment', async () => {
     const db = openDatabase(':memory:');
     const existingId = await seedTransaction(db, {
@@ -146,9 +652,8 @@ describe('001 CSV import — local UI acceptance', () => {
     });
     const env = await createEnv({ hash: '#/import', db });
     await uploadCsv(env, SIMPLE_CSV);
-    await env.waitFor(() => env.$('#commit-button') && !env.$('#commit-button').disabled, {
-      label: 'preview ready',
-    });
+    await goToPreview(env);
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'preview ready' });
     env.click(env.$('#commit-button'));
     await env.waitFor(() => env.$('#start-over'), { label: 'result step', timeout: 4000 });
     const store = storeFor(env);
@@ -164,10 +669,10 @@ describe('001 CSV import — local UI acceptance', () => {
     expect(store.getAll('import_batch')[0].v).toBe(2);
   });
 
-  test('leaving with an uncommitted wizard shows a discard confirmation modal without any server discard call', async () => {
+  test('leaving with an uncommitted Preview shows a discard modal without any server discard call', async () => {
     const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIMPLE_CSV);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
+    await goToPreview(env);
     env.window.location.hash = '#/transactions';
     const discardButton = await env.waitFor(() => env.$('[data-role=discard]'), { label: 'discard modal' });
     const modal = discardButton.closest('.modal');
@@ -180,20 +685,97 @@ describe('001 CSV import — local UI acceptance', () => {
     await env.waitFor(() => env.$('#file-input'), { label: 'file step restored after discard' });
   });
 
+  test('leaving from Map shows the discard modal and discarding returns to File', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIMPLE_CSV);
+    env.window.location.hash = '#/transactions';
+    const discardButton = await env.waitFor(() => env.$('[data-role=discard]'), { label: 'discard modal from map' });
+    env.click(discardButton);
+    await env.waitFor(() => env.$('#transactions-modals'), { label: 'transactions view' });
+    await env.goto('#/import');
+    await env.waitFor(() => env.$('#file-input'), { label: 'file step restored' });
+    expect(activeSteps(env)).toEqual(['file']);
+    expect(env.$('[data-role=discard]')).toBeNull();
+  });
+
+  test('Done shows Start over with no Transactions or Yearly report links', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIMPLE_CSV);
+    await goToPreview(env);
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'commit enabled' });
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'Done', timeout: 4000 });
+    expect(env.$('#start-over')).toBeTruthy();
+    const actions = env.$('#import-actions');
+    expect(actions).toBeTruthy();
+    expect(actions.closest('.card')).toBeNull();
+    expect(actions.querySelector('#start-over')).toBeTruthy();
+    expect(Array.from(actions.querySelectorAll('button')).map((b) => b.id)).toEqual(['start-over']);
+    expect(env.$('#import-step').querySelector('a[href="#/transactions"]')).toBeNull();
+    expect(env.$('#import-step').querySelector('a[href^="#/reports/"]')).toBeNull();
+    expect(env.$('#import-step').textContent).not.toContain('Yearly report');
+    expect(env.$('#import-step').textContent).not.toContain('Transactions');
+  });
+
+  test('navigating away from Done and back to Import renders a fresh File step with no discard modal', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIMPLE_CSV);
+    await goToPreview(env);
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'commit enabled' });
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'Done', timeout: 4000 });
+    await env.goto('#/transactions');
+    await env.waitFor(() => env.$('#transactions-modals'), { label: 'transactions view' });
+    expect(env.$('[data-role=discard]')).toBeNull();
+    await env.goto('#/import');
+    await env.waitFor(() => env.$('#file-input'), { label: 'fresh File step' });
+    expect(activeSteps(env)).toEqual(['file']);
+    expect(env.$('[data-role=discard]')).toBeNull();
+  });
+
+  test('a fresh environment at #/import after a committed import renders the File step', async () => {
+    const db = openDatabase(':memory:');
+    const env = await createEnv({ hash: '#/import', db });
+    await uploadCsv(env, SIMPLE_CSV);
+    await goToPreview(env);
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'commit enabled' });
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'Done', timeout: 4000 });
+    const refresh = await createEnv({ hash: '#/import', db });
+    await refresh.waitFor(() => refresh.$('#file-input'), { label: 'File step after refresh' });
+    expect(activeSteps(refresh)).toEqual(['file']);
+  });
+
+  test('Start over from Done resets to File with no completed stepper steps', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, SIMPLE_CSV);
+    await goToPreview(env);
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'commit enabled' });
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'Done', timeout: 4000 });
+    env.click(env.$('#start-over'));
+    await env.waitFor(() => env.$('#file-input'), { label: 'File step after Start over' });
+    expect(activeSteps(env)).toEqual(['file']);
+    expect(env.$$('#import-stepper .nav-link.done').length).toBe(0);
+    expect(env.$$('#import-stepper .nav-link.text-success').length).toBe(0);
+  });
+
   test('re-uploading the same CSV after commit detects duplicates locally and imported data shows in views', async () => {
     const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIMPLE_CSV);
-    await env.waitFor(() => env.$('#commit-button') && !env.$('#commit-button').disabled, {
-      label: 'initial preview',
-    });
+    await goToPreview(env);
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'initial preview' });
     env.click(env.$('#commit-button'));
     await env.waitFor(() => env.$('#start-over'), { label: 'result step', timeout: 4000 });
     env.click(env.$('#start-over'));
     await env.waitFor(() => env.$('#file-input'), { label: 'file step again' });
     const callsBefore = env.fetchLog.length;
     await uploadCsv(env, SIMPLE_CSV);
+    env.click(env.$('#to-preview'));
     await env.waitFor(
-      () => env.$('#import-preview') && env.$('#import-preview').textContent.includes('Duplicates 2'),
+      () =>
+        env.$('#import-preview-summary-card') &&
+        env.$('#import-preview-summary-card').textContent.includes('Duplicates 2'),
       { label: 'local duplicate preview', timeout: 3000 }
     );
     expect(env.fetchLog.length).toBe(callsBefore);
@@ -213,7 +795,7 @@ describe('001 CSV import — local UI acceptance', () => {
   test('every request goes to the allowed API endpoints and templates load as static .hbs', async () => {
     const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIMPLE_CSV);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
+    await goToPreview(env);
     expect(env.fetchLog.length).toBeGreaterThan(0);
     for (const call of env.fetchLog) {
       expect(call.url.startsWith('/api/')).toBe(true);
@@ -241,6 +823,15 @@ describe('001 CSV import — local UI acceptance', () => {
     expect(offenders).toEqual(['api.js']);
   });
 
+  test('upload and preview send zero API requests', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await env.waitFor(() => env.$('#file-input'), { label: 'File step' });
+    const callsBefore = env.fetchLog.length;
+    await uploadCsv(env, SIMPLE_CSV);
+    await goToPreview(env);
+    expect(env.fetchLog.length).toBe(callsBefore);
+  });
+
   test('editing a .hbs template is reflected on reload with no build step', async () => {
     const realTemplates = path.resolve(import.meta.dir, '../../src/client/templates');
     const tempTemplates = fs.mkdtempSync(path.join(os.tmpdir(), 'buujai-templates-'));
@@ -261,7 +852,8 @@ describe('001 CSV import — local UI acceptance', () => {
   test('a failing commit batch shows the error and writes no records', async () => {
     const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIMPLE_CSV);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
+    await goToPreview(env);
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'commit enabled' });
     const api = env.loader.load('api');
     const originalBatch = api.records.batch;
     api.records.batch = function () {
@@ -274,13 +866,14 @@ describe('001 CSV import — local UI acceptance', () => {
       });
       expect(env.$('#start-over')).toBeNull();
       expect(env.db.query('SELECT COUNT(*) AS c FROM encrypted_records').get().c).toBe(0);
+      expect(activeSteps(env)).toEqual(['preview']);
     } finally {
       api.records.batch = originalBatch;
     }
   }, 15000);
 });
 
-describe('001.1 Header-row selection & mapping domain (local)', () => {
+describe('041 Header-row selection & mapping domain (local)', () => {
   const SIX_COL_CSV = [
     'Kopf',
     'Notiz',
@@ -297,12 +890,15 @@ describe('001.1 Header-row selection & mapping domain (local)', () => {
     '2026-03-10;Misc;2026-03-10;-1,00;-645;EUR',
   ].join('\n');
 
-  test('row-number input has max recordTotal and each mapping select has 6 options', async () => {
+  test('header radios cap at 10 candidates, default to the suggested record and keep 6-column selects', async () => {
     const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIX_COL_CSV);
-    const rowInput = env.$('#opt-header-row');
-    expect(rowInput.getAttribute('max')).toBe('13');
-    expect(rowInput.getAttribute('value')).toBe('3');
+    expect(env.$('#opt-header-row')).toBeNull();
+    const recordRadios = env.$$('input[name=headerRow]').filter((radio) => radio.id !== 'header-none');
+    expect(recordRadios.map((radio) => radio.value)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+    expect(env.$('#header-none')).toBeTruthy();
+    const checked = env.$$('input[name=headerRow]').filter((r) => r.checked);
+    expect(checked.map((r) => r.value)).toEqual(['3']);
     for (const id of ['#map-date', '#map-title', '#map-amount']) {
       const options = env.$$(id + ' option');
       expect(options.length).toBe(6);
@@ -310,26 +906,45 @@ describe('001.1 Header-row selection & mapping domain (local)', () => {
     }
   });
 
-  test('setting the row number to 4 updates labels from record 4 and previews without network', async () => {
+  test('selecting header record 4 updates labels and preserves mapping without preview or network', async () => {
     const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIX_COL_CSV);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'initial preview' });
+    expect(selectedOptionValue(env.$('#map-date'))).toBe('2');
+    expect(selectedOptionValue(env.$('#map-title'))).toBe('1');
+    expect(selectedOptionValue(env.$('#map-amount'))).toBe('3');
     const callsBefore = env.fetchLog.length;
-    env.change(env.$('#opt-header-row'), '3');
-    await env.waitFor(() => env.$('#map-date option').textContent.includes('Buchung'), { label: 'labels from record 3' });
+    env.check(env.$('#header-4'), true);
+    await env.waitFor(() => env.$$('#map-date option').some((o) => o.textContent.includes('REWE')), {
+      label: 'labels from record 4',
+    });
     const labels = env.$$('#map-date option').map((o) => o.textContent.trim());
-    expect(labels).toEqual(['1. Buchung', '2. Text', '3. Datum', '4. Betrag', '5. Saldo', '6. Waehrung']);
+    expect(labels).toEqual([
+      '1. 2026-03-01',
+      '2. REWE',
+      '3. 2026-03-01',
+      '4. -42,10',
+      '5. 100',
+      '6. EUR',
+    ]);
+    expect(selectedOptionValue(env.$('#map-date'))).toBe('2');
+    expect(selectedOptionValue(env.$('#map-title'))).toBe('1');
+    expect(selectedOptionValue(env.$('#map-amount'))).toBe('3');
+    const checked = env.$$('input[name=headerRow]').filter((r) => r.checked);
+    expect(checked.map((r) => r.value)).toEqual(['4']);
     await sleep(350);
     expect(env.fetchLog.length).toBe(callsBefore);
+    expect(activeSteps(env)).toEqual(['map']);
+    expect(env.$('#commit-button')).toBeNull();
   });
 
-  test('selecting No header labels columns Column 1..6', async () => {
+  test('selecting No header labels columns Column 1..6 and preserves mapping values', async () => {
     const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIX_COL_CSV);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'initial preview' });
     const callsBefore = env.fetchLog.length;
     env.check(env.$('#header-none'), true);
-    await env.waitFor(() => env.$('#map-date option').textContent.includes('Column 1'), { label: 'No header labels' });
+    await env.waitFor(() => env.$('#map-date option').textContent.includes('Column 1'), {
+      label: 'No header labels',
+    });
     expect(env.$$('#map-date option').map((o) => o.textContent.trim())).toEqual([
       '1. Column 1',
       '2. Column 2',
@@ -338,50 +953,43 @@ describe('001.1 Header-row selection & mapping domain (local)', () => {
       '5. Column 5',
       '6. Column 6',
     ]);
+    expect(selectedOptionValue(env.$('#map-date'))).toBe('2');
+    expect(selectedOptionValue(env.$('#map-title'))).toBe('1');
+    expect(selectedOptionValue(env.$('#map-amount'))).toBe('3');
     await sleep(350);
     expect(env.fetchLog.length).toBe(callsBefore);
+    expect(activeSteps(env)).toEqual(['map']);
+    expect(env.$('#commit-button')).toBeNull();
   });
 
-  test('an unmapped required field shows a placeholder and disables commit', async () => {
+  test('a suggested header beyond the first 10 records clamps to record 1 with no record lookup request', async () => {
     const env = await createEnv({ hash: '#/import' });
-    const csv = 'Date;Description\n2026-03-01;REWE\n2026-03-02;Cafe\n';
-    await uploadCsv(env, csv);
-    const amountSelect = env.$('#map-amount');
-    const placeholder = amountSelect.querySelector('option[value=""]');
-    expect(placeholder).toBeTruthy();
-    expect(placeholder.textContent).toContain('Choose a column');
-    expect(selectedOptionValue(amountSelect)).toBe('');
-    const commit = env.$('#commit-button');
-    if (commit) expect(commit.disabled).toBe(true);
-  });
-
-  test('a row beyond headerCandidates is labelled locally without any record endpoint request', async () => {
-    const env = await createEnv({ hash: '#/import' });
-    await uploadCsv(env, SIX_COL_CSV);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'initial preview' });
-    const callsBefore = env.fetchLog.length;
-    env.change(env.$('#opt-header-row'), '12');
-    await env.waitFor(() => env.$$('#map-date option').some((o) => o.textContent.includes('Col12A')), {
-      label: 'labels from record 12',
-    });
-    expect(env.$$('#map-date option')[0].textContent.trim()).toBe('1. Col12A');
-    expect(env.fetchLog.length).toBe(callsBefore);
+    const lines = [];
+    for (let i = 1; i <= 11; i++) lines.push(`P${i};foo;bar`);
+    lines.push('Datum;Beschreibung;Betrag');
+    lines.push('2026-03-01;REWE;-42,10');
+    await uploadCsv(env, lines.join('\n') + '\n');
+    const checked = env.$$('input[name=headerRow]').filter((r) => r.checked);
+    expect(checked.map((r) => r.value)).toEqual(['1']);
+    expect(env.$$('input[name=headerRow]').filter((r) => r.id !== 'header-none').length).toBe(10);
+    expect(selectedOptionValue(env.$('#map-date'))).toBe('0');
+    expect(selectedOptionValue(env.$('#map-title'))).toBe('1');
+    expect(selectedOptionValue(env.$('#map-amount'))).toBe('2');
+    expect(env.$$('#map-date option')[0].textContent.trim()).toBe('1. P1');
     expect(env.fetchLog.some((f) => f.url.includes('/records/'))).toBe(false);
+    expect(env.fetchLog.some((f) => f.url.includes('/api/imports'))).toBe(false);
   });
 
-  test('changing header row preserves existing mapping values and typing updates labels in place', async () => {
+  test('changing header row preserves mapping values and updates labels immediately', async () => {
     const env = await createEnv({ hash: '#/import' });
     await uploadCsv(env, SIX_COL_CSV);
     expect(selectedOptionValue(env.$('#map-date'))).toBe('2');
     expect(selectedOptionValue(env.$('#map-title'))).toBe('1');
     expect(selectedOptionValue(env.$('#map-amount'))).toBe('3');
-    env.change(env.$('#opt-header-row'), '4');
+    env.check(env.$('#header-4'), true);
     expect(selectedOptionValue(env.$('#map-date'))).toBe('2');
     expect(selectedOptionValue(env.$('#map-title'))).toBe('1');
     expect(selectedOptionValue(env.$('#map-amount'))).toBe('3');
-    const input = env.$('#opt-header-row');
-    env.type(input, '4');
-    expect(env.$('#opt-header-row')).toBe(input);
     expect(env.$$('#map-date option')[0].textContent.trim()).toBe('1. 2026-03-01');
   });
 });
@@ -403,9 +1011,9 @@ describe('009 import redaction — local browser-memory only', () => {
     await env.waitFor(() => env.$('#file-input'), { label: 'File step' });
     const callsBefore = env.fetchLog.length;
     await uploadCsv(env, REDACTION_CSV);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
+    await goToPreview(env);
     expect(env.fetchLog.length).toBe(callsBefore);
-    const firstRow = env.$('#import-preview tbody tr');
+    const firstRow = env.$('#import-preview-table-card tbody tr');
     expect(firstRow.querySelector('td:nth-child(4)').textContent.trim()).toBe('Payment ***');
     expect(firstRow.querySelector('td.import-raw').textContent).toContain('Payment ***');
     expect(firstRow.querySelector('td.import-raw').textContent).not.toContain('John Smith');
@@ -419,7 +1027,7 @@ describe('009 import redaction — local browser-memory only', () => {
     const env = await createEnv({ hash: '#/import', db });
     await env.waitFor(() => env.$('#file-input'), { label: 'File step' });
     await uploadCsv(env, REDACTION_CSV);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'preview to render' });
+    await goToPreview(env);
     await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'commit enabled' });
     const callsBefore = env.fetchLog.length;
     env.click(env.$('#commit-button'));
@@ -463,13 +1071,18 @@ describe('009 import redaction — local browser-memory only', () => {
     const env = await createEnv({ hash: '#/import', db });
     const csv = 'Date;Title;Note;Amount\n2026-03-01;Keep;Payment John Smith;-1.00\n';
     await uploadCsv(env, csv);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'initial preview' });
+    await goToPreview(env);
     const callsBefore = env.fetchLog.length;
+    env.click(env.$('#back-to-map'));
+    await env.waitFor(() => env.$('#map-title'), { label: 'Map after back' });
     env.change(env.$('#map-title'), '2');
+    env.click(env.$('#to-preview'));
+    await env.waitFor(() => env.$('#import-preview-table-card'), { label: 'Preview after mapping change' });
     await env.waitFor(
-      () =>
-        env.$('#import-preview tbody tr td:nth-child(4)') &&
-        env.$('#import-preview tbody tr td:nth-child(4)').textContent.trim() === 'Payment ***',
+      () => {
+        const cell = env.$('#import-preview-table-card tbody tr td:nth-child(4)');
+        return cell && cell.textContent.trim() === 'Payment ***';
+      },
       { label: 'preview title redacted after mapping change', timeout: 2000 }
     );
     expect(env.fetchLog.length).toBe(callsBefore);
@@ -479,7 +1092,9 @@ describe('009 import redaction — local browser-memory only', () => {
     const env = await createEnv({ hash: '#/import' });
     await env.waitFor(() => env.$('#file-input'), { label: 'wizard' });
     await uploadCsv(env, REDACTION_CSV);
-    await env.waitFor(() => env.$('#commit-button'), { label: 'preview' });
-    expect(env.$('#import-preview tbody tr td:nth-child(4)').textContent.trim()).toBe('Payment John Smith');
+    await goToPreview(env);
+    expect(env.$('#import-preview-table-card tbody tr td:nth-child(4)').textContent.trim()).toBe(
+      'Payment John Smith'
+    );
   });
 });

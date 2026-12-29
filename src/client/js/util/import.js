@@ -775,7 +775,7 @@ function resolveColumnCount(text, options = {}) {
  * @param {string} text
  * @param {object} options - resolved options (see §Shared options)
  * @param {{existingFingerprints?: Set<string>, rules?: Array<object>, tagNames?: Map<number,string>}} [context]
- * @returns {{ rows: object[], summary: object, warnings: object[], columnCount: number, dateFormat: string, delimiter: string }}
+ * @returns {{ rows: object[], summary: object, warnings: object[], columnCount: number, dateFormat: string, delimiter: string, ignoredBeforeHeader: number }}
  */
 async function buildRows(text, options, context = {}) {
   const { existingFingerprints = new Set(), rules = [], tagNames = new Map() } = context;
@@ -783,7 +783,12 @@ async function buildRows(text, options, context = {}) {
   const delimiter = options.delimiter || detectDelimiter(text).delimiter;
   const { records, warnings: parseWarnings } = parse(text, { delimiter });
 
-  const headerRow = options.headerRow ?? null;
+  const rawHeaderRow = options.headerRow ?? null;
+  const headerRow =
+    Number.isInteger(rawHeaderRow) && rawHeaderRow > 0 ? rawHeaderRow : null;
+  const ignoredBeforeHeader = headerRow
+    ? Math.min(headerRow - 1, records.length)
+    : 0;
   const columnCount = computeColumnCount(records);
   const modalColumnCount = modalValue(records.map((r) => r.length));
   const mapping = options.mapping || {};
@@ -798,11 +803,11 @@ async function buildRows(text, options, context = {}) {
   const dataRecords = [];
   for (let i = 0; i < records.length; i++) {
     const record = i + 1;
-    if (record === headerRow) continue;
+    if (headerRow !== null && record <= headerRow) continue;
     dataRecords.push({ record, cells: records[i] });
   }
 
-  // resolve `auto` date format once, over the whole file
+  // resolve `auto` date format once, over post-header data records only
   let resolvedDateFormat = dateFormatOpt;
   let ambiguousDateFormat = false;
   if (dateFormatOpt === 'auto') {
@@ -817,7 +822,7 @@ async function buildRows(text, options, context = {}) {
   let excelCount = 0;
   let ambiguousNumberCount = 0;
   let unknownSignCount = 0;
-  let raggedCount = 0;
+  const raggedCount = dataRecords.filter((d) => d.cells.length !== modalColumnCount).length;
 
   /** @type {Set<string>} */
   const seenFingerprints = new Set();
@@ -827,7 +832,6 @@ async function buildRows(text, options, context = {}) {
   for (const { record, cells: sourceCells } of dataRecords) {
     const { cells } = padRecord(sourceCells, columnCount);
     const ragged = sourceCells.length !== modalColumnCount;
-    if (ragged) raggedCount++;
 
     /** @type {Array<{field: string, code: string, message: string}>} */
     const errors = [];
@@ -983,12 +987,23 @@ async function buildRows(text, options, context = {}) {
   if (raggedCount > 0) {
     warnings.push({
       code: 'RAGGED_ROWS',
-      message: `${raggedCount} records have a different column count than the header`,
+      message:
+        raggedCount === 1
+          ? '1 record has a different column count than the header'
+          : `${raggedCount} records have a different column count than the header`,
       count: raggedCount,
     });
   }
 
-  return { rows, summary, warnings, columnCount, dateFormat: resolvedDateFormat, delimiter };
+  return {
+    rows,
+    summary,
+    warnings,
+    columnCount,
+    dateFormat: resolvedDateFormat,
+    delimiter,
+    ignoredBeforeHeader,
+  };
 }
 
   return {

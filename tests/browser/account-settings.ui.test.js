@@ -215,10 +215,12 @@ describe('017 currency & account settings — browser acceptance', () => {
     await env.goto('#/import');
     await env.waitFor(() => env.$('#file-input'), { label: 'import view' });
     await uploadCsv(env, 'Date;Description;Amount\n2026-03-01;Shop;-12.34\n');
+    await env.waitFor(() => env.$('#to-preview'), { label: 'import map' });
+    env.click(env.$('#to-preview'));
     await env.waitFor(() => env.$('#commit-button') && !env.$('#commit-button').disabled, {
       label: 'import preview',
     });
-    expect(env.$('#import-preview').textContent).toContain('€12.34');
+    expect(env.$('#import-preview-table-card').textContent).toContain('€12.34');
     env.click(env.$('#commit-button'));
     await env.waitFor(() => env.$('#start-over'), { label: 'import done', timeout: 5000 });
     const txs = storeFor(env).getAll('transaction');
@@ -428,10 +430,12 @@ describe('017 currency & account settings — browser acceptance', () => {
     const cadEnv = await createEnv({ hash: '#/import' });
     await cadEnv.waitFor(() => cadEnv.$('#file-input'), { label: 'import file step' });
     await uploadCsv(cadEnv, 'Date;Description;Amount\n2026-03-01;Hidden Shop;-12.34\n');
+    await cadEnv.waitFor(() => cadEnv.$('#to-preview'), { label: 'CAD map' });
+    cadEnv.click(cadEnv.$('#to-preview'));
     await cadEnv.waitFor(() => cadEnv.$('#commit-button') && !cadEnv.$('#commit-button').disabled, {
       label: 'CAD preview',
     });
-    expect(cadEnv.$('#import-preview').textContent).toContain('$12.34');
+    expect(cadEnv.$('#import-preview-table-card').textContent).toContain('$12.34');
     const callsBefore = cadEnv.fetchLog.length;
     cadEnv.click(cadEnv.$('#commit-button'));
     await cadEnv.waitFor(() => cadEnv.$('#start-over'), { label: 'CAD commit done', timeout: 5000 });
@@ -458,11 +462,13 @@ describe('017 currency & account settings — browser acceptance', () => {
       jpyEnv,
       'Date;Description;Amount\n2026-03-01;Fractional;-42.5\n2026-03-02;Whole;-42\n'
     );
+    await jpyEnv.waitFor(() => jpyEnv.$('#to-preview'), { label: 'JPY map' });
+    jpyEnv.click(jpyEnv.$('#to-preview'));
     await jpyEnv.waitFor(() => jpyEnv.$('#commit-button'), { label: 'JPY preview' });
-    const previewText = jpyEnv.$('#import-preview').textContent;
+    const previewText = jpyEnv.$('#import-preview-table-card').textContent;
     expect(previewText).toContain('¥42');
-    expect(jpyEnv.$$('#import-preview tbody tr').filter((r) => r.querySelector('.badge.bg-danger')).length).toBe(1);
-    expect(jpyEnv.$$('#import-preview tbody tr').filter((r) => r.querySelector('.badge.bg-success')).length).toBe(1);
+    expect(jpyEnv.$$('#import-preview-table-card tbody tr').filter((r) => r.querySelector('.badge.bg-danger')).length).toBe(1);
+    expect(jpyEnv.$$('#import-preview-table-card tbody tr').filter((r) => r.querySelector('.badge.bg-success')).length).toBe(1);
     await jpyEnv.waitFor(() => !jpyEnv.$('#commit-button').disabled, { label: 'JPY commit enabled' });
     jpyEnv.click(jpyEnv.$('#commit-button'));
     await jpyEnv.waitFor(() => jpyEnv.$('#start-over'), { label: 'JPY commit done', timeout: 5000 });

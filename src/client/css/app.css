@@ -2003,11 +2003,10 @@ ul.app-stepper .nav-link.active {
   color: var(--buu-on-accent);
 }
 
-ul.app-stepper .nav-link.done,
-ul.app-stepper .nav-link.text-success {
-  background-color: var(--buu-success-soft);
-  border-color: transparent;
-  color: var(--buu-success) !important;
+ul.app-stepper .nav-link.done {
+  background-color: var(--buu-accent-soft);
+  border-color: var(--buu-accent-soft-2);
+  color: var(--buu-accent-strong);
 }
 
 ul.app-stepper .nav-link .badge {
@@ -2024,6 +2023,12 @@ ul.app-stepper .nav-link.active .badge {
   background-color: rgba(255, 255, 255, 0.22) !important;
   border-color: transparent;
   color: var(--buu-on-accent) !important;
+}
+
+ul.app-stepper .nav-link.done .badge {
+  background-color: var(--buu-accent-soft-2) !important;
+  border-color: transparent;
+  color: var(--buu-accent-strong) !important;
 }
 
 [data-bs-theme="dark"] .app-pill--dark {
@@ -2950,6 +2955,11 @@ ul.app-stepper .nav-link.active .badge {
 .app-inline-note--info {
   background-color: var(--buu-info-soft);
   border-left-color: var(--buu-info);
+}
+
+.app-inline-note--warning {
+  background-color: var(--buu-warning-soft);
+  border-left-color: var(--buu-warning);
 }
 
 .app-inline-note-title {

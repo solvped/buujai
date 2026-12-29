@@ -399,6 +399,187 @@ describe('duplicate detection', async () => {
   });
 });
 
+describe('buildRows pre-header filtering', async () => {
+  const base = {
+    delimiter: ',',
+    headerRow: 3,
+    mapping: { date: 0, title: 1, amount: 2, sign: null },
+    dateFormat: 'YYYY-MM-DD',
+    decimalFormat: 'dot',
+  };
+
+  test('header row 3 skips records 1-2 and the header, returning ignoredBeforeHeader', async () => {
+    const text = [
+      'preamble,ignore,meta',
+      'note,other,row',
+      'date,title,amount',
+      '2026-03-01,Shop,-10.00',
+      '2026-03-02,Cafe,-5.00',
+      '',
+    ].join('\n');
+    const built = await buildRows(text, base);
+    expect(built.rows.map((r) => r.record)).toEqual([4, 5]);
+    expect(built.rows.every((r) => r.record > 3)).toBe(true);
+    expect(built.summary.totalRecords).toBe(2);
+    expect(built.ignoredBeforeHeader).toBe(2);
+  });
+
+  test('unparseable pre-header dates produce no rows and no errors', async () => {
+    const text = [
+      'not-a-date,Pre One,-1.00',
+      'also-bad,Pre Two,-2.00',
+      'date,title,amount',
+      '2026-03-01,Good,-10.00',
+      'bad-date,Bad,-5.00',
+      '',
+    ].join('\n');
+    const built = await buildRows(text, base);
+    expect(built.rows.map((r) => r.record)).toEqual([4, 5]);
+    expect(built.rows.some((r) => r.record <= 2)).toBe(false);
+    expect(built.rows.filter((r) => r.status === 'error').map((r) => r.record)).toEqual([5]);
+    expect(built.summary.errors).toBe(1);
+    expect(built.summary.totalRecords).toBe(2);
+  });
+
+  test('header row 1 ignores nothing and keeps every later record as a row', async () => {
+    const text = 'date,title,amount\n2026-03-01,Shop,-10.00\n2026-03-02,Cafe,-5.00\n';
+    const built = await buildRows(text, { ...base, headerRow: 1 });
+    expect(built.ignoredBeforeHeader).toBe(0);
+    expect(built.rows.map((r) => r.record)).toEqual([2, 3]);
+  });
+
+  test('no header treats record 1 as data and ignores nothing', async () => {
+    const text = '2026-03-01,Shop,-10.00\n2026-03-02,Cafe,-5.00\n';
+    const built = await buildRows(text, { ...base, headerRow: null });
+    expect(built.ignoredBeforeHeader).toBe(0);
+    expect(built.rows.map((r) => r.record)).toEqual([1, 2]);
+    expect(built.summary.totalRecords).toBe(2);
+  });
+
+  test('pre-header rows do not participate in duplicate detection', async () => {
+    const text = [
+      '2026-03-01,REWE,-10.00',
+      'date,title,amount',
+      '2026-03-01,REWE,-10.00',
+      '',
+    ].join('\n');
+    const built = await buildRows(text, { ...base, headerRow: 2 });
+    expect(built.rows).toHaveLength(1);
+    expect(built.rows[0].record).toBe(3);
+    expect(built.rows[0].status).toBe('ok');
+    expect(built.summary.valid).toBe(1);
+    expect(built.summary.duplicates).toBe(0);
+  });
+
+  test('tag rules never match pre-header titles', async () => {
+    const text = [
+      '2026-03-01,REWE,-10.00',
+      'meta,row,here',
+      'note,row,here',
+      'date,title,amount',
+      '2026-03-02,Cafe,-5.00',
+      '',
+    ].join('\n');
+    const rules = [
+      { id: 1, tag_id: 10, match: 'contains', pattern: 'rewe', case_sensitive: 0, priority: 10 },
+    ];
+    const built = await buildRows(text, { ...base, headerRow: 4 }, {
+      rules,
+      tagNames: new Map([[10, 'groceries']]),
+    });
+    expect(built.rows.map((r) => r.record)).toEqual([5]);
+    expect(built.rows.every((r) => !r.tagIds || r.tagIds.length === 0)).toBe(true);
+    expect(built.rows.every((r) => r.tags.length === 0)).toBe(true);
+  });
+
+  test('auto date detection samples post-header rows only', async () => {
+    const text = [
+      '03/04/2026,preamble,-1.00',
+      'date,title,amount',
+      '01.03.2026,A,-10,00',
+      '05.04.2026,B,-20,00',
+      '',
+    ].join('\n');
+    const built = await buildRows(text, {
+      ...base,
+      headerRow: 2,
+      dateFormat: 'auto',
+      decimalFormat: 'auto',
+    });
+    expect(built.dateFormat).toBe('DD.MM.YYYY');
+    expect(built.rows.map((r) => r.occurredOn)).toEqual(['2026-03-01', '2026-04-05']);
+  });
+
+  test('detectStructure caps header candidates at the first 10 of 20 records', () => {
+    const text = Array.from({ length: 20 }, (_, i) => `2026-03-${String((i % 28) + 1).padStart(2, '0')},Row ${i + 1},-${i + 1}.00`).join('\n');
+    const structure = detectStructure(text);
+    expect(structure.headerCandidates).toHaveLength(10);
+    expect(structure.headerCandidates.map((c) => c.record)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  test('a ragged pre-header record does not raise RAGGED_ROWS', async () => {
+    const text = [
+      'preamble,with,extra,cells',
+      'date,title,amount',
+      '2026-03-01,Shop,-10.00',
+      '2026-03-02,Cafe,-5.00',
+      '',
+    ].join('\n');
+    const built = await buildRows(text, {
+      ...base,
+      headerRow: 2,
+      delimiter: ',',
+      dateFormat: 'YYYY-MM-DD',
+      decimalFormat: 'dot',
+    });
+    expect(built.rows.map((r) => r.record)).toEqual([3, 4]);
+    expect(built.warnings.some((w) => w.code === 'RAGGED_ROWS')).toBe(false);
+  });
+
+  test('RAGGED_ROWS message is singular for one ragged post-header record', async () => {
+    const text = [
+      'date,title,amount',
+      '2026-03-01,Shop,-10.00',
+      '2026-03-02,Cafe,-5.00',
+      '2026-03-03,Extra,-1.00,oops',
+      '',
+    ].join('\n');
+    const built = await buildRows(text, {
+      ...base,
+      headerRow: 1,
+      delimiter: ',',
+      dateFormat: 'YYYY-MM-DD',
+      decimalFormat: 'dot',
+    });
+    const warning = built.warnings.find((w) => w.code === 'RAGGED_ROWS');
+    expect(warning).toBeTruthy();
+    expect(warning.message).toBe('1 record has a different column count than the header');
+  });
+
+  test('RAGGED_ROWS message is plural for two ragged post-header records', async () => {
+    const text = [
+      'date,title,amount',
+      '2026-03-01,Shop,-10.00',
+      '2026-03-02,Cafe,-5.00',
+      '2026-03-03,Bar,-1.00',
+      '2026-03-04,Bus,-2.00',
+      '2026-03-05,Extra,-3.00,oops',
+      '2026-03-06,More,-4.00,oops',
+      '',
+    ].join('\n');
+    const built = await buildRows(text, {
+      ...base,
+      headerRow: 1,
+      delimiter: ',',
+      dateFormat: 'YYYY-MM-DD',
+      decimalFormat: 'dot',
+    });
+    const warning = built.warnings.find((w) => w.code === 'RAGGED_ROWS');
+    expect(warning).toBeTruthy();
+    expect(warning.message).toBe('2 records have a different column count than the header');
+  });
+});
+
 describe('tagging rule engine', async () => {
   const rules = [
     { id: 1, tag_id: 10, match: 'contains', pattern: 'rewe', case_sensitive: 0, priority: 10 },

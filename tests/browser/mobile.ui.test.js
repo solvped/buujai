@@ -654,6 +654,9 @@ describe('036 stacked tables on phone', () => {
     const importEnv = await createEnv({ width: 390, hash: '#/import', db });
     await importEnv.waitFor(() => importEnv.$('#file-input'), { label: 'import file step' });
     await uploadCsv(importEnv, 'date,title,amount\n2026-03-01,Cafe,-4.20\n');
+    await importEnv.waitFor(() => importEnv.$('#to-preview'), { label: 'import map' });
+    importEnv.click(importEnv.$('#to-preview'));
+    await importEnv.waitFor(() => importEnv.$('#import-preview-table-card'), { label: 'import preview' });
     const previewTables = importEnv.$$('table');
     expect(previewTables.length).toBeGreaterThan(0);
     for (const table of previewTables) {

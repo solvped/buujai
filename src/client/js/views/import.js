@@ -6,10 +6,8 @@
 define([
   '../components/file-drop',
   '../components/stepper',
-  '../util/debounce',
   '../util/format',
   '../util/redaction',
-  '../util/csv',
   '../util/csv-scrub',
   '../util/import',
   '../util/crypto',
@@ -27,13 +25,12 @@ define([
   'hbs!templates/import-header-candidate',
   'hbs!templates/import-preview-row',
   'hbs!templates/partials/row-errors',
+  'hbs!templates/partials/tag-chip',
 ], function (
   fileDrop,
   stepper,
-  debounce,
   format,
   redaction,
-  csv,
   csvScrub,
   importUtil,
   crypto,
@@ -70,12 +67,12 @@ define([
     { value: 'invert', label: 'Invert (flip the sign)' },
   ];
 
+  var DEFAULT_TAG_COLOR = '#6c757d';
+
   /** @type {object|null} */
   var state = null;
   /** @type {HTMLElement|null} */
   var mountEl = null;
-
-  var schedulePreview = debounce(runPreview, 300);
 
   function resetState() {
     state = {
@@ -85,11 +82,9 @@ define([
       structure: null,
       options: null,
       preview: null,
-      previewStale: false,
       commitResult: null,
       busy: false,
       error: null,
-      recordCells: {},
       content: null,
       scrubbedContent: null,
       redactionRules: [],
@@ -146,7 +141,6 @@ define([
 
   function applyApiError(err) {
     state.busy = false;
-    state.previewStale = false;
     state.error = normalizeError(err);
     renderStep();
   }
@@ -192,44 +186,10 @@ define([
     return out;
   }
 
-  function localRecordCells(record) {
-    if (!record || !state || !state.structure) return null;
-    var content = state.scrubbedContent !== null && state.scrubbedContent !== undefined
-      ? state.scrubbedContent
-      : state.content;
-    if (typeof content !== 'string') return null;
-    var delimiter = (state.options && state.options.delimiter) || state.structure.delimiter || ',';
-    var parsed = csv.parse(content, { delimiter: delimiter });
-    var records = parsed.records;
-    if (record < 1 || record > records.length) return [];
-    var maxCols = 0;
-    records.forEach(function (cells) {
-      if (cells.length > maxCols) maxCols = cells.length;
-    });
-    return (records[record - 1] || []).slice(0, maxCols).map(function (cell) {
-      return String(cell).slice(0, 200);
-    });
-  }
-
   function headerCellsFor(record) {
-    if (!record) return null;
-    if (state.recordCells[record]) return state.recordCells[record];
+    if (!record || !state || !state.structure) return null;
     var candidate = findCandidate(state.structure, record);
-    if (candidate) {
-      state.recordCells[record] = candidate.cells;
-      return candidate.cells;
-    }
-    var cells = localRecordCells(record);
-    if (cells) {
-      state.recordCells[record] = cells;
-      return cells;
-    }
-    return null;
-  }
-
-  function ensureHeaderCells(record) {
-    if (!record || !state.structure) return;
-    headerCellsFor(record);
+    return candidate ? candidate.cells : null;
   }
 
   function mappingOptionsHtml(options) {
@@ -269,13 +229,17 @@ define([
     });
     Array.prototype.forEach.call(step.querySelectorAll('input[name=headerRow]'), function (radio) {
       var value = radio.value === '' ? null : parseInt(radio.value, 10);
-      radio.checked = value === (options.headerRow === undefined ? null : options.headerRow);
+      var current = options.headerRow === undefined ? null : options.headerRow;
+      radio.checked = value === current;
     });
-    var rowInput = step.querySelector('#opt-header-row');
-    if (rowInput && document.activeElement !== rowInput) {
-      rowInput.value =
-        options.headerRow === null || options.headerRow === undefined ? '' : String(options.headerRow);
-    }
+  }
+
+  function defaultHeaderRow(structure) {
+    var candidates = (structure && structure.headerCandidates) || [];
+    var max = Math.min(candidates.length, structure.recordTotal || 0);
+    var suggested = structure.suggestedHeaderRow;
+    if (Number.isInteger(suggested) && suggested >= 1 && suggested <= max) return suggested;
+    return max >= 1 ? 1 : null;
   }
 
   function defaultOptions(structure) {
@@ -283,7 +247,7 @@ define([
     return {
       currency: accountSettings.get().currency,
       delimiter: structure.delimiter,
-      headerRow: structure.suggestedHeaderRow,
+      headerRow: defaultHeaderRow(structure),
       mapping: {
         date: mapping.date === undefined ? null : mapping.date,
         title: mapping.title === undefined ? null : mapping.title,
@@ -313,7 +277,8 @@ define([
     renderImportRoot(importWizardTpl({ steps: stepper.steps(state.step) }));
     renderAlert();
     if (state.step === 'file') renderFile();
-    else if (state.step === 'map' || state.step === 'preview') renderMap();
+    else if (state.step === 'map') renderMap();
+    else if (state.step === 'preview') renderPreview();
     else if (state.step === 'result') renderResult();
     stepper.render(mountEl, state.step);
   }
@@ -351,8 +316,10 @@ define([
     var structure = state.structure;
     var options = state.options;
     var columnCount = structure.columnCount || 0;
+    var candidates = structure.headerCandidates || [];
     var recordTotal = structure.recordTotal || 0;
     var headerCells = headerCellsFor(options.headerRow);
+    var mappingComplete = isMappingComplete(options.mapping);
     var mappingFields = [
       { field: 'date', label: 'Date column', optional: false, value: options.mapping.date },
       { field: 'title', label: 'Title column', optional: false, value: options.mapping.title },
@@ -374,30 +341,55 @@ define([
       }),
       decimalFormats: selectList(DECIMAL_FORMATS, options.decimalFormat),
       amountSigns: selectList(AMOUNT_SIGNS, options.amountSign),
-      recordTotal: recordTotal,
-      headerRowValue: options.headerRow === null || options.headerRow === undefined ? '' : options.headerRow,
-      headerCandidates: (structure.headerCandidates || []).map(function (candidate) {
+      headerCandidates: candidates.map(function (candidate) {
         return { record: candidate.record, cells: candidate.cells, selected: candidate.record === options.headerRow };
       }),
-      noHeaderSelected: !options.headerRow,
+      noHeaderSelected: options.headerRow === null || options.headerRow === undefined,
+      showCandidatesNote: recordTotal > candidates.length,
       mappingFields: mappingFields,
-      mappingComplete: isMappingComplete(options.mapping),
-      warnings: structure.warnings || [],
+      mappingComplete: mappingComplete,
+      busy: state.busy,
+      canContinue: mappingComplete && !state.busy,
     };
     step.innerHTML = importStepMapTpl(view);
     bindMapEvents(step);
-    renderPreviewInto(step.querySelector('#import-preview'));
-    ensureHeaderCells(options.headerRow);
+    if (state.busy) {
+      Array.prototype.forEach.call(step.querySelectorAll('input, select, button'), function (el) {
+        el.disabled = true;
+      });
+    }
   }
 
-  function renderPreviewInto(container) {
-    if (!container) return;
-    if (!state.preview && isMappingComplete(state.options.mapping)) {
-      container.innerHTML = '';
-      return;
+  function renderPreview() {
+    var step = mountEl.querySelector('#import-step');
+    step.innerHTML = importStepPreviewTpl(previewViewModel());
+    bindPreviewEvents(step);
+  }
+
+  function tagLookups() {
+    var byId = new Map();
+    var byName = new Map();
+    store.getAll('tag').forEach(function (tag) {
+      byId.set(tag.id, tag);
+      byName.set(tag.name, tag);
+    });
+    return { byId: byId, byName: byName };
+  }
+
+  function previewTags(row, lookups) {
+    if (Array.isArray(row.tagIds) && row.tagIds.length > 0) {
+      return row.tagIds.map(function (id) {
+        var tag = lookups.byId.get(id);
+        return {
+          name: tag ? tag.name : String(id),
+          color: tag ? tag.color : DEFAULT_TAG_COLOR,
+        };
+      });
     }
-    container.innerHTML = importStepPreviewTpl(previewViewModel());
-    bindPreviewEvents(container);
+    return (row.tags || []).map(function (name) {
+      var tag = lookups.byName.get(name);
+      return { name: String(name), color: tag ? tag.color : DEFAULT_TAG_COLOR };
+    });
   }
 
   function previewViewModel() {
@@ -407,10 +399,12 @@ define([
       warnings: [],
       rowsTotal: 0,
       rowsTruncated: false,
+      ignoredBeforeHeader: 0,
     };
     var importDuplicates = state.options.duplicates === 'import';
     var summary = preview.summary || { totalRecords: 0, valid: 0, duplicates: 0, errors: 0 };
     var currency = accountSettings.get().currency;
+    var lookups = tagLookups();
     var rows = (preview.rows || []).map(function (row) {
       return {
         record: row.record,
@@ -422,23 +416,28 @@ define([
           row.amountMinor !== undefined && row.amountMinor !== null
             ? format.formatMinor(row.amountMinor, currency)
             : null,
-        tags: row.tags || [],
+        tags: previewTags(row, lookups),
         raw: row.raw || [],
         errors: row.errors || [],
       };
     });
     var importCount = summary.valid + (importDuplicates ? summary.duplicates : 0);
+    var ignoredBeforeHeader = preview.ignoredBeforeHeader || 0;
+    var ignoredNote =
+      ignoredBeforeHeader === 1
+        ? '1 row above the header is ignored.'
+        : ignoredBeforeHeader + ' rows above the header are ignored.';
     return {
       summary: summary,
       warnings: preview.warnings || [],
       rows: rows,
       rowsTotal: preview.rowsTotal,
       rowsTruncated: preview.rowsTruncated,
-      validPercent: summary.totalRecords ? Math.round((summary.valid / summary.totalRecords) * 100) : 0,
+      ignoredBeforeHeader: ignoredBeforeHeader,
+      ignoredNote: ignoredNote,
       importDuplicates: importDuplicates,
       canCommit: isMappingComplete(state.options.mapping) && importCount > 0 && !state.busy,
       importCount: importCount,
-      previewStale: state.previewStale,
       busy: state.busy,
     };
   }
@@ -446,8 +445,14 @@ define([
   function renderResult() {
     var step = mountEl.querySelector('#import-step');
     var result = state.commitResult || {};
+    var tagColors = tagLookups().byName;
     var tagList = Object.keys(result.tagsApplied || {}).map(function (name) {
-      return { name: name, count: result.tagsApplied[name] };
+      var tag = tagColors.get(name);
+      return {
+        name: name,
+        color: tag ? tag.color : DEFAULT_TAG_COLOR,
+        count: result.tagsApplied[name],
+      };
     });
     step.innerHTML = importStepResultTpl({
       imported: result.imported || 0,
@@ -456,10 +461,31 @@ define([
       errors: result.errors || 0,
       tagList: tagList,
       untagged: result.untagged || 0,
-      reportYear: result.reportYear || new Date().getFullYear(),
     });
     var startOver = step.querySelector('#start-over');
     if (startOver) startOver.addEventListener('click', startOverHandler);
+  }
+
+  function updateMapActionState() {
+    var step = mountEl && mountEl.querySelector('#import-step');
+    if (!step) return;
+    var mappingCard = step.querySelector('#import-mapping-card');
+    var complete = isMappingComplete(state.options.mapping);
+    if (mappingCard) {
+      var hint = mappingCard.querySelector('[data-role=mapping-hint]');
+      if (!complete && !hint) {
+        var body = mappingCard.querySelector('.card-body') || mappingCard;
+        hint = document.createElement('p');
+        hint.className = 'text-danger small mt-3 mb-0';
+        hint.setAttribute('data-role', 'mapping-hint');
+        hint.textContent = 'Choose a date, title and amount column to continue.';
+        body.appendChild(hint);
+      } else if (complete && hint) {
+        hint.remove();
+      }
+    }
+    var button = step.querySelector('#to-preview');
+    if (button) button.disabled = !complete || state.busy;
   }
 
   function bindMapEvents(step) {
@@ -473,62 +499,63 @@ define([
     if (amountSign) amountSign.addEventListener('change', function () { optionsChange('amountSign', amountSign.value); });
     Array.prototype.forEach.call(step.querySelectorAll('input[name=headerRow]'), function (radio) {
       radio.addEventListener('change', function () {
+        if (state.busy) return;
         state.options.headerRow = radio.value === '' ? null : parseInt(radio.value, 10);
-        state.recordCells = {};
-        markStaleAndPreview();
-      });
-    });
-    var headerRowInput = step.querySelector('#opt-header-row');
-    if (headerRowInput) {
-      var onHeaderRowNumber = function () {
-        var raw = String(headerRowInput.value).trim();
-        var parsed = raw === '' ? null : parseInt(raw, 10);
-        state.options.headerRow = parsed !== null && Number.isInteger(parsed) ? parsed : null;
-        state.recordCells = {};
-        state.previewStale = true;
         state.scrubbedContent = null;
         state.error = null;
+        renderAlert();
         refreshHeaderRowUi();
-        renderPreviewInto(step.querySelector('#import-preview'));
-        schedulePreview();
-      };
-      headerRowInput.addEventListener('input', onHeaderRowNumber);
-      headerRowInput.addEventListener('change', onHeaderRowNumber);
-    }
-    Array.prototype.forEach.call(step.querySelectorAll('select[data-field]'), function (select) {
-      select.addEventListener('change', function () {
-        var field = select.getAttribute('data-field');
-        state.options.mapping[field] = select.value === '' ? null : parseInt(select.value, 10);
-        markStaleAndPreview();
+        updateMapActionState();
       });
     });
-  }
-
-  function bindPreviewEvents(container) {
-    var duplicates = container.querySelector('#opt-duplicates');
-    if (duplicates) {
-      duplicates.addEventListener('change', function () {
-        state.options.duplicates = duplicates.checked ? 'import' : 'skip';
-        markStaleAndPreview();
+    Array.prototype.forEach.call(step.querySelectorAll('select[data-field]'), function (select) {
+      select.addEventListener('change', function () {
+        if (state.busy) return;
+        var field = select.getAttribute('data-field');
+        state.options.mapping[field] = select.value === '' ? null : parseInt(select.value, 10);
+        state.scrubbedContent = null;
+        state.error = null;
+        renderAlert();
+        updateMapActionState();
+      });
+    });
+    var toPreview = step.querySelector('#to-preview');
+    if (toPreview) {
+      toPreview.addEventListener('click', function () {
+        if (state.busy) return;
+        if (!isMappingComplete(state.options.mapping)) return;
+        loadPreview();
       });
     }
-    var commit = container.querySelector('#commit-button');
+  }
+
+  function bindPreviewEvents(step) {
+    var duplicates = step.querySelector('#opt-duplicates');
+    if (duplicates) {
+      duplicates.addEventListener('change', function () {
+        if (state.busy) return;
+        state.options.duplicates = duplicates.checked ? 'import' : 'skip';
+        loadPreview();
+      });
+    }
+    var commit = step.querySelector('#commit-button');
     if (commit) commit.addEventListener('click', doCommit);
-    var back = container.querySelector('#back-to-map');
-    if (back) back.addEventListener('click', function () { state.step = 'map'; renderStep(); });
+    var back = step.querySelector('#back-to-map');
+    if (back) {
+      back.addEventListener('click', function () {
+        if (state.busy) return;
+        state.step = 'map';
+        renderStep();
+      });
+    }
   }
 
   function optionsChange(key, value) {
+    if (state.busy) return;
     state.options[key] = value;
-    markStaleAndPreview();
-  }
-
-  function markStaleAndPreview() {
-    state.previewStale = true;
     state.scrubbedContent = null;
     state.error = null;
-    renderStep();
-    schedulePreview();
+    if (state.step === 'map') renderStep();
   }
 
   function startOverHandler() {
@@ -579,18 +606,16 @@ define([
         state.structure = structure;
         state.options = defaultOptions(structure);
         state.preview = null;
-        state.previewStale = false;
-        state.recordCells = {};
         state.busy = false;
         state.step = 'map';
         renderStep();
-        schedulePreview();
       })
       .catch(applyApiError);
   }
 
-  function runPreview() {
-    if (!state || !state.options || !isMappingComplete(state.options.mapping)) return;
+  function loadPreview() {
+    if (!state || !state.options || state.busy) return;
+    if (!isMappingComplete(state.options.mapping)) return;
     ensureScrubbedContent();
     state.busy = true;
     state.error = null;
@@ -605,29 +630,18 @@ define([
           summary: built.summary,
           rows: built.rows.slice(0, importUtil.PREVIEW_PAGE_SIZE),
           rowsTotal: built.rows.length,
-          rowsOffset: 0,
           rowsTruncated: built.rows.length > importUtil.PREVIEW_PAGE_SIZE,
           warnings: built.warnings,
+          ignoredBeforeHeader: built.ignoredBeforeHeader,
         };
-        state.previewStale = false;
         state.busy = false;
         if (state.step === 'map') state.step = 'preview';
         renderStep();
       })
       .catch(function (err) {
         if (!mountEl) return;
-        state.previewStale = false;
         applyApiError(err);
       });
-  }
-
-  function computeReportYear(insertable) {
-    var reportYear = new Date().getFullYear();
-    insertable.forEach(function (row) {
-      var year = Number(String(row.occurredOn).slice(0, 4));
-      if (Number.isInteger(year) && year > reportYear) reportYear = year;
-    });
-    return reportYear;
   }
 
   function doCommit() {
@@ -730,7 +744,6 @@ define([
             tagsApplied: tagCounts,
             untagged: untagged,
             durationMs: Date.now() - started,
-            reportYear: computeReportYear(insertable),
           };
           state.content = null;
           state.scrubbedContent = null;
@@ -759,7 +772,7 @@ define([
 
   function mount(container) {
     mountEl = container;
-    if (!state) resetState();
+    if (!state || state.step === 'result') resetState();
     state.error = null;
     state.busy = false;
     state.redactionRules = loadRedactionRules();
@@ -767,11 +780,17 @@ define([
   }
 
   function unmount() {
+    if (state && state.step === 'result') resetState();
     mountEl = null;
   }
 
   function hasStagedBatch() {
-    return !!(state && state.step !== 'file' && state.step !== 'result');
+    return !!(
+      state &&
+      (state.step === 'map' || state.step === 'preview') &&
+      state.content !== null &&
+      state.content !== undefined
+    );
   }
 
   function confirmDiscard(onDiscard, onKeep) {

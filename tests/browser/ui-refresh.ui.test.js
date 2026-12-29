@@ -570,13 +570,21 @@ describe('006 UI refresh — import wizard', () => {
     expect(dropZone.querySelector('svg.app-icon use[href="#icon-upload"]')).toBeTruthy();
 
     await uploadCsv(env, 'Date;Description;Amount\n2026-03-01;REWE Einkauf;-42.10\n2026-03-02;Cafe;-3.50\n');
+    await env.waitFor(() => env.$('#to-preview'), { label: 'map step' });
+    env.click(env.$('#to-preview'));
     await env.waitFor(() => env.$('#commit-button'), { label: 'preview step' });
 
-    const body = env.$('#import-preview .card-body');
-    expect(body).toBeTruthy();
-    expect(body.querySelector('.badge.bg-success')).toBeTruthy();
-    expect(body.querySelector('.badge.bg-danger')).toBeTruthy();
-    expect(body.querySelector('#commit-button')).toBeTruthy();
+    const summary = env.$('#import-preview-summary-card .card-body');
+    expect(summary).toBeTruthy();
+    expect(summary.querySelector('.badge.bg-success')).toBeTruthy();
+    expect(summary.querySelector('.badge.bg-danger')).toBeTruthy();
+    const table = env.$('#import-preview-table-card');
+    expect(table.querySelector('table.preview-table')).toBeTruthy();
+    expect(table.querySelector('#opt-duplicates')).toBeTruthy();
+    const actions = env.$('#import-actions');
+    expect(actions.querySelector('#commit-button')).toBeTruthy();
+    expect(actions.querySelector('#back-to-map')).toBeTruthy();
+    expect(actions.closest('.card')).toBeNull();
   });
 });
 

@@ -27,14 +27,14 @@
   <h6 class="mt-4">Tags applied</h6>
   <ul class="list-inline">
     {{#each tagList}}
-      <li class="list-inline-item"><span class="badge bg-info-subtle text-info-emphasis">{{this.name}} &times; {{this.count}}</span></li>
+      <li class="list-inline-item">{{> tag-chip}} &times; {{this.count}}</li>
     {{/each}}
   </ul>
   <p class="text-muted small">{{untagged}} transaction(s) had no matching tag rule.</p>
 {{/if}}
 
-<div class="mt-4 d-flex gap-2">
-  <a class="btn btn-outline-primary" href="#/transactions">Transactions</a>
-  <a class="btn btn-outline-primary" href="#/reports/{{reportYear}}">Yearly report</a>
-  <button type="button" id="start-over" class="btn btn-primary">Start over</button>
+<div id="import-actions" class="d-flex flex-wrap align-items-center gap-2 mt-4">
+  <div class="ms-auto d-flex flex-wrap gap-2">
+    <button type="button" id="start-over" class="btn btn-primary">Start over</button>
+  </div>
 </div>

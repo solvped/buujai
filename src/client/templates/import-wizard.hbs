@@ -2,7 +2,7 @@
   <ul class="nav nav-pills app-stepper" id="import-stepper">
     {{#each steps}}
       <li class="nav-item">
-        <span class="nav-link{{#if this.active}} active{{/if}}{{#if this.done}} text-success{{/if}}" data-step="{{this.key}}">
+        <span class="nav-link{{#if this.active}} active{{/if}}{{#if this.done}} done{{/if}}" data-step="{{this.key}}">
           <span class="badge rounded-pill bg-secondary me-1">{{this.index}}</span>{{this.label}}
         </span>
       </li>

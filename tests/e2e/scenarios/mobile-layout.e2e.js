@@ -845,6 +845,8 @@ export default {
       mimeType: 'text/csv',
       buffer: Buffer.from(CSV_CONTENT),
     });
+    await ctx.waitFor(page.locator('#to-preview:not([disabled])'), 'import map ready', { timeout: 15000 });
+    await page.click('#to-preview');
     await ctx.waitFor(page.locator('#commit-button'), 'import preview ready', { timeout: 15000 });
     await ctx.waitFor(page.locator('#import-step .preview-table'), 'import preview table', {
       timeout: 15000,

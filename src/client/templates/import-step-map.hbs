@@ -1,20 +1,20 @@
-<div class="card mb-4">
+<div class="card mb-4" id="import-format-card">
   <div class="card-body">
+    <div class="app-card-head">
+      <h2 class="app-card-title">File format</h2>
+    </div>
     <div class="row g-3">
       <div class="col-md-3">
         <label class="form-label" for="opt-delimiter">Delimiter</label>
-        <div class="input-group">
-          <span class="input-group-text">Sep</span>
-          <select class="form-select" id="opt-delimiter">
-            {{#each delimiters}}
-              <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
-            {{/each}}
-          </select>
-        </div>
+        <select class="form-select" id="opt-delimiter"{{#if busy}} disabled{{/if}}>
+          {{#each delimiters}}
+            <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
+          {{/each}}
+        </select>
       </div>
       <div class="col-md-3">
         <label class="form-label" for="opt-date-format">Date format</label>
-        <select class="form-select" id="opt-date-format">
+        <select class="form-select" id="opt-date-format"{{#if busy}} disabled{{/if}}>
           {{#each dateFormats}}
             <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
           {{/each}}
@@ -22,7 +22,7 @@
       </div>
       <div class="col-md-3">
         <label class="form-label" for="opt-decimal-format">Decimal format</label>
-        <select class="form-select" id="opt-decimal-format">
+        <select class="form-select" id="opt-decimal-format"{{#if busy}} disabled{{/if}}>
           {{#each decimalFormats}}
             <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
           {{/each}}
@@ -30,23 +30,43 @@
       </div>
       <div class="col-md-3">
         <label class="form-label" for="opt-amount-sign">Sign handling</label>
-        <select class="form-select" id="opt-amount-sign">
+        <select class="form-select" id="opt-amount-sign"{{#if busy}} disabled{{/if}}>
           {{#each amountSigns}}
             <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
           {{/each}}
         </select>
       </div>
     </div>
+  </div>
+</div>
 
-    <hr />
+<div class="card mb-4" id="import-mapping-card">
+  <div class="card-body">
+    <div class="app-card-head">
+      <h2 class="app-card-title">Column mapping</h2>
+    </div>
+    <div class="row g-3">
+      {{#each mappingFields}}
+        <div class="col-md-3">
+          <label class="form-label" for="map-{{this.field}}">{{this.label}}</label>
+          <select class="form-select" id="map-{{this.field}}" data-field="{{this.field}}"{{#if @root.busy}} disabled{{/if}}>
+            {{#each this.options}}
+              <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
+            {{/each}}
+          </select>
+        </div>
+      {{/each}}
+    </div>
+    {{#unless mappingComplete}}
+      <p class="text-danger small mt-3 mb-0" data-role="mapping-hint">Choose a date, title and amount column to continue.</p>
+    {{/unless}}
+  </div>
+</div>
 
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-      <h6 class="mb-0">Header row</h6>
-      <div class="input-group input-group-sm" style="max-width: 16rem">
-        <label class="input-group-text" for="opt-header-row">Row number</label>
-        <input type="number" class="form-control" id="opt-header-row" min="1" max="{{recordTotal}}" value="{{headerRowValue}}" />
-      </div>
-      <span class="text-muted small">of {{recordTotal}}</span>
+<div class="card mb-4" id="import-header-card">
+  <div class="card-body">
+    <div class="app-card-head">
+      <h2 class="app-card-title">Select header row</h2>
     </div>
     <div class="table-responsive">
       <table class="table table-sm table-hover align-middle mb-0">
@@ -54,7 +74,7 @@
           <tr>
             <td class="text-nowrap">
               <div class="form-check">
-                <input class="form-check-input" type="radio" name="headerRow" value="" id="header-none"{{#if noHeaderSelected}} checked{{/if}} />
+                <input class="form-check-input" type="radio" name="headerRow" value="" id="header-none"{{#if noHeaderSelected}} checked{{/if}}{{#if busy}} disabled{{/if}} />
                 <label class="form-check-label" for="header-none">No header</label>
               </div>
             </td>
@@ -66,37 +86,19 @@
         </tbody>
       </table>
     </div>
+    {{#if showCandidatesNote}}
+      <p class="text-muted small mt-3 mb-0">Showing the first 10 records. Rows above the selected header will be ignored.</p>
+    {{else}}
+      <p class="text-muted small mt-3 mb-0">Rows above the selected header will be ignored.</p>
+    {{/if}}
   </div>
 </div>
 
-<div class="card mb-4">
-  <div class="card-body">
-    <h6 class="mb-3">Column mapping</h6>
-    <div class="row g-3">
-      {{#each mappingFields}}
-        <div class="col-md-3">
-          <label class="form-label" for="map-{{this.field}}">{{this.label}}</label>
-          <select class="form-select" id="map-{{this.field}}" data-field="{{this.field}}">
-            {{#if this.optional}}<option value=""{{#unless this.value}} selected{{/unless}}>None</option>{{/if}}
-            {{#each this.options}}
-              <option value="{{this.value}}"{{#if this.selected}} selected{{/if}}>{{this.label}}</option>
-            {{/each}}
-          </select>
-        </div>
-      {{/each}}
-    </div>
-    {{#unless mappingComplete}}
-      <p class="text-danger small mt-3 mb-0">Choose a date, title and amount column to continue.</p>
-    {{/unless}}
+<div id="import-actions" class="d-flex flex-wrap align-items-center gap-2 mt-4">
+  <div class="ms-auto d-flex flex-wrap gap-2">
+    <button type="button" id="to-preview" class="btn btn-primary"{{#unless canContinue}} disabled{{/unless}}>
+      {{#if busy}}<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>{{/if}}
+      Continue to preview
+    </button>
   </div>
 </div>
-
-{{#if warnings.length}}
-  <div class="alert alert-warning">
-    {{#each warnings}}
-      <div><span class="badge bg-warning text-dark me-1">{{this.code}}</span>{{this.message}}{{#if this.count}} ({{this.count}}){{/if}}</div>
-    {{/each}}
-  </div>
-{{/if}}
-
-<div id="import-preview"></div>

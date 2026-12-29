@@ -1,7 +1,8 @@
 /**
  * README scene `import-mapping`: empty account, uploaded fictional statement
- * showing the column mapping step (with an unused `Category` column) and the
- * preview.
+ * showing the Map step with its File format, Column mapping and Select header
+ * row cards (including an unused `Category` column) and the outside-cards
+ * action bar.
  */
 import { DEMO_NOW } from '../lib/demo-data.js';
 
@@ -68,12 +69,32 @@ export default {
       'suggested mapping selected (date, title, amount)',
       { timeout: ctx.timeout }
     );
+    await ctx.waitFor(page.locator('#to-preview'), 'continue to preview button visible', {
+      timeout: ctx.timeout,
+    });
     await ctx.waitFor(
       () => {
-        const preview = document.querySelector('#import-preview');
-        return !!preview && preview.querySelectorAll('tbody tr').length > 0;
+        const format = document.querySelector('#import-format-card');
+        const mapping = document.querySelector('#import-mapping-card');
+        const header = document.querySelector('#import-header-card');
+        return !!format && !!mapping && !!header;
       },
-      'import preview rendered',
+      'three map cards rendered',
+      { timeout: ctx.timeout }
+    );
+    await ctx.waitFor(
+      () => {
+        const title = document.querySelector('#import-header-card .app-card-head .app-card-title');
+        const actions = document.querySelector('#import-actions');
+        const button = actions && actions.querySelector('#to-preview');
+        return (
+          !!title &&
+          title.textContent.trim() === 'Select header row' &&
+          !!button &&
+          !button.closest('.card')
+        );
+      },
+      'header card title and outside-cards action bar rendered',
       { timeout: ctx.timeout }
     );
   },

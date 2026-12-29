@@ -82,6 +82,8 @@ describe('010 frontend zero-knowledge network surface — UI acceptance', () => 
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'settings sessions' });
     await env.goto('#/import');
     await uploadCsv(env, 'Date;Description;Amount\n2026-04-01;Hidden CSV Title;-9.99\n');
+    await env.waitFor(() => env.$('#to-preview'), { label: 'import map' });
+    env.click(env.$('#to-preview'));
     await env.waitFor(() => env.$('#commit-button') && !env.$('#commit-button').disabled, {
       label: 'import preview',
     });
