@@ -18,7 +18,7 @@ const raw = readFileSync(changelogPath, 'utf8');
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SECTIONS = ['added', 'changed', 'fixed', 'security'];
-const RELEASE_HEADING_RE = /^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2}) — (.+)$/;
+const RELEASE_HEADING_RE = /^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})$/;
 
 function parseVersion(value) {
   return value.split('.').map(Number);
@@ -49,7 +49,7 @@ describe('032 CHANGELOG.md/version guard', () => {
     expect(pkg.version).toMatch(VERSION_RE);
   });
 
-  test('root CHANGELOG.md parses with util/release and has a title and intro', () => {
+  test('root CHANGELOG.md parses with util/release and has a heading and intro', () => {
     expect(raw.startsWith('# Changelog\n')).toBe(true);
     expect(raw).toContain('All notable user-visible changes to Buujai are recorded here, newest first.');
     const parsed = release.parseChangelog(raw);
@@ -135,7 +135,6 @@ describe('032 CHANGELOG.md/version guard', () => {
         'date',
         'fixed',
         'security',
-        'title',
         'version',
       ]);
       expect(entry.version).toMatch(VERSION_RE);
@@ -143,9 +142,6 @@ describe('032 CHANGELOG.md/version guard', () => {
       seen.add(entry.version);
       expect(typeof entry.date).toBe('string');
       expect(isValidDate(entry.date)).toBe(true);
-      expect(typeof entry.title).toBe('string');
-      expect(entry.title.trim().length).toBeGreaterThan(0);
-      expect(entry.title.length).toBeLessThanOrEqual(80);
 
       let nonEmpty = 0;
       for (const section of SECTIONS) {

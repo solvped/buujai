@@ -1,7 +1,8 @@
 # 032 — Semantic versioning, changelog and release notice
 
 > Status: implemented (revised: single `CHANGELOG.md` source + authoring rules;
-> version and changelog updates only on explicit human request)
+> release headings carry no title; version and changelog updates only on
+> explicit human request)
 > Owner: javascript-architect
 > Depends on: `028-multi-account.md`, `029-remembered-device-and-operator-cli.md`
 > (both implemented). Ships as `0.2.0`, before `033`.
@@ -73,8 +74,8 @@ structural ones.
   explicitly, and the version bump is at least MINOR (MAJOR when rollback
   would require restoring data).
 - **Ordering & dates:** newest release first, one entry per `version`; `date`
-  is the release date as `YYYY-MM-DD`; title ≤ 80 characters and specific to
-  the release.
+  is the release date as `YYYY-MM-DD`. Releases have no title; the version and
+  date heading is enough.
 - **What counts:** collect user-visible additions, changes, fixes and security
   changes (including docs, tests and CI work) during development without
   touching the version or changelog. When the human asks for a release or
@@ -93,7 +94,7 @@ file). Newest release first:
 
 All notable user-visible changes to Buujai are recorded here, newest first.
 
-## [0.2.0] - 2026-12-26 — Accounts and release notes
+## [0.2.0] - 2026-12-26
 
 ### Added
 
@@ -107,10 +108,9 @@ developer must not add a Markdown library:
 
 - Lines before the first release heading (title, blank lines, intro text) are
   free-form and ignored by the parser.
-- Release heading line (exact): `## [<version>] - <YYYY-MM-DD> — <title>`,
-  using an em dash (`\u2014`) with spaces around it. `<version>` is
-  `MAJOR.MINOR.PATCH`; date is a real calendar date; title is non-empty and
-  ≤ 80 characters (trimmed).
+- Release heading line (exact): `## [<version>] - <YYYY-MM-DD>` with no
+  trailing title or dash. `<version>` is `MAJOR.MINOR.PATCH`; date is a real
+  calendar date.
 - Inside a release: blank lines are ignored; section headings are exactly
   `### Added`, `### Changed`, `### Fixed`, `### Security`; each bullet is a
   single line matching `- <text>` (dash + space, trimmed text non-empty).
@@ -121,7 +121,7 @@ developer must not add a Markdown library:
   sections normalize to `[]`.
 - Versions must be unique; the parser normalizes to `{ releases: [...] }`
   sorted newest-first, each release shaped
-  `{ version, date, title, added, changed, fixed, security }` — exactly the
+  `{ version, date, added, changed, fixed, security }` — exactly the
   object shape the UI and modal template already consume. The guard test
   additionally requires the file itself to be strictly descending newest-first
   and to omit empty sections.
@@ -130,7 +130,6 @@ developer must not add a Markdown library:
 | ----- | ---- | -------- | ----- |
 | `version` | `MAJOR.MINOR.PATCH` | yes | unique, strictly descending in file |
 | `date` | `YYYY-MM-DD` | yes | |
-| `title` | string ≤ 80 | yes | |
 | `added`, `changed`, `fixed`, `security` | string[] | yes | plain text; at least one non-empty overall; empty sections omitted in file |
 
 `parseChangelog` is a pure function in `util/release.js` taking the Markdown
@@ -208,12 +207,12 @@ templates `whats-new-modal.hbs`, `update-banner.hbs`. All text is escaped
 - [ ] `[unit]` Root `CHANGELOG.md` parses; its top version equals
   `package.json.version`; entries are valid, unique, strictly descending in
   file order, omit empty sections and satisfy the authoring constraints
-  (single-line bullets, valid headings/title/date; `src/client/changelog.json`
-  and `src/client/CHANGELOG.md` no longer exist).
+  (single-line bullets, valid headings/date, no release title;
+  `src/client/changelog.json` and `src/client/CHANGELOG.md` no longer exist).
 - [ ] `[unit]` The Markdown parser rejects malformed input: bad release
-  heading/date/title, unknown or duplicate section heading, bullet before a
-  section, wrapped/continuation line, empty release, duplicate version — each
-  returns `null`/no releases.
+  heading/date, a release title after the date, unknown or duplicate section
+  heading, bullet before a section, wrapped/continuation line, empty release,
+  duplicate version — each returns `null`/no releases.
 - [ ] `[unit]` Comparison is numeric (`0.10.0` > `0.9.0`).
 - [ ] `[api]` `GET /api/session` returns `version`; static files carry
   `Cache-Control: no-cache`.

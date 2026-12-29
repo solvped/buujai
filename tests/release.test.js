@@ -16,7 +16,6 @@ function makeRelease(version, extra = {}) {
     {
       version,
       date: '2026-01-01',
-      title: 'Release ' + version,
       added: ['Something new.'],
       changed: [],
       fixed: [],
@@ -49,7 +48,7 @@ function releaseDoc(body, preamble = '# Changelog\n\nIntro text.\n\n') {
 }
 
 const VALID_RELEASE =
-  '## [0.2.0] - 2026-12-26 — Accounts and release notes\n\n' +
+  '## [0.2.0] - 2026-12-26\n\n' +
   '### Added\n\n' +
   '- Something new.\n';
 
@@ -104,8 +103,8 @@ describe('032 util/release', () => {
     expect(parsed.releases.length).toBeGreaterThan(0);
     expect(parsed.releases[0].version).toBe(release.latestVersion(parsed.releases));
     expect(parsed.releases[0].version).toBe('0.4.0');
-    expect(parsed.releases[0].added.length).toBe(4);
-    expect(parsed.releases[0].changed.length).toBe(6);
+    expect(parsed.releases[0].added.length).toBe(7);
+    expect(parsed.releases[0].changed.length).toBe(8);
     expect(parsed.releases[0].fixed.length).toBe(2);
     expect(parsed.releases[1].version).toBe('0.3.0');
     expect(parsed.releases[1].added.length).toBe(2);
@@ -117,10 +116,10 @@ describe('032 util/release', () => {
   test('parseChangelog normalizes omitted sections to arrays, ignores preamble, and sorts newest-first', () => {
     const parsed = release.parseChangelog(
       releaseDoc(
-        '## [0.1.0] - 2026-01-01 — Older release\n\n' +
+        '## [0.1.0] - 2026-01-01\n\n' +
           '### Fixed\n\n' +
           '- Fixed a problem.\n\n' +
-          '## [0.10.0] - 2026-02-01 — Newest release\n\n' +
+          '## [0.10.0] - 2026-02-01\n\n' +
           '### Added\n\n' +
           '- Added a feature.\n\n' +
           '### Security\n\n' +
@@ -132,7 +131,6 @@ describe('032 util/release', () => {
     expect(parsed.releases[0]).toEqual({
       version: '0.10.0',
       date: '2026-02-01',
-      title: 'Newest release',
       added: ['Added a feature.'],
       changed: [],
       fixed: [],
@@ -141,7 +139,6 @@ describe('032 util/release', () => {
     expect(parsed.releases[1]).toEqual({
       version: '0.1.0',
       date: '2026-01-01',
-      title: 'Older release',
       added: [],
       changed: [],
       fixed: ['Fixed a problem.'],
@@ -149,15 +146,17 @@ describe('032 util/release', () => {
     });
   });
 
-  test('parseChangelog rejects bad release headings, dates and titles', () => {
+  test('parseChangelog rejects bad release headings, dates and release titles', () => {
     const badHeadings = [
-      '## 0.2.0 - 2026-12-26 — Missing brackets\n\n### Added\n\n- Bullet.\n',
-      '## [0.2.0] - 2026-12-26 - Hyphen dash\n\n### Added\n\n- Bullet.\n',
+      '## 0.2.0 - 2026-12-26\n\n### Added\n\n- Bullet.\n',
+      '## [0.2.0] - 2026-12-26 — Accounts and release notes\n\n### Added\n\n- Bullet.\n',
+      '## [0.2.0] - 2026-12-26 - Trailing dash\n\n### Added\n\n- Bullet.\n',
+      '## [0.2.0] - 2026-12-26 Accounts and release notes\n\n### Added\n\n- Bullet.\n',
       '## [0.2.0] - 2026-12-26 — \n\n### Added\n\n- Bullet.\n',
-      '## [0.2.0] - 2026-12-26 — ' + 'x'.repeat(81) + '\n\n### Added\n\n- Bullet.\n',
-      '## [0.2.0] - 2026-02-30 — Not a real date\n\n### Added\n\n- Bullet.\n',
-      '## [0.2.0] - 2026-13-01 — Not a real month\n\n### Added\n\n- Bullet.\n',
-      '## [0.2.0] - 26-12-2026 — Wrong date format\n\n### Added\n\n- Bullet.\n',
+      '## [0.2.0] - 2026-12-26 ' + 'x'.repeat(81) + '\n\n### Added\n\n- Bullet.\n',
+      '## [0.2.0] - 2026-02-30\n\n### Added\n\n- Bullet.\n',
+      '## [0.2.0] - 2026-13-01\n\n### Added\n\n- Bullet.\n',
+      '## [0.2.0] - 26-12-2026\n\n### Added\n\n- Bullet.\n',
     ];
     for (const body of badHeadings) {
       expect(release.parseChangelog(releaseDoc(body)), body).toBeNull();
@@ -168,35 +167,35 @@ describe('032 util/release', () => {
     const malformed = [
       releaseDoc(VALID_RELEASE + '\n### Features\n\n- Unknown section.\n'),
       releaseDoc(
-        '## [0.2.0] - 2026-12-26 — Duplicate section\n\n' +
+        '## [0.2.0] - 2026-12-26\n\n' +
           '### Added\n\n- First bullet.\n\n' +
           '### Added\n\n- Second bullet.\n'
       ),
       releaseDoc(
-        '## [0.2.0] - 2026-12-26 — Bullet before section\n\n' +
+        '## [0.2.0] - 2026-12-26\n\n' +
           '- Orphan bullet.\n\n' +
           '### Added\n\n- Real bullet.\n'
       ),
       releaseDoc(
-        '## [0.2.0] - 2026-12-26 — Wrapped bullet\n\n' +
+        '## [0.2.0] - 2026-12-26\n\n' +
           '### Added\n\n' +
           '- First line.\n' +
           '  Continuation line.\n'
       ),
       releaseDoc(
-        '## [0.2.0] - 2026-12-26 — Stray line\n\n' +
+        '## [0.2.0] - 2026-12-26\n\n' +
           '### Added\n\n' +
           '- First line.\n' +
           'Stray line.\n'
       ),
       releaseDoc(
-        '## [0.2.0] - 2026-12-26 — Nested bullet\n\n' +
+        '## [0.2.0] - 2026-12-26\n\n' +
           '### Added\n\n' +
           '- First line.\n' +
           '  - Nested item.\n'
       ),
       releaseDoc(
-        '## [0.2.0] - 2026-12-26 — Empty bullet\n\n' +
+        '## [0.2.0] - 2026-12-26\n\n' +
           '### Added\n\n' +
           '- \n'
       ),
@@ -208,18 +207,18 @@ describe('032 util/release', () => {
 
   test('parseChangelog rejects empty releases and duplicate versions', () => {
     const malformed = [
-      releaseDoc('## [0.2.0] - 2026-12-26 — Empty release\n'),
+      releaseDoc('## [0.2.0] - 2026-12-26\n'),
       releaseDoc(
-        '## [0.2.0] - 2026-12-26 — Empty section\n\n### Added\n'
+        '## [0.2.0] - 2026-12-26\n\n### Added\n'
       ),
       releaseDoc(
-        '## [0.2.0] - 2026-12-26 — Empty release before next\n\n' +
-          '## [0.1.0] - 2026-01-01 — Next release\n\n' +
+        '## [0.2.0] - 2026-12-26\n\n' +
+          '## [0.1.0] - 2026-01-01\n\n' +
           '### Added\n\n- Bullet.\n'
       ),
       releaseDoc(
-        '## [0.2.0] - 2026-12-26 — First\n\n### Added\n\n- One.\n\n' +
-          '## [0.2.0] - 2026-12-25 — Duplicate\n\n### Fixed\n\n- Two.\n'
+        '## [0.2.0] - 2026-12-26\n\n### Added\n\n- One.\n\n' +
+          '## [0.2.0] - 2026-12-25\n\n### Fixed\n\n- Two.\n'
       ),
       '',
       null,

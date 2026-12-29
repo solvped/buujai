@@ -693,12 +693,6 @@ code {
   font-size: 0.78rem;
 }
 
-.app-whats-new-title {
-  font-size: 1rem;
-  font-weight: 700;
-  margin: 0.2rem 0 0.6rem;
-}
-
 .app-whats-new-section-title {
   color: var(--buu-muted);
   font-size: 0.72rem;

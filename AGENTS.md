@@ -819,8 +819,8 @@ Rules:
   version bump or changelog update; normal development changes leave both
   untouched until release. Root `CHANGELOG.md` is the single changelog
   source, in a constrained
-  Markdown dialect (newest first; `## [x.y.z] - YYYY-MM-DD — Title` with an em
-  dash and title ≤ 80; `### Added|Changed|Fixed|Security` sections omitted when
+  Markdown dialect (newest first; `## [x.y.z] - YYYY-MM-DD` with no title;
+  `### Added|Changed|Fixed|Security` sections omitted when
   empty; single-line `- ` bullets; no nested lists/links/HTML or other
   Markdown; at least one bullet; at least one non-empty section; guarded by a
   unit test). Write entries for end users in plain language, one bullet per
@@ -835,7 +835,7 @@ Rules:
   `GET`/`HEAD /CHANGELOG.md` route (constant root file, `text/markdown;
   charset=utf-8`, `no-cache`); never serve the repository root generally —
   other root files/traversals stay `404`. Client side: `util/release.js` (numeric semver compare, pure
-  Markdown parser to `{releases:[{version,date,title,added,changed,fixed,
+  Markdown parser to `{releases:[{version,date,added,changed,fixed,
   security}]}`, unread selection), `components/whats-new.js`,
   `whats-new-modal.hbs`, `update-banner.hbs`; `#whats-new-modal` opens after
   sign-in/vault-ready when releases are newer than

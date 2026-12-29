@@ -59,9 +59,12 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
       label: 'whats-new modal after older stored version',
     });
     expect(modal.querySelectorAll('.app-whats-new-release')).toHaveLength(1);
-    expect(modal.textContent).toContain('v0.4.0');
-    expect(modal.textContent).toContain('Mobile layout, session details and import-only tagging');
-    expect(modal.querySelector('[data-release-version="0.4.0"]')).toBeTruthy();
+    const release = modal.querySelector('[data-release-version="0.4.0"]');
+    expect(release).toBeTruthy();
+    expect(release.querySelector('.app-whats-new-version').textContent.trim()).toBe('v0.4.0');
+    expect(release.querySelector('.app-whats-new-date').textContent.trim()).toBe('2026-12-29');
+    expect(modal.querySelector('.app-whats-new-title')).toBeNull();
+    expect(modal.textContent).not.toContain('Mobile layout, transaction comments and import wizard');
 
     env.click(modal.querySelector('#whats-new-close'));
     await env.waitFor(() => env.$('#whats-new-modal') === null, { label: 'whats-new closed' });
@@ -222,9 +225,16 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
       PREVIOUS_VERSION,
       '0.2.0',
     ]);
-    expect(modal.textContent).toContain('Mobile layout, session details and import-only tagging');
-    expect(modal.textContent).toContain('About panel and footer links');
-    expect(modal.textContent).toContain('Accounts and release notes');
+    expect(modal.querySelector('.app-whats-new-title')).toBeNull();
+    const heads = releases.map((el) => [
+      el.querySelector('.app-whats-new-version').textContent.trim(),
+      el.querySelector('.app-whats-new-date').textContent.trim(),
+    ]);
+    expect(heads).toEqual([
+      ['v0.4.0', '2026-12-29'],
+      ['v0.3.0', '2026-12-26'],
+      ['v0.2.0', '2026-12-26'],
+    ]);
 
     env.click(modal.querySelector('.btn-close'));
     await env.waitFor(() => env.$('#whats-new-modal') === null, { label: 'whats-new closed' });

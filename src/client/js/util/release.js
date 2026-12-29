@@ -11,7 +11,7 @@ define(function () {
   var VERSION_RE = /^\d+\.\d+\.\d+$/;
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   var SECTIONS = ['added', 'changed', 'fixed', 'security'];
-  var RELEASE_HEADING_RE = /^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2}) — (.+)$/;
+  var RELEASE_HEADING_RE = /^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})$/;
   var SECTION_HEADINGS = {
     '### Added': 'added',
     '### Changed': 'changed',
@@ -114,15 +114,12 @@ define(function () {
         if (!finishRelease()) return null;
         var version = heading[1];
         var date = heading[2];
-        var title = heading[3].trim();
         if (!isValidVersion(version) || !isValidDate(date)) return null;
-        if (!title || title.length > 80) return null;
         if (Object.prototype.hasOwnProperty.call(seenVersions, version)) return null;
         seenVersions[version] = true;
         current = {
           version: version,
           date: date,
-          title: title,
           added: [],
           changed: [],
           fixed: [],

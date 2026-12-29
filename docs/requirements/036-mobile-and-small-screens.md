@@ -969,7 +969,7 @@ colours except the existing shadow rgba pattern):
      and `docs/requirements/006-ui-refresh.md` mobile clauses (cross-reference
      `036`).
    - Bump `package.json` to `0.4.0` and add the `CHANGELOG.md` entry
-     (`## [0.4.0] - <date> — Mobile and small-screen layout`, user-facing
+     (`## [0.4.0] - <date>`, user-facing
      bullets, `### Changed`/`### Added` as appropriate).
 8. **Tests**
    - `tests/browser/mobile.ui.test.js` (browser criteria) + unit assertions in

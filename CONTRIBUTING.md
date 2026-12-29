@@ -26,7 +26,7 @@ there is **no CLA** and no copyright assignment.
   version equals `package.json.version`.
 - **Writing changelog entries:** `CHANGELOG.md` is the single source
   (no `changelog.json`, no second copy) in a constrained Markdown format:
-  `## [x.y.z] - YYYY-MM-DD — Title` (em dash, title ≤ 80), then
+  `## [x.y.z] - YYYY-MM-DD` (no title), then
   `### Added`, `### Changed`, `### Fixed`, `### Security` sections (omit empty
   ones) with single-line `- ` bullets, no nested lists/links/HTML/other
   Markdown, at least one bullet. Write for end users in plain language, one
