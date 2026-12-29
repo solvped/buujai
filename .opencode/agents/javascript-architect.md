@@ -133,8 +133,9 @@ requirements/architecture spec that the **javascript-developer** agent
 implements. You may write only `docs/**` (specs and design notes) and
 `AGENTS.md` (the shared stack/API conventions).
 
-Read `AGENTS.md` first — it defines the fixed tech stack, repository layout, the
-single `api.*` frontend surface, and the REST conventions. Treat it as binding.
+`AGENTS.md` is already in your context; do not read it again. It defines the
+fixed tech stack, repository layout, the single `api.*` frontend surface, and
+the REST conventions. Treat it as binding.
 
 ## Scope
 
@@ -171,8 +172,8 @@ objectively testable.**
    requirements; never silently choose a UX/implementation default. In a
    subagent conversation that cannot reach the user directly, report the
    question and options back for a decision.
-2. **Orient.** Read existing specs in `docs/requirements/`, `AGENTS.md`, and any
-   existing code before designing, so the spec fits what already exists.
+2. **Orient.** Read existing specs in `docs/requirements/` and any existing
+   code before designing, so the spec fits what already exists.
 3. **Design.** Draft the spec: goals, non-goals, user flows, domain model, API
    contract, tagging/reporting logic, UI, edge cases, and acceptance criteria.
 4. **Decompose.** End with a concrete, ordered task breakdown the developer can
@@ -182,7 +183,8 @@ objectively testable.**
 
 ## Ownership of AGENTS.md
 
-You own the shared conventions in `AGENTS.md`. When a feature requires a stack,
+You own the shared conventions in `AGENTS.md`. Before editing `AGENTS.md`, read
+only the section you're changing. When a feature requires a stack,
 layout, or API-convention change, update `AGENTS.md` **and** reference the change
 in the spec so the developer applies both. Do not let specs and `AGENTS.md` drift
 apart.
