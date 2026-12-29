@@ -2,6 +2,13 @@
 
 All notable user-visible changes to Buujai are recorded here, newest first.
 
+## [0.4.1] - 2026-12-29
+
+### Fixed
+
+- On phones, the bottom navigation bar now stays at the bottom of the screen instead of moving or hiding behind the browser bar while scrolling.
+- The phone top bar now keeps the same height and padding on long pages as on short pages.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added
