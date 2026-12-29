@@ -69,9 +69,10 @@ export default {
         ')'
     );
 
-    const rowBoxes = page.locator('input[data-action="select-transaction"]');
-    await rowBoxes.nth(0).check();
-    await rowBoxes.nth(1).check();
+    // Checkboxes are hidden on stacked cards at phone widths; tapping the row
+    // content toggles selection.
+    await page.locator('tr[data-transaction-id="' + firstTx + '"] .app-cell-title').click();
+    await page.locator('tr[data-transaction-id="' + secondTx + '"] .app-cell-title').click();
     await ctx.waitFor(
       () => {
         const button = document.querySelector('#bulk-tag-button');
