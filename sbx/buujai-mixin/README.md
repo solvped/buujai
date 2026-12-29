@@ -29,16 +29,23 @@ At sandbox creation, before the agent starts, install hooks:
 - run `cd "$WORKSPACE_DIR" && bun install --frozen-lockfile` as uid `1000`.
   That installs `node_modules/` and runs the root `postinstall`
   (`scripts/sync-vendor.js`), which generates `src/client/vendor/` without
-  creating root-owned files in the workspace.
+  creating root-owned files in the workspace;
+- install Playwright's Firefox/Chromium system libraries, fonts and Xvfb, then
+  run `bun run e2e:install` as uid `1000` to pre-install Firefox and Chromium
+  into `$WORKSPACE_DIR/tmp/pw-browsers`.
 
 ## What it does
 
 - Requires the `bun` command provided by `bun-mixin`.
-- Allows install-phase egress to `registry.npmjs.org`, `dhi.io` and
-  `deb.debian.org`; the network grant closes before the agent launches.
-- Installs `libwayland-client0`, `git-lfs` (with `git lfs install`), the
-  OpenCode clipboard wrapper, and runs `bun install --frozen-lockfile` once per
-  sandbox creation via the `com.docker.sandbox/lifecycle@1` install hooks.
+- Allows install-phase egress to `registry.npmjs.org`, `dhi.io`,
+  `deb.debian.org`, `cdn.playwright.dev` and
+  `playwright.download.prss.microsoft.com`; the network grant closes before the
+  agent launches.
+- Installs `libwayland-client0`, `git-lfs` (with `git lfs install`), Playwright
+  browser dependencies, the OpenCode clipboard wrapper, pre-installed
+  Playwright Firefox/Chromium browsers, and runs
+  `bun install --frozen-lockfile` once per sandbox creation via the
+  `com.docker.sandbox/lifecycle@1` install hooks.
 - Clipboard image paste requires the sandbox to be created with `--display`.
 
 If you change `package.json` or `bun.lock` inside a running sandbox, run
