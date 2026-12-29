@@ -12,6 +12,14 @@
 > Count removed), `024`/`035` (footer links live in the account menu at every
 > width), `006`, `031` (account-settings screenshot assertion), `AGENTS.md`,
 > `docs/style-guide.md`.
+> Amended by: `039-mobile-interactions-and-layout-fixes.md` — supersedes:
+> phone-only popup menu range (now `≤ 767.98px`; `576–767.98px` shows the "⋯"
+> toggle, phone hides it visually with `:focus-visible` reveal); hold/long-press
+> opens the row popup at `≤ 767.98px`; stacked wrappers use
+> `app-stack-responsive` with `overflow: visible`; hover/selected colors
+> (neutral hover, accent selected); rules/redaction compact card labels and
+> hidden Enabled switch; compact-tier breakpoint (`768–1279.98px` 64px rail,
+> `≥ 1280px` sidebar + text row buttons); phone month rows use short labels.
 
 ## Summary & motivation
 

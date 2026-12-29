@@ -14,6 +14,16 @@
 > tapping a transaction row toggles selection at **all** widths (checkbox kept
 > at `≥ 768px`, hidden on stacked cards); sessions show a friendly
 > `browserLabel` instead of the raw user-agent string.
+> Amended by: `039-mobile-interactions-and-layout-fixes.md` — the 64px rail
+> now applies at `≤ 1279.98px` (full 248px sidebar at `≥ 1280px`); icon-only
+> inline row buttons apply `768–1279.98px` while stacked cards (`≤ 767.98px`)
+> use the "⋯" popup menu; hold/long-press on a stacked row opens that popup
+> and suppresses the browser context menu; the phone "⋯" toggle is visually
+> hidden (keyboard `:focus-visible` reveal); stacked-table wrappers use
+> `app-stack-responsive` (`overflow: visible`); hover is neutral
+> `--buu-surface-hover` vs selected `--buu-accent-soft`; rules/redaction cards
+> show labels and hide the Enabled switch; phone month rows use short month
+> labels.
 
 ## Summary & motivation
 

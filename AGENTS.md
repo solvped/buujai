@@ -576,45 +576,54 @@ Rules:
   skeleton. In-view interactions use `history.pushState`; `views/reports.js`
   exposes an optional `update(hash)` method and the router delegates same-view
   hash changes to it instead of remounting.
-- **Mobile & small screens (`036`, refined by `038`; authoritative detail in
-  `docs/requirements/036-mobile-and-small-screens.md` and
-  `docs/requirements/038-mobile-layout-refinements.md`).** Tiers:
-  `≤ 575.98px` phone, `576–767.98px` narrow, `768–991.98px` compact, `≥ 992px`
-  desktop. Phone: `#app-nav` is a fixed bottom tab bar, **icons only**
+- **Mobile & small screens (`036`/`038`, refined by `039`; authoritative
+  detail in `036-mobile-and-small-screens.md`,
+  `038-mobile-layout-refinements.md` and
+  `039-mobile-interactions-and-layout-fixes.md`).** Tiers: `≤ 575.98px` phone,
+  `576–767.98px` narrow, `768–1279.98px` compact, `≥ 1280px` desktop.
+  **Shell:** phone is a fixed bottom tab bar, **icons only**
   (`.app-nav-label` hidden; six links keep `aria-label`/`title` and
   `aria-current="page"`; brand hidden; `.app-shell` bottom padding with
-  `env(safe-area-inset-bottom)`). The footer group `#nav-footer-links`
-  (What's new, About, GitHub source) renders inside the `#app-topbar` account
-  dropdown as the last `<li class="app-account-footer-item">` on **all**
-  widths; the sidebar/rail has no footer links (no `shell-layout.js`).
-  Narrow keeps the 64px left rail; `≤ 767.98px` has a sticky `.app-topbar`,
-  compact stacked table cards and the month-rows table. **Row actions:** every
-  list row (`transactions-list`, `partials/transactions-table`, tags, rules,
-  redaction, sessions, passkeys) uses one `.dropdown.app-row-menu` scaffold
-  with a `.app-row-menu-toggle` ("⋯", `data-bs-toggle="dropdown"`, no
-  `data-bs-display="static"`) and `.dropdown-menu.app-row-menu-list` holding
-  the single `.btn-group.btn-group-sm` of the same `data-action` buttons (same
-  order, destructive last, same ids/disabled); each button has `title`,
-  `aria-label`, an `.app-action-icon` SVG and one `.app-action-label` span with
-  the exact text. `≥ 992px` text, `576–991.98px` icons only (44px targets,
-  label visually hidden), `≤ 575.98px` only the "⋯" toggle whose menu opens as
-  a floating **popup** anchored to the toggle; action clicks close the menu via
+  `env(safe-area-inset-bottom)`). Narrow and compact use the **64px left icon
+  rail**; `≥ 1280px` uses the full 248px sidebar. The footer group
+  `#nav-footer-links` (What's new, About, GitHub source) renders inside the
+  `#app-topbar` account dropdown as the last
+  `<li class="app-account-footer-item">` on **all** widths; the sidebar/rail
+  has no footer links (no `shell-layout.js`). `≤ 767.98px` has a sticky
+  `.app-topbar`, compact stacked table cards and the month-rows table.
+  **Row actions:** every list row (`transactions-list`,
+  `partials/transactions-table`, tags, rules, redaction, sessions, passkeys)
+  uses one `.dropdown.app-row-menu` scaffold with a `.app-row-menu-toggle`
+  ("⋯", `data-bs-toggle="dropdown"`, no `data-bs-display="static"`) and
+  `.dropdown-menu.app-row-menu-list` holding the single
+  `.btn-group.btn-group-sm` of the same `data-action` buttons (same order,
+  destructive last, same ids/disabled); each button has `title`, `aria-label`,
+  an `.app-action-icon` SVG and one `.app-action-label` span with the exact
+  text. `≥ 1280px` text, `768–1279.98px` icons only (44px targets, label
+  visually hidden), and **`≤ 767.98px` popup mode**: the menu opens as a
+  floating **popup** anchored to the toggle, the toggle is visible 44×44 at
+  `576–767.98px`, visually hidden (keyboard `:focus-visible` reveal) on phones
+  `≤ 575.98px`, and a 500ms **hold/long-press on a stacked row** opens that
+  row's popup (suppresses native `contextmenu`, ignores interactive targets,
+  never toggles selection). Stacked table wrappers carry `app-stack-responsive`
+  with `overflow: visible`. Action clicks close the menu via
   `js/components/row-actions.js#wire(root)` (views call it after binding).
   **Compact stacked tables:** list tables carry `app-stack-table` plus
   `data-label` on body data cells; `≤ 767.98px` renders each row as a compact
-  content-driven CSS grid card (no `data-label` `::before` labels; per-table
-  `app-cell-*` classes, e.g. transaction title+amount on line 1, date+tags
-  below, "⋯" top-right; tags/tagging/rules/redaction/sessions/passkeys have
-  documented grids in `038`) with no duplicated markup; import
-  preview/header-candidate tables stay `.table-responsive` scrollable.
-  **Transaction selection:** clicking/tapping a transaction row
+  content-driven CSS grid card (per-table `app-cell-*` classes from `038`);
+  rules/redaction cards show explicit `Tag:`/`Match:`/`Pattern:`/`Enabled:`/
+  `Replacement:` labels and hide the Enabled switch on stacked cards (state
+  text only); import preview/header-candidate tables stay `.table-responsive`
+  scrollable. **Hover vs selected:** neutral `--buu-surface-hover` on the whole
+  row/card vs `--buu-accent-soft` + accent border for selected rows (selected
+  wins). **Transaction selection:** clicking/tapping a transaction row
   (`table.app-selectable-table` in `transactions-list`) toggles selection at
   **all** widths (`tr.app-row-selected`), while the checkbox stays visible at
-  `≥ 768px` and is hidden on stacked cards; interactive targets (checkbox,
-  buttons, row menu) keep their own behaviour. **Months (`≤ 767.98px`):**
-  `partials/month-rows.hbs` (`table.app-month-rows-table`,
-  `tr[data-month-row]`, `th[scope="row"][data-month] > button.app-month-link`,
-  `months[].longLabel`) replaces `partials/month-table.hbs` inside
+  `≥ 768px` and is hidden on stacked cards; interactive targets keep their own
+  behaviour. **Months (`≤ 767.98px`):** `partials/month-rows.hbs`
+  (`table.app-month-rows-table`, `tr[data-month-row]`,
+  `th[scope="row"][data-month] > button.app-month-link`,
+  `months[].shortLabel` on mobile) replaces `partials/month-table.hbs` inside
   `#months-table-host`, swapped in place on breakpoint change, one orientation
   in the DOM at a time; both layouts show `Expenses`, `Income`, `Net` only
   (`Count` removed by `038`). **Sessions** show a friendly browser label
