@@ -15,7 +15,8 @@ sbx run --display opencode --kit ./sbx/bun-mixin --kit ./sbx/buujai-mixin .
 At sandbox creation, before the agent starts, install hooks:
 
 - install `libwayland-client0` so OpenCode's native clipboard library can talk
-  to the display socket;
+  to the display socket, and `git-lfs` with `git lfs install` for the sandbox
+  user;
 - install `/usr/local/bin/opencode` as a wrapper that restarts
   `clipboard-bridge` with the interactive session's `SBX_HOST_SESSION_ID`
   (the bridge needs it to read host clipboard images);
@@ -35,9 +36,9 @@ At sandbox creation, before the agent starts, install hooks:
 - Requires the `bun` command provided by `bun-mixin`.
 - Allows install-phase egress to `registry.npmjs.org`, `dhi.io` and
   `deb.debian.org`; the network grant closes before the agent launches.
-- Installs `libwayland-client0`, the OpenCode clipboard wrapper, and runs
-  `bun install --frozen-lockfile` once per sandbox creation via the
-  `com.docker.sandbox/lifecycle@1` install hooks.
+- Installs `libwayland-client0`, `git-lfs` (with `git lfs install`), the
+  OpenCode clipboard wrapper, and runs `bun install --frozen-lockfile` once per
+  sandbox creation via the `com.docker.sandbox/lifecycle@1` install hooks.
 - Clipboard image paste requires the sandbox to be created with `--display`.
 
 If you change `package.json` or `bun.lock` inside a running sandbox, run

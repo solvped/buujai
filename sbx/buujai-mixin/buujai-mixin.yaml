@@ -27,10 +27,16 @@ capabilities:
             set -eu
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -qq
-            apt-get install -y --no-install-recommends libwayland-client0
+            apt-get install -y --no-install-recommends libwayland-client0 git-lfs
             rm -rf /var/lib/apt/lists/*
           user: "0"
-          description: Install libwayland-client for native clipboard support
+          description: Install libwayland-client and git-lfs
+
+        - command: |
+            set -eu
+            git lfs install
+          user: "1000"
+          description: Configure Git LFS for the sandbox user
 
         - command: |
             set -eu
