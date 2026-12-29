@@ -17,13 +17,13 @@ there is **no CLA** and no copyright assignment.
 - Keep the frontend network surface limited to the `api` AMD module; do not
   call `fetch` directly from UI code.
 - Do not commit secrets, temporary files, database files or CSV data.
-- **Versioning and release notes:** every user-visible change bumps
-  `package.json.version` (`MAJOR.MINOR.PATCH` per semantic versioning: MAJOR for
-  a required user/operator action or irreversible upgrade, MINOR for features,
-  PATCH for fixes) and adds a matching release entry at the top of
-  `CHANGELOG.md` (newest first) in the same change. Docs, tests and
-  CI-only changes do not bump the version. A user-visible change without both
-  updates is incomplete.
+- **Versioning and release notes:** change `package.json.version`
+  (`MAJOR.MINOR.PATCH` per semantic versioning: MAJOR for a required
+  user/operator action or irreversible upgrade, MINOR for features, PATCH for
+  fixes) and `CHANGELOG.md` only when the human explicitly asks for a release,
+  version bump or changelog update. Normal development changes leave both
+  untouched until release; prepare them together then so the top changelog
+  version equals `package.json.version`.
 - **Writing changelog entries:** `CHANGELOG.md` is the single source
   (no `changelog.json`, no second copy) in a constrained Markdown format:
   `## [x.y.z] - YYYY-MM-DD — Title` (em dash, title ≤ 80), then

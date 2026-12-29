@@ -1,6 +1,7 @@
 # 032 — Semantic versioning, changelog and release notice
 
-> Status: implemented (revised: single `CHANGELOG.md` source + authoring rules)
+> Status: implemented (revised: single `CHANGELOG.md` source + authoring rules;
+> version and changelog updates only on explicit human request)
 > Owner: javascript-architect
 > Depends on: `028-multi-account.md`, `029-remembered-device-and-operator-cli.md`
 > (both implemented). Ships as `0.2.0`, before `033`.
@@ -33,8 +34,12 @@ semantic versions, a changelog, a "What's new" popup and an update banner.
 - `package.json.version` is the only version number.
 - **MAJOR:** users or the operator must act, or the upgrade cannot be rolled
   back without restoring data. **MINOR:** new features. **PATCH:** fixes.
-- Every user-visible change bumps the version and adds an entry in the same
-  change. Docs, tests and CI changes do not.
+- Only change `package.json.version` and `CHANGELOG.md` when the human
+  explicitly asks for a release, version bump or changelog update. Normal
+  development changes, docs, tests and CI changes leave both untouched until
+  release. When preparing a release, bump the version and add the matching
+  changelog entry together so the top changelog version equals
+  `package.json.version`.
 - Plan: `0.2.0` = this spec, and its entry also announces invite-only
   multi-account (`028`/`029`, already merged without a version bump).
   `1.0.0` = `033`.
@@ -70,10 +75,11 @@ structural ones.
 - **Ordering & dates:** newest release first, one entry per `version`; `date`
   is the release date as `YYYY-MM-DD`; title ≤ 80 characters and specific to
   the release.
-- **What counts:** any user-visible addition, change, fix or security change
-  gets a bump + entry in the same change. Docs, tests, CI and internal-only
-  refactors do not. Pre-release planning is not required; write the entry when
-  the change lands.
+- **What counts:** collect user-visible additions, changes, fixes and security
+  changes (including docs, tests and CI work) during development without
+  touching the version or changelog. When the human asks for a release or
+  changelog update, condense the unreleased work into one release entry with
+  the matching version bump.
 
 ## Domain model
 

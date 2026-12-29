@@ -24,7 +24,7 @@ async function sessionsDb() {
 
 function settingsEnv(opts) {
   var seen = {};
-  seen['buujai.seenRelease.v1.' + opts.userId] = '0.9.0';
+  seen['buujai.seenRelease.v1.' + opts.userId] = '0.4.0';
   return createEnv({
     width: opts.width,
     hash: '#/settings',

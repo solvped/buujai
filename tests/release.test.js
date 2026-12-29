@@ -103,28 +103,15 @@ describe('032 util/release', () => {
     expect(parsed).not.toBeNull();
     expect(parsed.releases.length).toBeGreaterThan(0);
     expect(parsed.releases[0].version).toBe(release.latestVersion(parsed.releases));
-    expect(parsed.releases[0].version).toBe('0.9.0');
-    expect(parsed.releases[0].added.length).toBe(1);
-    expect(parsed.releases[0].changed.length).toBe(3);
-    expect(parsed.releases[1].version).toBe('0.8.1');
-    expect(parsed.releases[1].fixed.length).toBe(1);
-    expect(parsed.releases[2].version).toBe('0.8.0');
-    expect(parsed.releases[2].changed.length).toBe(5);
-    expect(parsed.releases[3].version).toBe('0.7.0');
-    expect(parsed.releases[3].added.length).toBe(1);
-    expect(parsed.releases[4].version).toBe('0.6.0');
-    expect(parsed.releases[4].added.length).toBe(2);
-    expect(parsed.releases[4].changed.length).toBe(3);
-    expect(parsed.releases[4].fixed.length).toBe(3);
-    expect(parsed.releases[5].version).toBe('0.5.0');
-    expect(parsed.releases[5].added.length).toBe(2);
-    expect(parsed.releases[5].changed.length).toBe(3);
-    expect(parsed.releases[6].version).toBe('0.4.0');
-    expect(parsed.releases[6].added.length).toBe(3);
-    expect(parsed.releases[7].version).toBe('0.3.0');
-    expect(parsed.releases[7].added.length).toBe(2);
-    expect(parsed.releases[8].version).toBe('0.2.0');
-    expect(parsed.releases[8].added.length).toBe(3);
+    expect(parsed.releases[0].version).toBe('0.4.0');
+    expect(parsed.releases[0].added.length).toBe(4);
+    expect(parsed.releases[0].changed.length).toBe(6);
+    expect(parsed.releases[0].fixed.length).toBe(2);
+    expect(parsed.releases[1].version).toBe('0.3.0');
+    expect(parsed.releases[1].added.length).toBe(2);
+    expect(parsed.releases[1].changed.length).toBe(3);
+    expect(parsed.releases[2].version).toBe('0.2.0');
+    expect(parsed.releases[2].added.length).toBe(3);
   });
 
   test('parseChangelog normalizes omitted sections to arrays, ignores preamble, and sorts newest-first', () => {

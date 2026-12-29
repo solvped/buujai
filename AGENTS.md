@@ -800,9 +800,11 @@ Rules:
   `#vault-unsupported-card` (never delete/corrupt).
 - **Versioning, changelog & release notice (`032`).** `package.json.version` is
   the single version number (`MAJOR.MINOR.PATCH`: MAJOR = user/operator action
-  or irreversible upgrade, MINOR = features, PATCH = fixes). Every
-  user-visible change bumps it and adds an entry in the same change to
-  root `CHANGELOG.md` — the single changelog source, in a constrained
+  or irreversible upgrade, MINOR = features, PATCH = fixes). Only change it
+  and root `CHANGELOG.md` when the human explicitly asks for a release,
+  version bump or changelog update; normal development changes leave both
+  untouched until release. Root `CHANGELOG.md` is the single changelog
+  source, in a constrained
   Markdown dialect (newest first; `## [x.y.z] - YYYY-MM-DD — Title` with an em
   dash and title ≤ 80; `### Added|Changed|Fixed|Security` sections omitted when
   empty; single-line `- ` bullets; no nested lists/links/HTML or other
@@ -811,7 +813,8 @@ Rules:
   user-visible change, sentence-like with capital + final period, no
   implementation details/PRs/names; use `Security` for security/privacy/auth/
   recovery changes and state any required user/operator action in the bullet.
-  Docs/tests/CI-only changes do not bump or add entries. `GET /api/session`
+  The top changelog version must equal `package.json.version` when a release
+  is prepared. `GET /api/session`
   returns `version` (read once from `package.json` at startup, authenticated
   or not). Static responses carry `Cache-Control: no-cache` (API stays
   `no-store`). Root `CHANGELOG.md` is served only via the explicit allowlisted
