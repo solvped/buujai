@@ -9,7 +9,7 @@ function read(rel) {
   return readFileSync(path.join(CLIENT, rel), 'utf8');
 }
 
-describe('040 session details modal — static checks', () => {
+describe('039 session details modal — static checks', () => {
   test('session-details-modal.hbs carries the full modal structure and fields', () => {
     const tpl = read('templates/session-details-modal.hbs');
     expect(tpl).toContain('id="session-details-modal"');

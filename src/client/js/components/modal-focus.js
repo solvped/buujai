@@ -59,7 +59,7 @@ define(function () {
     var current = element;
     while (current && current !== modalEl) {
       if (hasClass(current, 'modal-footer')) {
-        // 040: a footer action button explicitly marked [data-autofocus]
+        // 039: a footer action button explicitly marked [data-autofocus]
         // (the session details Close button) is an intentional focus target.
         if (!(explicit && isButton)) return false;
       }

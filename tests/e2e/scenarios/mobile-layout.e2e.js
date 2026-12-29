@@ -694,7 +694,7 @@ export default {
       await assertNoOverflow(hash);
     }
 
-    // Session details modal at phone width (040).
+    // Session details modal at phone width (039).
     await gotoHash('#/settings', '#sessions-table tr[data-session-id]');
     await page.locator('#sessions-table tr[data-current="true"] button[data-action="session-details"]').click();
     await ctx.waitFor(page.locator('#session-details-modal'), 'phone session details modal', {
@@ -1465,7 +1465,7 @@ export default {
       '1280px transactions page has no horizontal overflow'
     );
 
-    // Session details modal at desktop width (040).
+    // Session details modal at desktop width (039).
     await gotoHash('#/settings', '#sessions-table tr[data-session-id]');
     await page
       .locator('#sessions-table tr[data-current="true"] button[data-action="session-details"]')

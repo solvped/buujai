@@ -37,7 +37,7 @@ function detailsTrigger(row) {
   return row.querySelector('button[data-action="session-details"]');
 }
 
-describe('040 session details modal — browser acceptance', () => {
+describe('039 session details modal — browser acceptance', () => {
   for (const width of [1024, 390]) {
     test('session browser cells render details buttons with friendly label, raw UA title and aria-label at ' + width, async () => {
       const { db, other, userId } = await sessionsDb();
