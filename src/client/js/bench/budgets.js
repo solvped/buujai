@@ -201,8 +201,8 @@ define(function () {
       heavy: 1800,
       extreme: null,
     },
-    'domain.tagRules.diff': {
-      metric: 'tag-rules.computeDiff over all rules',
+    'domain.tagRules.applyRules': {
+      metric: 'tag-rules.applyRules over all transactions and rules',
       unit: 'ms',
       year: 1500,
       heavy: 15000,

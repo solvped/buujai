@@ -479,12 +479,12 @@ describe('006 UI refresh — transactions, tags, rules', () => {
     expect(rulesHead.querySelector('.app-card-title').textContent.trim()).toBe('Tagging rules');
     const reapply = rulesEnv.$('#reapply-button');
     const newRule = rulesEnv.$('#new-rule');
-    expect(rulesHead.contains(reapply)).toBe(true);
+    expect(reapply).toBeNull();
     expect(rulesHead.contains(newRule)).toBe(true);
-    expect(reapply.classList.contains('btn-sm')).toBe(true);
-    expect(reapply.classList.contains('btn-outline-secondary')).toBe(true);
     expect(newRule.classList.contains('btn-sm')).toBe(true);
     expect(newRule.classList.contains('btn-primary')).toBe(true);
+    const ruleButtons = Array.from(rulesHead.querySelectorAll('.app-toolbar button'));
+    expect(ruleButtons.map((b) => b.id)).toEqual(['new-rule']);
     expect(rulesEnv.$$('#app > .app-toolbar').length).toBe(0);
     expect(rulesEnv.$('#app h1')).toBeNull();
 

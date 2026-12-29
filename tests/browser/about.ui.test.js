@@ -281,7 +281,7 @@ describe('035 About panel and footer links — browser acceptance', () => {
     const versions = Array.from(modal.querySelectorAll('.app-whats-new-release')).map((el) =>
       el.getAttribute('data-release-version')
     );
-    expect(versions).toEqual([CURRENT_VERSION, '0.2.0']);
+    expect(versions).toEqual([CURRENT_VERSION, '0.3.0', '0.2.0']);
     env.click(modal.querySelector('#whats-new-close'));
     await env.waitFor(() => env.$('#whats-new-modal') === null, { label: 'signed-out whats new closed' });
     expect(Object.keys(env.localStorage).sort()).toEqual(beforeKeys);

@@ -1,7 +1,6 @@
 /**
- * Rules view: ordered list, enable toggle, Move up/Move down reorder,
- * create/edit/delete confirmation and the manual re-apply dialog against the
- * local encrypted store.
+ * Rules view: ordered list, enable toggle, Move up/Move down reorder and
+ * create/edit/delete confirmation against the local encrypted store.
  */
 define([
   '../util/toast',
@@ -10,7 +9,6 @@ define([
   '../components/encrypted-store',
   '../components/rule-actions',
   '../components/rule-editor',
-  '../components/reapply-dialog',
   '../components/modal-focus',
   'bootstrap',
   'hbs!templates/rules-list',
@@ -24,7 +22,6 @@ define([
   store,
   ruleActions,
   ruleEditor,
-  reapplyDialog,
   modalFocus,
   bootstrap,
   listTpl,
@@ -112,12 +109,6 @@ define([
         ruleEditor.open({ container: el.querySelector('#rules-modals'), tags: state.tags, onSaved: onSaved });
       });
     }
-    var reapplyButton = el.querySelector('#reapply-button');
-    if (reapplyButton) {
-      reapplyButton.addEventListener('click', function () {
-        reapplyDialog.open({ container: el.querySelector('#rules-modals'), onApplied: onApplied });
-      });
-    }
     Array.prototype.forEach.call(el.querySelectorAll('tr[data-rule-id]'), function (row) {
       var rule = findRule(row.getAttribute('data-rule-id'));
       if (!rule) return;
@@ -169,28 +160,16 @@ define([
     return -1;
   }
 
-  function onSaved(result) {
-    if (result && result.reapply) onApplied(result.reapply);
+  function onSaved() {
+    toast.show('Rule saved');
     load();
-  }
-
-  function onApplied(summary) {
-    if (!summary) return;
-    toast.show(
-      summary.transactionsChanged +
-        ' transaction(s) retagged (' +
-        summary.assignmentsAdded +
-        ' added, ' +
-        summary.assignmentsRemoved +
-        ' removed).'
-    );
   }
 
   function toggle(rule, enabled) {
     ruleActions
       .setRuleEnabled(rule.id, enabled)
-      .then(function (result) {
-        onApplied(result.reapply);
+      .then(function () {
+        toast.show(enabled ? 'Rule enabled' : 'Rule disabled');
         load();
       })
       .catch(showError);
@@ -268,10 +247,10 @@ define([
           '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Delete';
         ruleActions
           .deleteRule(rule.id)
-          .then(function (result) {
+          .then(function () {
             busy = false;
             modal.hide();
-            onApplied(result.reapply);
+            toast.show('Rule deleted');
             load();
           })
           .catch(function (err) {

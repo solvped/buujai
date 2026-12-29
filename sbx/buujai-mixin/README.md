@@ -23,8 +23,8 @@ At sandbox creation, before the agent starts, install hooks:
   guidance to `/etc/opencode/sandbox-shell.md` (outside the workspace, not git
   tracked), pre-approving non-destructive local git commands (including
   `git fetch`, `git pull`, `git rebase`) and read-only shell inspection
-  commands (`cat`, `tail`, `wc`, `ls`, `grep`, `rg`, `find`, and similar)
-  while keeping destructive operations guarded;
+  commands (`cat`, `tail`, `wc`, `ls`, `grep`, `rg`, `find`, `head`, `true`,
+  `echo`, and similar) while keeping destructive operations guarded;
 - run `cd "$WORKSPACE_DIR" && bun install --frozen-lockfile` as uid `1000`.
   That installs `node_modules/` and runs the root `postinstall`
   (`scripts/sync-vendor.js`), which generates `src/client/vendor/` without

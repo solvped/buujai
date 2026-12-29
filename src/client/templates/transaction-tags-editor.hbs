@@ -11,10 +11,9 @@
           {{#each tags}}
             <li class="list-group-item">
               <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="ttag-{{this.id}}" data-tag-id="{{this.id}}" {{#if this.checked}}checked{{/if}} {{#if this.ruleSource}}disabled{{/if}} />
+                <input class="form-check-input" type="checkbox" id="ttag-{{this.id}}" data-tag-id="{{this.id}}" {{#if this.checked}}checked{{/if}} />
                 <label class="form-check-label" for="ttag-{{this.id}}">
                   {{> tag-chip}}
-                  {{#if this.ruleSource}}<span class="badge bg-secondary ms-1">rule</span>{{/if}}
                 </label>
               </div>
             </li>
@@ -23,7 +22,6 @@
             <li class="list-group-item text-muted">No tags defined yet.</li>
           {{/unless}}
         </ul>
-        <p class="text-muted small mt-2 mb-0">Rule-derived tags are shown but cannot be edited here.</p>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>

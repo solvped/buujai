@@ -159,7 +159,9 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   `#bulk-tag-button` (`Tag selected`, secondary) left of `#bulk-delete-button`
   (`Delete selected`, danger), both disabled with no selection and showing the
   count when rows are selected. Bulk actions stay per page (no cross-page
-  select-all).
+  select-all). A successful bulk tag save keeps the row selection (rows stay
+  checked and the toolbar counts stay) so several bulk tag operations can be
+  chained; Cancel also keeps it.
 - Empty state text is an in-table row or `.app-empty-state` card, with a clear
   next action (e.g. `btn btn-primary btn-sm` link to Import).
 - **Responsive tables (`036`):** list tables (transactions, monthly
@@ -439,6 +441,12 @@ their existing `.alert`s until migrated.
   long tag list scrolls inside the dialog). The bulk tags modal lists each tag
   as a `form-check` row with its tag chip; tri-state `mixed` uses the checkbox
   `indeterminate` property plus `data-state="mixed"` and `aria-checked="mixed"`.
+  The indeterminate checkbox uses the tinted-orange partial state — fill
+  `--buu-accent-soft-2`, border `--buu-accent-strong`, dash stroke
+  `--buu-accent-strong` (`#c94812` light / `#f06a2e` dark) — while `:checked`
+  stays solid `--buu-accent` with a white check; `app.css` overrides Bootstrap's
+  blue `[type="checkbox"]:indeterminate` rule. Never leave a Bootstrap-blue
+  checkbox in the UI, and do not use the same solid fill for mixed and checked.
 - **Modal autofocus (`020`):** every modal with editable fields opens with
   focus on its primary field. Views/components call
   `modalFocus.show(modal, modalEl)` (from `js/components/modal-focus.js`)

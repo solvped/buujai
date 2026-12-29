@@ -1,10 +1,23 @@
 import { describe, expect, test } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createEnv } from './env.js';
-import { seedRule, seedTag, seedTransaction, selectedOptionValue, storeFor } from './fixtures.js';
+import { assignTag, seedRule, seedTag, seedTransaction, selectedOptionValue, storeFor } from './fixtures.js';
+
+const ROOT = path.resolve(import.meta.dir, '../..');
 
 function toastTexts(env) {
   return env.$$('.toast-body').map((el) => el.textContent.trim());
+}
+
+function recordWrites(env) {
+  return env.fetchLog.filter(
+    (f) =>
+      (f.method === 'PUT' && f.url.startsWith('/api/records/')) ||
+      (f.method === 'POST' && f.url === '/api/records/batch') ||
+      (f.method === 'DELETE' && f.url.startsWith('/api/records/'))
+  );
 }
 
 function storeForEnv(env) {
@@ -133,7 +146,7 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     expect(env.$('#transaction-edit-modal')).toBeTruthy();
   });
 
-  test('an edit whose title now matches a rule shows the new tag chip after refetch', async () => {
+  test('editing a title to match an enabled rule adds no tag chip', async () => {
     const db = openDatabase(':memory:');
     const tagId = await seedTag(db, 'groceries', '#198754');
     await seedRule(db, { tagId, match: 'contains', pattern: 'REWE' });
@@ -147,11 +160,16 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
 
     await env.waitFor(
       () => {
-        const span = env.$('[data-tags-for="' + id + '"]');
-        return span && span.textContent.includes('groceries');
+        const tr = row(env, id);
+        return tr && tr.textContent.includes('REWE Markt');
       },
-      { label: 'rule tag chip shown' }
+      { label: 'row updated' }
     );
+    const span = env.$('[data-tags-for="' + id + '"]');
+    expect(span.textContent).not.toContain('groceries');
+    expect(span.querySelectorAll('.app-tag').length).toBe(0);
+    const stored = storeFor(env).get(id);
+    expect(stored.tags).toEqual([]);
   });
 
   test('single delete shows the confirmation text, calls DELETE, removes the row and toasts', async () => {
@@ -194,7 +212,7 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     expect(row(env, id)).toBeTruthy();
   });
 
-  test('bulk button is disabled with none selected and reads "Delete selected (2)" with two selected', async () => {
+  test('bulk buttons are disabled with none selected and show counts with two selected', async () => {
     const db = openDatabase(':memory:');
     const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
     const b = await seedTransaction(db, { title: 'Two', occurredOn: '2026-03-01' });
@@ -202,12 +220,24 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     await waitRow(env, a);
     await waitRow(env, b);
 
-    expect(env.$('#bulk-delete-button').disabled).toBe(true);
-    expect(env.$('#bulk-delete-button').textContent.trim()).toBe('Delete selected');
+    const tagButton = env.$('#bulk-tag-button');
+    const deleteButton = env.$('#bulk-delete-button');
+    const toolbar = tagButton.closest('.app-toolbar');
+    expect(toolbar.contains(deleteButton)).toBe(true);
+    expect(tagButton.compareDocumentPosition(deleteButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tagButton.classList.contains('btn-sm')).toBe(true);
+    expect(deleteButton.classList.contains('btn-sm')).toBe(true);
+    expect(tagButton.classList.contains('btn-outline-secondary')).toBe(true);
+    expect(tagButton.disabled).toBe(true);
+    expect(tagButton.textContent.trim()).toBe('Tag selected');
+    expect(deleteButton.disabled).toBe(true);
+    expect(deleteButton.textContent.trim()).toBe('Delete selected');
     env.check(rowCheckbox(env, a), true);
     env.check(rowCheckbox(env, b), true);
-    expect(env.$('#bulk-delete-button').disabled).toBe(false);
-    expect(env.$('#bulk-delete-button').textContent.trim()).toBe('Delete selected (2)');
+    expect(tagButton.disabled).toBe(false);
+    expect(tagButton.textContent.trim()).toBe('Tag selected (2)');
+    expect(deleteButton.disabled).toBe(false);
+    expect(deleteButton.textContent.trim()).toBe('Delete selected (2)');
   });
 
   test('bulk delete confirms, batch deletes encrypted records and removes the rows', async () => {
@@ -261,6 +291,280 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     env.check(rowCheckbox(env, a), true);
     expect(selectAll.checked).toBe(false);
     expect(selectAll.indeterminate).toBe(true);
+  });
+
+  test('bulk tag modal opens with tri-state tag checkboxes and disabled Save', async () => {
+    const db = openDatabase(':memory:');
+    const groceries = await seedTag(db, 'groceries', '#198754');
+    const home = await seedTag(db, 'home', '#0d6efd');
+    const travel = await seedTag(db, 'travel', '#6c757d');
+    const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
+    const b = await seedTransaction(db, { title: 'Two', occurredOn: '2026-03-02' });
+    await assignTag(db, a, groceries, 'manual');
+    await assignTag(db, a, home, 'rule');
+    await assignTag(db, b, home, 'manual');
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, a);
+    await waitRow(env, b);
+    env.check(rowCheckbox(env, a), true);
+    env.check(rowCheckbox(env, b), true);
+    env.click(env.$('#bulk-tag-button'));
+    await env.waitFor(() => env.$('#bulk-tags-modal'), { label: 'bulk tag modal' });
+
+    const modal = env.$('#bulk-tags-modal');
+    expect(env.$('#transactions-modals').contains(modal)).toBe(true);
+    expect(modal.querySelector('.modal-title').textContent.trim()).toBe('Tag 2 transactions');
+    const dialog = modal.querySelector('.modal-dialog');
+    expect(dialog.classList.contains('modal-dialog-centered')).toBe(true);
+    expect(dialog.classList.contains('modal-dialog-scrollable')).toBe(true);
+    expect(dialog.classList.contains('modal-fullscreen-sm-down')).toBe(true);
+    const rows = env.$$('#bulk-tags-modal li[data-tag-id]');
+    expect(rows.map((li) => li.getAttribute('data-tag-id'))).toEqual([groceries, home, travel]);
+    const groceriesBox = env.$('#bulk-tags-modal input[data-tag-id="' + groceries + '"]');
+    const homeBox = env.$('#bulk-tags-modal input[data-tag-id="' + home + '"]');
+    const travelBox = env.$('#bulk-tags-modal input[data-tag-id="' + travel + '"]');
+    expect(groceriesBox.getAttribute('data-state')).toBe('mixed');
+    expect(groceriesBox.getAttribute('data-initial-state')).toBe('mixed');
+    expect(groceriesBox.indeterminate).toBe(true);
+    expect(groceriesBox.checked).toBe(false);
+    expect(groceriesBox.getAttribute('aria-checked')).toBe('mixed');
+    expect(travelBox.getAttribute('data-state')).toBe('none');
+    expect(travelBox.checked).toBe(false);
+    expect(travelBox.indeterminate).toBe(false);
+    expect(travelBox.getAttribute('aria-checked')).toBe('false');
+    expect(homeBox.getAttribute('data-state')).toBe('all');
+    expect(homeBox.checked).toBe(true);
+    expect(homeBox.getAttribute('aria-checked')).toBe('true');
+    expect(env.$('#bulk-tags-save').disabled).toBe(true);
+  });
+
+  test('bulk tag save applies only changed tags, keeps selection, reloads chips and writes only changed transactions', async () => {
+    const db = openDatabase(':memory:');
+    const groceries = await seedTag(db, 'groceries', '#198754');
+    const home = await seedTag(db, 'home', '#0d6efd');
+    const travel = await seedTag(db, 'travel', '#6c757d');
+    const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
+    const b = await seedTransaction(db, { title: 'Two', occurredOn: '2026-03-02' });
+    await assignTag(db, a, groceries, 'rule');
+    await assignTag(db, a, home, 'rule');
+    await assignTag(db, b, home, 'manual');
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, a);
+    await waitRow(env, b);
+    env.check(rowCheckbox(env, a), true);
+    env.check(rowCheckbox(env, b), true);
+    env.click(env.$('#bulk-tag-button'));
+    await env.waitFor(() => env.$('#bulk-tags-modal'), { label: 'bulk tag modal' });
+
+    const groceriesBox = env.$('#bulk-tags-modal input[data-tag-id="' + groceries + '"]');
+    env.check(groceriesBox, true);
+    expect(groceriesBox.getAttribute('data-state')).toBe('all');
+    expect(groceriesBox.checked).toBe(true);
+    expect(groceriesBox.indeterminate).toBe(false);
+    expect(env.$('#bulk-tags-save').disabled).toBe(false);
+
+    const writesBefore = recordWrites(env).length;
+    env.click(env.$('#bulk-tags-save'));
+    await env.waitFor(() => env.$('#bulk-tags-modal') === null, { label: 'bulk tag modal closed' });
+    await env.waitFor(
+      () => toastTexts(env).some((t) => t === '1 transaction updated'),
+      { label: '1 transaction updated toast' }
+    );
+    const newWrites = recordWrites(env).slice(writesBefore);
+    expect(newWrites.length).toBe(1);
+    expect(newWrites[0].url).toBe('/api/records/batch');
+    const payload = JSON.parse(newWrites[0].body);
+    expect(payload.puts.map((p) => p.id)).toEqual([b]);
+    const store = storeFor(env);
+    expect(store.get(a).tags.find((t) => t.tagId === groceries).source).toBe('rule');
+    const bGroceries = store.get(b).tags.find((t) => t.tagId === groceries);
+    expect(bGroceries.source).toBe('manual');
+    expect(store.getAll('transaction').every((tx) => !tx.tags.some((t) => t.tagId === travel))).toBe(true);
+    await env.waitFor(
+      () => env.$('[data-tags-for="' + b + '"]').textContent.includes('groceries'),
+      { label: 'new chips rendered' }
+    );
+    expect(rowCheckbox(env, a).checked).toBe(true);
+    expect(rowCheckbox(env, b).checked).toBe(true);
+    expect(env.$('#bulk-tag-button').disabled).toBe(false);
+    expect(env.$('#bulk-tag-button').textContent.trim()).toBe('Tag selected (2)');
+    expect(env.$$('input[data-action="select-transaction"]').every((box) => box.checked)).toBe(true);
+    void travel;
+  });
+
+  test('bulk modal mixed checkbox is indeterminate with mixed ARIA and app.css accents it', async () => {
+    const db = openDatabase(':memory:');
+    const groceries = await seedTag(db, 'groceries', '#198754');
+    const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
+    const b = await seedTransaction(db, { title: 'Two', occurredOn: '2026-03-02' });
+    await assignTag(db, a, groceries, 'manual');
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, a);
+    await waitRow(env, b);
+    env.check(rowCheckbox(env, a), true);
+    env.check(rowCheckbox(env, b), true);
+    env.click(env.$('#bulk-tag-button'));
+    await env.waitFor(() => env.$('#bulk-tags-modal'), { label: 'bulk tag modal' });
+    const box = env.$('#bulk-tags-modal input[data-tag-id="' + groceries + '"]');
+    expect(box.indeterminate).toBe(true);
+    expect(box.getAttribute('aria-checked')).toBe('mixed');
+    expect(box.getAttribute('data-state')).toBe('mixed');
+
+    const css = fs.readFileSync(path.join(ROOT, 'src/client/css/app.css'), 'utf8');
+    const rule = /(?:^|\n)\.form-check-input\[type="checkbox"\]:indeterminate\s*\{([^}]*)\}/.exec(css);
+    expect(rule).toBeTruthy();
+    expect(rule[1]).toContain('background-color: var(--buu-accent-soft-2)');
+    expect(rule[1]).toContain('border-color: var(--buu-accent-strong)');
+    expect(rule[1]).not.toContain('background-color: var(--buu-accent);');
+    expect(rule[1]).toContain('--bs-form-check-bg-image');
+    expect(rule[1]).toContain("stroke='%23c94812'");
+    expect(rule[1]).not.toContain('#0d6efd');
+    const darkRule = /\[data-bs-theme="dark"\]\s+\.form-check-input\[type="checkbox"\]:indeterminate\s*\{([^}]*)\}/.exec(css);
+    expect(darkRule).toBeTruthy();
+    expect(darkRule[1]).toContain('--bs-form-check-bg-image');
+    expect(darkRule[1]).toContain("stroke='%23f06a2e'");
+  });
+
+  test('bulk tag removal removes assignments regardless of source', async () => {
+    const db = openDatabase(':memory:');
+    const groceries = await seedTag(db, 'groceries', '#198754');
+    const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
+    const b = await seedTransaction(db, { title: 'Two', occurredOn: '2026-03-02' });
+    await assignTag(db, a, groceries, 'rule');
+    await assignTag(db, b, groceries, 'manual');
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, a);
+    await waitRow(env, b);
+    env.check(rowCheckbox(env, a), true);
+    env.check(rowCheckbox(env, b), true);
+    env.click(env.$('#bulk-tag-button'));
+    await env.waitFor(() => env.$('#bulk-tags-modal'), { label: 'bulk tag modal' });
+    const box = env.$('#bulk-tags-modal input[data-tag-id="' + groceries + '"]');
+    expect(box.checked).toBe(true);
+    env.check(box, false);
+    expect(box.getAttribute('data-state')).toBe('none');
+    expect(env.$('#bulk-tags-save').disabled).toBe(false);
+    env.click(env.$('#bulk-tags-save'));
+    await env.waitFor(
+      () => toastTexts(env).some((t) => t === '2 transactions updated'),
+      { label: '2 transactions updated toast' }
+    );
+    const store = storeFor(env);
+    expect(store.get(a).tags).toEqual([]);
+    expect(store.get(b).tags).toEqual([]);
+    await env.waitFor(
+      () => !env.$('[data-tags-for="' + a + '"]').textContent.includes('groceries') &&
+        !env.$('[data-tags-for="' + b + '"]').textContent.includes('groceries'),
+      { label: 'chips removed' }
+    );
+  });
+
+  test('bulk tag tri-state clicks toggle desired state and Save enabled only while changed', async () => {
+    const db = openDatabase(':memory:');
+    const groceries = await seedTag(db, 'groceries', '#198754');
+    const home = await seedTag(db, 'home', '#0d6efd');
+    const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
+    const b = await seedTransaction(db, { title: 'Two', occurredOn: '2026-03-02' });
+    await assignTag(db, a, groceries, 'manual');
+    await assignTag(db, a, home, 'manual');
+    await assignTag(db, b, home, 'manual');
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, a);
+    await waitRow(env, b);
+    env.check(rowCheckbox(env, a), true);
+    env.check(rowCheckbox(env, b), true);
+    env.click(env.$('#bulk-tag-button'));
+    await env.waitFor(() => env.$('#bulk-tags-modal'), { label: 'bulk tag modal' });
+
+    const groceriesBox = env.$('#bulk-tags-modal input[data-tag-id="' + groceries + '"]');
+    const homeBox = env.$('#bulk-tags-modal input[data-tag-id="' + home + '"]');
+    expect(env.$('#bulk-tags-save').disabled).toBe(true);
+    // Initially all -> none -> all returns to initial state and disables Save.
+    env.check(homeBox, false);
+    expect(homeBox.getAttribute('data-state')).toBe('none');
+    expect(env.$('#bulk-tags-save').disabled).toBe(false);
+    env.check(homeBox, true);
+    expect(homeBox.getAttribute('data-state')).toBe('all');
+    expect(env.$('#bulk-tags-save').disabled).toBe(true);
+    // Mixed -> all -> none stays changed for both clicks.
+    env.check(groceriesBox, true);
+    expect(groceriesBox.getAttribute('data-state')).toBe('all');
+    expect(groceriesBox.checked).toBe(true);
+    expect(env.$('#bulk-tags-save').disabled).toBe(false);
+    env.check(groceriesBox, false);
+    expect(groceriesBox.getAttribute('data-state')).toBe('none');
+    expect(groceriesBox.checked).toBe(false);
+    expect(env.$('#bulk-tags-save').disabled).toBe(false);
+  });
+
+  test('bulk tag Cancel writes nothing and keeps the row selection', async () => {
+    const db = openDatabase(':memory:');
+    const groceries = await seedTag(db, 'groceries', '#198754');
+    const home = await seedTag(db, 'home', '#0d6efd');
+    const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
+    const b = await seedTransaction(db, { title: 'Two', occurredOn: '2026-03-02' });
+    await assignTag(db, a, home, 'manual');
+    await assignTag(db, b, home, 'manual');
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, a);
+    await waitRow(env, b);
+    env.check(rowCheckbox(env, a), true);
+    env.check(rowCheckbox(env, b), true);
+    const writesBefore = recordWrites(env).length;
+    env.click(env.$('#bulk-tag-button'));
+    await env.waitFor(() => env.$('#bulk-tags-modal'), { label: 'bulk tag modal' });
+    env.check(env.$('#bulk-tags-modal input[data-tag-id="' + groceries + '"]'), true);
+    env.click(env.$('#bulk-tags-cancel'));
+    await env.waitFor(() => env.$('#bulk-tags-modal') === null, { label: 'bulk tag modal canceled' });
+    expect(recordWrites(env).length).toBe(writesBefore);
+    expect(rowCheckbox(env, a).checked).toBe(true);
+    expect(rowCheckbox(env, b).checked).toBe(true);
+    expect(env.$('#bulk-tag-button').textContent.trim()).toBe('Tag selected (2)');
+  });
+
+  test('bulk tag modal with no tags shows the empty row and disables Save', async () => {
+    const db = openDatabase(':memory:');
+    const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, a);
+    env.check(rowCheckbox(env, a), true);
+    env.click(env.$('#bulk-tag-button'));
+    await env.waitFor(() => env.$('#bulk-tags-modal'), { label: 'bulk tag modal' });
+    expect(env.$('#bulk-tags-modal .modal-title').textContent.trim()).toBe('Tag 1 transaction');
+    expect(env.$('#bulk-tags-modal .modal-body').textContent).toContain('No tags defined yet.');
+    expect(env.$('#bulk-tags-modal input[data-tag-id]')).toBeNull();
+    expect(env.$('#bulk-tags-save').disabled).toBe(true);
+  });
+
+  test('bulk tag save failure shows an inline error, keeps the modal open and re-enables Save', async () => {
+    const db = openDatabase(':memory:');
+    const groceries = await seedTag(db, 'groceries', '#198754');
+    const a = await seedTransaction(db, { title: 'One', occurredOn: '2026-03-01' });
+    const env = await createEnv({ hash: '#/transactions', db });
+    await waitRow(env, a);
+    env.check(rowCheckbox(env, a), true);
+    env.click(env.$('#bulk-tag-button'));
+    await env.waitFor(() => env.$('#bulk-tags-modal'), { label: 'bulk tag modal' });
+    const box = env.$('#bulk-tags-modal input[data-tag-id="' + groceries + '"]');
+    env.check(box, true);
+    const api = env.loader.load('api');
+    const originalBatch = api.records.batch;
+    api.records.batch = function () {
+      return Promise.reject({ code: 'SAVE_FAILED', message: 'Could not save tags' });
+    };
+    try {
+      env.click(env.$('#bulk-tags-save'));
+      await env.waitFor(
+        () => env.$('#bulk-tags-alert').textContent.includes('Could not save tags'),
+        { label: 'inline bulk tag error' }
+      );
+      expect(env.$('#bulk-tags-modal')).toBeTruthy();
+      expect(env.$('#bulk-tags-save').disabled).toBe(false);
+      expect(env.$('#bulk-tags-save').textContent.trim()).toBe('Save');
+      expect(storeFor(env).get(a).tags).toEqual([]);
+    } finally {
+      api.records.batch = originalBatch;
+    }
   });
 
   test('deleting the last remaining transaction shows the empty-state row', async () => {

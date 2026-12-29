@@ -1,7 +1,7 @@
 /**
  * Pure client-side transaction queries and mutations (ports 005/009 semantics).
  */
-define(['./import', './tag-rules'], function (importUtil, tagRules) {
+define(['./import'], function (importUtil) {
   'use strict';
 
   var ALLOWED_EDIT_KEYS = { occurredOn: true, title: true, amountMinor: true };
@@ -255,55 +255,15 @@ define(['./import', './tag-rules'], function (importUtil, tagRules) {
   }
 
   /**
-   * Re-evaluate enabled rules for one transaction title, preserving manual tags.
-   * @param {Array<object>} existingTags
-   * @param {string} title
-   * @param {Array<object>} rules
-   * @param {string} [now]
-   * @returns {Array<object>}
-   */
-  function reevaluateRuleTags(existingTags, title, rules, now) {
-    var stamp = now || new Date().toISOString();
-    var compiled = tagRules.compileRules(tagRules.activeRules(rules || []));
-    var desired = [];
-    compiled.compiled.forEach(function (entry) {
-      if (entry.test(title)) {
-        var id = tagRules.ruleTagId(entry.rule);
-        if (desired.indexOf(id) === -1) desired.push(id);
-      }
-    });
-    var existing = (existingTags || []).map(function (assignment) {
-      return Object.assign({}, assignment);
-    });
-    var presentAny = {};
-    existing.forEach(function (assignment) {
-      presentAny[assignmentTagId(assignment)] = true;
-    });
-    var next = existing.filter(function (assignment) {
-      var id = assignmentTagId(assignment);
-      if (assignment.source === 'rule' && desired.indexOf(id) === -1) return false;
-      return true;
-    });
-    desired.forEach(function (tagId) {
-      if (!presentAny[tagId]) {
-        next.push({ tagId: tagId, source: 'rule', createdAt: stamp });
-        presentAny[tagId] = true;
-      }
-    });
-    return next;
-  }
-
-  /**
-   * Apply a validated edit to a transaction payload (recomputes fingerprint and
-   * rule tags).
+   * Apply a validated edit to a transaction payload (recomputes fingerprint;
+   * tags are copied unchanged).
    * @param {object} transaction
    * @param {object} input
-   * @param {Array<object>} [rules]
    * @param {string} [now]
    * @param {string} [currency] account currency to stamp on the edited record
    * @returns {Promise<object>}
    */
-  function updateTransaction(transaction, input, rules, now, currency) {
+  function updateTransaction(transaction, input, now, currency) {
     var validated = validateTransactionEdit(input);
     var nextCurrency = currency === undefined ? transaction.currency : currency;
     return importUtil
@@ -314,7 +274,9 @@ define(['./import', './tag-rules'], function (importUtil, tagRules) {
         currency: nextCurrency,
       })
       .then(function (nextFingerprint) {
-        var nextTags = reevaluateRuleTags(transaction.tags || [], validated.title, rules || [], now);
+        var nextTags = (transaction.tags || []).map(function (assignment) {
+          return Object.assign({}, assignment);
+        });
         return Object.assign({}, transaction, {
           occurredOn: validated.occurredOn,
           title: validated.title,
@@ -327,7 +289,7 @@ define(['./import', './tag-rules'], function (importUtil, tagRules) {
   }
 
   /**
-   * Replace manual tag assignments while leaving rule-sourced ones intact.
+   * Replace the transaction's entire tag set with `tagIds`.
    * @param {object} transaction
    * @param {any[]} tagIds
    * @param {Array<object>} [tags]
@@ -355,20 +317,175 @@ define(['./import', './tag-rules'], function (importUtil, tagRules) {
       });
     }
     var stamp = now || new Date().toISOString();
-    var existing = (transaction.tags || []).filter(function (assignment) {
-      return assignment.source !== 'manual';
+    var requested = {};
+    unique.forEach(function (tagId) {
+      requested[String(tagId)] = true;
     });
     var present = {};
-    existing.forEach(function (assignment) {
-      present[assignmentTagId(assignment)] = true;
+    var next = [];
+    (transaction.tags || []).forEach(function (assignment) {
+      var tagId = assignmentTagId(assignment);
+      if (!requested[String(tagId)]) return;
+      next.push(Object.assign({}, assignment));
+      present[String(tagId)] = true;
     });
     unique.forEach(function (tagId) {
-      if (!present[tagId]) {
-        existing.push({ tagId: tagId, source: 'manual', createdAt: stamp });
-        present[tagId] = true;
+      var key = String(tagId);
+      if (!present[key]) {
+        next.push({ tagId: tagId, source: 'manual', createdAt: stamp });
+        present[key] = true;
       }
     });
-    return Object.assign({}, transaction, { tags: existing });
+    return Object.assign({}, transaction, { tags: next });
+  }
+
+  /**
+   * Compute tri-state tag states across the selected transactions.
+   * @param {Array<object>} transactions
+   * @param {Array<object>} tags
+   * @returns {Array<{id: any, name: string, color: string|null, state: string, count: number}>}
+   */
+  function bulkTagStates(transactions, tags) {
+    var selected = transactions || [];
+    var total = selected.length;
+    var counts = {};
+    selected.forEach(function (tx) {
+      var seen = {};
+      (tx.tags || []).forEach(function (assignment) {
+        var tagId = assignmentTagId(assignment);
+        var key = String(tagId);
+        if (seen[key]) return;
+        seen[key] = true;
+        counts[key] = (counts[key] || 0) + 1;
+      });
+    });
+    var result = (tags || []).map(function (tag) {
+      var count = counts[String(tag.id)] || 0;
+      var state = 'mixed';
+      if (count === 0) state = 'none';
+      else if (total > 0 && count === total) state = 'all';
+      return {
+        id: tag.id,
+        name: tag.name,
+        color: tag.color === undefined ? null : tag.color,
+        state: state,
+        count: count,
+      };
+    });
+    result.sort(function (a, b) {
+      var an = String(a.name).toLowerCase();
+      var bn = String(b.name).toLowerCase();
+      if (an < bn) return -1;
+      if (an > bn) return 1;
+      var aid = String(a.id);
+      var bid = String(b.id);
+      if (aid < bid) return -1;
+      if (aid > bid) return 1;
+      return 0;
+    });
+    return result;
+  }
+
+  /**
+   * Validate bulk tag changes payload.
+   * @param {unknown} changes
+   * @returns {Array<{tagId: any, state: string}>}
+   */
+  function validateTagChanges(changes) {
+    function invalid() {
+      return txError(
+        'INVALID_TAG_CHANGES',
+        'changes must be a non-empty array of at most 100 { tagId, state } objects',
+        422
+      );
+    }
+    if (!Array.isArray(changes) || changes.length === 0 || changes.length > 100) throw invalid();
+    var seen = {};
+    var normalized = [];
+    changes.forEach(function (item) {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) throw invalid();
+      var keys = Object.keys(item);
+      if (
+        keys.length !== 2 ||
+        !Object.prototype.hasOwnProperty.call(item, 'tagId') ||
+        !Object.prototype.hasOwnProperty.call(item, 'state')
+      ) {
+        throw invalid();
+      }
+      if (!isValidId(item.tagId)) throw invalid();
+      if (item.state !== 'all' && item.state !== 'none') throw invalid();
+      var key = String(item.tagId);
+      if (seen[key]) throw invalid();
+      seen[key] = true;
+      normalized.push({ tagId: item.tagId, state: item.state });
+    });
+    return normalized;
+  }
+
+  /**
+   * Apply bulk tag state changes to selected transactions without mutation.
+   * @param {Array<object>} transactions
+   * @param {any[]} ids
+   * @param {unknown} changes
+   * @param {Array<object>} [tags]
+   * @param {string} [now]
+   * @returns {{updated: number, updatedIds: any[], missingIds: any[], updatedTransactions: Array<object>}}
+   */
+  function applyBulkTags(transactions, ids, changes, tags, now) {
+    var unique = validateBulkIds(ids);
+    var normalized = validateTagChanges(changes);
+    if (Array.isArray(tags)) {
+      normalized.forEach(function (change) {
+        var found = tags.some(function (tag) { return tag.id === change.tagId; });
+        if (!found) throw txError('TAG_NOT_FOUND', 'Tag ' + change.tagId + ' not found', 404);
+      });
+    }
+    var stamp = now || new Date().toISOString();
+    var byId = {};
+    (transactions || []).forEach(function (tx) {
+      byId[String(tx.id)] = tx;
+    });
+    var updatedIds = [];
+    var updatedTransactions = [];
+    var missingIds = [];
+    unique.forEach(function (id) {
+      var tx = byId[String(id)];
+      if (!tx) {
+        missingIds.push(id);
+        return;
+      }
+      var next = (tx.tags || []).map(function (assignment) {
+        return Object.assign({}, assignment);
+      });
+      var changed = false;
+      normalized.forEach(function (change) {
+        var key = String(change.tagId);
+        if (change.state === 'all') {
+          var has = next.some(function (assignment) {
+            return String(assignmentTagId(assignment)) === key;
+          });
+          if (!has) {
+            next.push({ tagId: change.tagId, source: 'manual', createdAt: stamp });
+            changed = true;
+          }
+        } else {
+          var before = next.length;
+          next = next.filter(function (assignment) {
+            return String(assignmentTagId(assignment)) !== key;
+          });
+          if (next.length !== before) changed = true;
+        }
+      });
+      if (!changed) return;
+      updatedIds.push(id);
+      updatedTransactions.push(Object.assign({}, tx, { tags: next }));
+    });
+    return {
+      updated: updatedIds.length,
+      updatedIds: updatedIds,
+      missingIds: missingIds,
+      updatedTransactions: updatedTransactions,
+    };
   }
 
   /**
@@ -394,15 +511,14 @@ define(['./import', './tag-rules'], function (importUtil, tagRules) {
 
   /**
    * Bulk title update (used by the client-side PII scrub), recomputing
-   * fingerprints and re-evaluating rule tags.
+   * fingerprints; tags are copied unchanged.
    * @param {Array<object>} transactions
    * @param {Array<{id: any, title: string}>} updates
-   * @param {Array<object>} [rules]
    * @param {string} [now]
    * @param {string} [currency] account currency to stamp on edited records
    * @returns {Promise<{updated: number, updatedIds: any[], missingIds: any[]}>}
    */
-  function updateTransactionTitles(transactions, updates, rules, now, currency) {
+  function updateTransactionTitles(transactions, updates, now, currency) {
     var normalized;
     try {
       normalized = validateTitleUpdates(updates);
@@ -433,7 +549,9 @@ define(['./import', './tag-rules'], function (importUtil, tagRules) {
             currency: nextCurrency,
           })
           .then(function (nextFingerprint) {
-            var nextTags = reevaluateRuleTags(current.tags || [], update.title, rules || [], now);
+            var nextTags = (current.tags || []).map(function (assignment) {
+              return Object.assign({}, assignment);
+            });
             updatedTransactions.push(
               Object.assign({}, current, {
                 title: update.title,
@@ -463,10 +581,12 @@ define(['./import', './tag-rules'], function (importUtil, tagRules) {
     validateTransactionEdit: validateTransactionEdit,
     validateBulkIds: validateBulkIds,
     validateTitleUpdates: validateTitleUpdates,
-    reevaluateRuleTags: reevaluateRuleTags,
+    validateTagChanges: validateTagChanges,
     updateTransaction: updateTransaction,
     applySetTags: applySetTags,
     setTags: applySetTags,
+    bulkTagStates: bulkTagStates,
+    applyBulkTags: applyBulkTags,
     deleteTransactions: deleteTransactions,
     updateTransactionTitles: updateTransactionTitles,
     tagsView: tagsView,

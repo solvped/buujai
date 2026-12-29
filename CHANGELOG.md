@@ -2,6 +2,18 @@
 
 All notable user-visible changes to Buujai are recorded here, newest first.
 
+## [0.4.0] - 2026-12-28 — Import-only tag rules and bulk tagging
+
+### Added
+
+- Bulk tagging on the transactions list lets you add or remove tags on selected transactions in one save, leaving tags you did not change as they are.
+
+### Changed
+
+- Tagging rules now run only during CSV import; editing, enabling, disabling, deleting or reordering rules no longer changes existing transactions, and the manual re-apply action is gone.
+- Tags applied by rules can now be removed or changed on any transaction, and title edits or redaction no longer re-tag transactions.
+- The rule form shows a read-only preview of how many existing transactions match the rule and notes that rules apply only to new imports.
+
 ## [0.3.0] - 2026-12-26 — About panel and footer links
 
 ### Added

@@ -372,7 +372,7 @@ describe('010 existing transaction scrub — local store', () => {
     expect(recordWrites(env).length).toBe(writesBefore);
   }, 20000);
 
-  test('confirm re-encrypts changed records only, clears rule tags, closes and toasts', async () => {
+  test('confirm re-encrypts changed records only, leaves tags unchanged, closes and toasts', async () => {
     const { env, tx1, sensitive } = await envWithRuleAndTransactions();
     env.click(env.$('#scrub-existing-button'));
     await env.waitFor(() => env.$('#scrub-preview-modal'), { label: 'scrub preview modal' });
@@ -392,7 +392,7 @@ describe('010 existing transaction scrub — local store', () => {
     const store = storeFor(env);
     const updated = store.get(tx1);
     expect(updated.title).toBe('Payment ***');
-    expect(updated.tags.some((a) => a.tagId === sensitive)).toBe(false);
+    expect(updated.tags).toEqual([{ tagId: sensitive, source: 'rule', createdAt: expect.any(String) }]);
     expect(store.get(tx1).fingerprint).toMatch(/^[0-9a-f]{64}$/);
     expect(toastTexts(env)).toContain('1 transaction title(s) redacted');
   }, 20000);

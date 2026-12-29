@@ -91,8 +91,8 @@ describe('020 modal autofocus — browser acceptance', () => {
     env.type(env.$('#rule-pattern'), 'REWE Markt');
     await sleep(350);
     await env.waitFor(
-      () => env.$('#rule-simulate') && /Would affect\s+1\s+transaction/.test(env.$('#rule-simulate').textContent.replace(/\s+/g, ' ')),
-      { label: 'edited rule simulate preview', timeout: 2000 }
+      () => env.$('#rule-simulate') && /Matches\s+1\s+existing transaction\./.test(env.$('#rule-simulate').textContent.replace(/\s+/g, ' ')),
+      { label: 'edited rule match preview', timeout: 2000 }
     );
     expect(env.document.activeElement).toBe(env.$('#rule-pattern'));
   });
@@ -136,6 +136,7 @@ describe('020 modal autofocus — browser acceptance', () => {
   });
 
   test('#/transactions Edit tags does not focus a checkbox and still saves tags', async () => {
+    // Rule-sourced tags are ordinary editable checkboxes (037).
     const db = openDatabase(':memory:');
     const alpha = await seedTag(db, 'alpha');
     const beta = await seedTag(db, 'beta');
@@ -147,15 +148,16 @@ describe('020 modal autofocus — browser acceptance', () => {
     env.click(env.$('tr[data-transaction-id="' + txId + '"] [data-action="edit-tags"]'));
     await env.waitFor(() => env.$('#transaction-tags-save'), { label: 'tags editor modal' });
     const modal = env.$('#transaction-tags-save').closest('.modal');
-    const disabled = modal.querySelector('input[data-tag-id="' + alpha + '"]');
+    const alphaBox = modal.querySelector('input[data-tag-id="' + alpha + '"]');
     const enabled = modal.querySelector('input[data-tag-id="' + beta + '"]');
-    expect(disabled.disabled).toBe(true);
+    expect(alphaBox.disabled).toBe(false);
+    expect(alphaBox.checked).toBe(true);
     expect(enabled.disabled).toBe(false);
     const checkboxes = Array.from(modal.querySelectorAll('input[data-tag-id]'));
     expect(checkboxes.length).toBe(2);
     expect(checkboxes.includes(env.document.activeElement)).toBe(false);
     expect(env.document.activeElement).not.toBe(enabled);
-    expect(env.document.activeElement).not.toBe(disabled);
+    expect(env.document.activeElement).not.toBe(alphaBox);
 
     env.check(enabled, true);
     env.click(env.$('#transaction-tags-save'));

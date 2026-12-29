@@ -135,7 +135,11 @@ does not change are left exactly as they are.
    - `all` — every selected transaction carries the tag → checked;
    - `none` — no selected transaction carries it → unchecked;
    - `mixed` — some do → unchecked with `indeterminate = true` and
-     `aria-checked="mixed"`.
+     `aria-checked="mixed"`. The indeterminate box uses a **tinted orange**:
+     `--buu-accent-soft-2` fill, `--buu-accent-strong` border, and an
+     `--buu-accent-strong`-coloured dash — visibly lighter/hollow compared to
+     the solid `--buu-accent` fill + white check of `all`, never Bootstrap's
+     default blue; see `docs/style-guide.md`.
 4. Clicking a tag checkbox toggles its desired state: from `all` to `none`, and
    from `none` or `mixed` to `all`. A tag is **changed** when its desired state
    (`all` or `none`) differs from its initial state; an untouched `mixed` tag
@@ -145,9 +149,10 @@ does not change are left exactly as they are.
    the tag where missing (`source: 'manual'`), `none` removes the tag wherever
    it is present (any `source`). Unchanged tags are not touched on any
    transaction.
-6. On success: close the modal, clear the selection, reload the list, and toast
-   `1 transaction updated` / `N transactions updated` (N = transactions whose
-   tags actually changed).
+6. On success: close the modal, **keep the row selection** (selected rows stay
+   checked and `#bulk-tag-button` keeps its `Tag selected (N)` label), reload
+   the list, and toast `1 transaction updated` / `N transactions updated`
+   (N = transactions whose tags actually changed).
 7. Cancel (or closing the modal) writes nothing and keeps the selection.
 8. Failure: show the error inline in `#bulk-tags-alert` (`.alert.alert-danger`),
    keep the modal open and re-enable Save.
@@ -301,9 +306,23 @@ media query.
   transactions table and row "⋯" menu are unchanged; this spec only adds the
   toolbar button and its modal. No page-level horizontal scroll at any width;
   the transactions table remains `app-stack-table` on phone/narrow (`036`).
-- **Accessibility:** bulk tag checkboxes keep a real `<label for>` with the tag
-  chip text; `mixed` sets `indeterminate` and `aria-checked="mixed"`; `all`
-  sets `checked`; `none` sets `aria-checked="false"`. Modal autofocus uses
+- **Accessibility & tri-state colour:** bulk tag checkboxes keep a real
+  `<label for>` with the tag chip text; `mixed` sets `indeterminate` and
+  `aria-checked="mixed"`; `all` sets `checked`; `none` sets
+  `aria-checked="false"`. `app.css` styles
+  `.form-check-input[type="checkbox"]:indeterminate` as the **tinted orange**
+  partial state (Bootstrap's selector is more specific than the existing
+  `.form-check-input:checked` override):
+  - `background-color: var(--buu-accent-soft-2)`,
+  - `border-color: var(--buu-accent-strong)`,
+  - `--bs-form-check-bg-image` overridden with the same 20×20 dash SVG as
+    Bootstrap but stroke matching `--buu-accent-strong` (`%23c94812` in the
+    default light theme; `%23f06a2e` under
+    `[data-bs-theme="dark"] .form-check-input[type="checkbox"]:indeterminate`).
+  `:checked` stays solid `var(--buu-accent)` with the white check. The two
+  states are therefore distinguishable at a glance (solid orange = all
+  selected have the tag; tinted box with orange dash = mixed), while using one
+  accent hue. Modal autofocus uses
   `modalFocus.show(modal, modalEl)` (checkbox-only modal → no-op, like the
   transaction tags editor).
 
@@ -329,10 +348,11 @@ media query.
 | `js/components/bulk-tags-modal.js` (new) | Renders `bulk-tags-modal.hbs`, tracks initial/desired state per tag, toggles tri-state, calls `applyBulkTags` + `store.saveMany('transaction', updatedTransactions)`, toasts, reports success/error |
 | `js/components/tag-chips.js` | Drop `ruleSource` |
 | `js/views/rules.js` | Drop reapply dialog/`onApplied`; toasts `Rule saved` / `Rule enabled` / `Rule disabled` / `Rule deleted` |
-| `js/views/transactions.js` | Wire `#bulk-tag-button` (disabled/count in `updateSelectionUi`), open `bulk-tags-modal`, clear selection on success, reload list |
+| `js/views/transactions.js` | Wire `#bulk-tag-button` (disabled/count in `updateSelectionUi`), open `bulk-tags-modal`, keep selection on success, reload list |
 | `js/components/transaction-actions.js` | Call `updateTransaction` without rules |
 | `js/views/privacy.js` | Call `updateTransactionTitles` without rules |
 | `js/components/reapply-dialog.js` | Delete |
+| `css/app.css` | Add `.form-check-input[type="checkbox"]:indeterminate` tinted-orange fill (`--buu-accent-soft-2`), accent border and matching dash (`--buu-accent-strong`, per-theme SVG stroke) so mixed differs from solid-orange checked and is never Bootstrap blue |
 
 ## Edge cases
 
@@ -348,6 +368,13 @@ media query.
   elsewhere) → reported in `missingIds`, other rows still update.
 - Bulk save with an unchanged change list (all tags reverted) → Save disabled,
   nothing written.
+- Bulk save success keeps the row selection after the list reloads; the
+  selected rows stay checked and `#bulk-tag-button` keeps `Tag selected (N)`
+  so a second bulk operation (e.g. adding another tag) does not require
+  reselecting.
+- Bulk modal `mixed` checkbox renders tinted orange (soft fill, accent border
+  and dash), clearly distinct from the solid-orange `all` checkbox and never
+  Bootstrap blue (see §Accessibility & tri-state colour).
 - Rule preview with an invalid regex/flags/pattern → inline validation error,
   no crash, no write.
 - Rule preview with no transactions → `Matches 0 existing transactions.`
@@ -468,10 +495,13 @@ media query.
       `home` is checked with `data-state="all"`, and `#bulk-tags-save` is
       disabled.
 - [ ] `[browser]` Given the modal above, when only `groceries` is clicked to
-      checked and Save clicked, then both transactions gain `groceries`
-      (`source: 'manual'` where added), `travel` stays absent on both, the
-      selection clears, the list reloads with the new chips, and a toast reads
-      `2 transactions updated`.
+      checked and Save clicked, then the transaction without `groceries` gains
+      it with `source: 'manual'` and the one that already had it keeps its
+      `source: 'rule'` assignment, `travel` stays absent on both, the row
+      selection is kept (both row checkboxes stay checked and
+      `#bulk-tag-button` reads `Tag selected (2)`), the list reloads with the
+      new chips, and a toast reads `1 transaction updated` (only the changed
+      transaction is counted).
 - [ ] `[browser]` Given a checked tag whose assignments include `source:
       'rule'` and `source: 'manual'`, when it is toggled to unchecked and
       saved, then both transactions lose that tag.
@@ -485,6 +515,11 @@ media query.
 - [ ] `[browser]` Given a bulk save, then every write goes through the `api`
       module to `/api/records/*` or `/api/records/batch` and only changed
       transactions are written.
+- [ ] `[browser]` Given the bulk modal's `mixed` checkbox, then `indeterminate`
+      is `true`, `aria-checked` is `mixed`, and `app.css` styles the
+      indeterminate checkbox with tinted-orange `--buu-accent-soft-2` fill,
+      `--buu-accent-strong` border and accent stroke (distinct from `:checked`
+      `--buu-accent`; the Bootstrap blue override is replaced).
 - [ ] `[unit]` Given `templates/bulk-tags-modal.hbs`, then its `.modal-dialog`
       class list contains `modal-dialog-centered`, `modal-dialog-scrollable`
       and `modal-fullscreen-sm-down` (satisfies the `036` template test).
@@ -499,7 +534,10 @@ media query.
       tall, the modal fills the viewport (`width` = viewport width, `top` = 0)
       with a scrollable `.modal-body` (content taller than the body),
       `#bulk-tags-save` is reachable without horizontal scrolling and its
-      bounding box is at least 44px tall, and there are no page or console
+      bounding box is at least 44px tall, the modal's mixed tag checkbox has
+      the computed `--buu-accent-soft-2` fill and `--buu-accent-strong` border
+      (different from the checked tag checkbox's `--buu-accent` fill, and not
+      Bootstrap blue `rgb(13, 110, 253)`), and there are no page or console
       errors.
 
 ## Task breakdown
@@ -527,7 +565,7 @@ media query.
    `transaction-tags-editor.hbs`.
 7. **Bulk tagging.** Add `bulk-tags-modal.hbs` (with the `036` modal classes)
    + `components/bulk-tags-modal.js`; add `#bulk-tag-button` and wiring in
-   `views/transactions.js` (`updateSelectionUi`, open modal, clear selection,
+   `views/transactions.js` (`updateSelectionUi`, open modal, keep selection,
    reload, toast). `transactions-list.hbs` also receives the `036` stacked-table
    / row-menu changes; keep `#bulk-tag-button` in the card-head `.app-toolbar`
    left of `#bulk-delete-button`. `036`'s template list mentions

@@ -42,7 +42,7 @@ define([
     /** @type {Record<string, string>} */
     var selected = {};
     (transaction.tags || []).forEach(function (tag) {
-      selected[tag.id] = tag.source;
+      selected[tag.id] = true;
     });
     var view = {
       title: transaction.title,
@@ -52,7 +52,6 @@ define([
           name: tag.name,
           color: tag.color,
           checked: !!selected[tag.id],
-          ruleSource: selected[tag.id] === 'rule',
         };
       }),
     };

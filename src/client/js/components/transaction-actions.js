@@ -91,7 +91,6 @@ define([
       addSpinner(submit);
 
       var current = store.get(transaction.id);
-      var rules = store.getAll('tag_rule');
       if (!current) {
         editBusy = false;
         if (submit) submit.disabled = false;
@@ -106,7 +105,6 @@ define([
             title: titleValue.trim(),
             amountMinor: parsed.minor,
           },
-          rules,
           new Date().toISOString(),
           currency
         )

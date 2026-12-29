@@ -1,5 +1,5 @@
 /**
- * Rule form modal with a debounced local simulate preview.
+ * Rule form modal with a debounced local read-only match preview.
  */
 define([
   '../util/debounce',
@@ -8,7 +8,6 @@ define([
   'bootstrap',
   'hbs!templates/rule-form',
   'hbs!templates/rule-simulate-panel',
-  'hbs!templates/partials/diff-summary',
 ], function (debounce, ruleActions, modalFocus, bootstrap, formTpl, simulateTpl) {
   'use strict';
 
@@ -72,14 +71,17 @@ define([
 
     function runSimulate() {
       var payload = readForm();
-      var change = isEdit
-        ? { op: 'update', rule: Object.assign({ id: rule.id }, payload) }
-        : { op: 'create', rule: payload };
       simulateBox.innerHTML = simulateTpl({ busy: true });
       ruleActions
-        .simulate(change, 5)
-        .then(function (summary) {
-          simulateBox.innerHTML = simulateTpl({ summary: summary });
+        .previewRule(payload, isEdit ? rule.id : null)
+        .then(function (preview) {
+          simulateBox.innerHTML = simulateTpl({
+            preview: {
+              enabled: preview.enabled,
+              matchCount: preview.matchCount,
+              unit: preview.matchCount === 1 ? 'transaction' : 'transactions',
+            },
+          });
         })
         .catch(function (err) {
           simulateBox.innerHTML = simulateTpl({ error: { message: err.message } });
