@@ -11,6 +11,7 @@ import { createEnv } from './env.js';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const HANDLEBARS = require(path.join(ROOT, 'src/client/vendor/handlebars.min.js'));
+const CURRENT_VERSION = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 const OTHER_UA =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
@@ -24,7 +25,7 @@ async function sessionsDb() {
 
 function settingsEnv(opts) {
   var seen = {};
-  seen['buujai.seenRelease.v1.' + opts.userId] = '0.4.0';
+  seen['buujai.seenRelease.v1.' + opts.userId] = CURRENT_VERSION;
   return createEnv({
     width: opts.width,
     hash: '#/settings',

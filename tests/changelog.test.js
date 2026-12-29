@@ -45,48 +45,48 @@ function isValidDate(value) {
 }
 
 describe('032 CHANGELOG.md/version guard', () => {
-  test('package.json has a valid MAJOR.MINOR.PATCH version', () => {
-    expect(pkg.version).toMatch(VERSION_RE);
-  });
+  test('root CHANGELOG.md parses, matches package.json.version and obeys the changelog rules', () => {
+    expect(pkg.version, 'package.json version must be MAJOR.MINOR.PATCH').toMatch(VERSION_RE);
 
-  test('root CHANGELOG.md parses with util/release and has a heading and intro', () => {
-    expect(raw.startsWith('# Changelog\n')).toBe(true);
-    expect(raw).toContain('All notable user-visible changes to Buujai are recorded here, newest first.');
+    expect(raw.startsWith('# Changelog\n'), 'CHANGELOG.md must start with "# Changelog"').toBe(true);
+    expect(raw, 'CHANGELOG.md must contain its intro sentence').toContain(
+      'All notable user-visible changes to Buujai are recorded here, newest first.'
+    );
+
     const parsed = release.parseChangelog(raw);
-    expect(parsed).not.toBeNull();
-    expect(Array.isArray(parsed.releases)).toBe(true);
-    expect(parsed.releases.length).toBeGreaterThan(0);
-  });
+    expect(parsed, 'CHANGELOG.md must parse with util/release').not.toBeNull();
+    expect(Array.isArray(parsed.releases), 'parsed releases must be an array').toBe(true);
+    expect(parsed.releases.length, 'CHANGELOG.md must contain at least one release').toBeGreaterThan(0);
+    expect(
+      parsed.releases[0].version,
+      'top CHANGELOG.md version must equal package.json.version'
+    ).toBe(pkg.version);
 
-  test('top changelog version equals package.json version', () => {
-    const parsed = release.parseChangelog(raw);
-    expect(parsed.releases[0].version).toBe(pkg.version);
-  });
-
-  test('raw release headings are strictly descending newest-first in file order', () => {
     const lines = raw.replace(/\r\n/g, '\n').split('\n');
-    const versions = [];
+    const headingVersions = [];
     for (const line of lines) {
       if (!line.startsWith('## ')) continue;
       const match = RELEASE_HEADING_RE.exec(line);
-      expect(match, `release heading: ${line}`).not.toBeNull();
-      versions.push(match[1]);
+      expect(match, `invalid release heading: ${line}`).not.toBeNull();
+      headingVersions.push(match[1]);
     }
-    expect(versions.length).toBeGreaterThan(0);
-    for (let i = 1; i < versions.length; i++) {
-      expect(compareNumeric(versions[i - 1], versions[i])).toBeGreaterThan(0);
+    expect(headingVersions.length, 'CHANGELOG.md must contain release headings').toBeGreaterThan(0);
+    for (let i = 1; i < headingVersions.length; i++) {
+      expect(
+        compareNumeric(headingVersions[i - 1], headingVersions[i]),
+        `releases must be strictly descending newest-first: ${headingVersions[i - 1]} before ${headingVersions[i]}`
+      ).toBeGreaterThan(0);
     }
-    const parsed = release.parseChangelog(raw);
-    expect(versions).toEqual(parsed.releases.map((entry) => entry.version));
-  });
+    expect(
+      headingVersions,
+      'release headings must match parsed releases in file order'
+    ).toEqual(parsed.releases.map((entry) => entry.version));
 
-  test('file omits empty sections and bullets satisfy the authoring style', () => {
-    const lines = raw.replace(/\r\n/g, '\n').split('\n');
     const emptySections = [];
+    const bullets = [];
     let inRelease = false;
     let currentSection = null;
     let sectionBullets = 0;
-    const bullets = [];
 
     function finishSection() {
       if (currentSection && sectionBullets === 0) emptySections.push(currentSection);
@@ -114,22 +114,23 @@ describe('032 CHANGELOG.md/version guard', () => {
     }
     finishSection();
 
-    expect(emptySections).toEqual([]);
-    expect(bullets.length).toBeGreaterThan(0);
+    expect(emptySections, 'empty sections must be omitted').toEqual([]);
+    expect(bullets.length, 'CHANGELOG.md must contain bullet entries').toBeGreaterThan(0);
     for (const text of bullets) {
-      expect(text).toMatch(/^[A-Z]/);
-      expect(text).toMatch(/\.$/);
-      expect(text).not.toMatch(/<\/?[a-z][^>]*>/i);
-      expect(text).not.toMatch(/\[[^\]]+\]\([^)]+\)/);
-      expect(text).not.toMatch(/[*_`]/);
+      expect(text, `bullet must start with a capital letter: ${text}`).toMatch(/^[A-Z]/);
+      expect(text, `bullet must end with a period: ${text}`).toMatch(/\.$/);
+      expect(text, `bullet must not contain HTML: ${text}`).not.toMatch(/<\/?[a-z][^>]*>/i);
+      expect(text, `bullet must not contain Markdown links: ${text}`).not.toMatch(
+        /\[[^\]]+\]\([^)]+\)/
+      );
+      expect(text, `bullet must not contain Markdown emphasis or code: ${text}`).not.toMatch(
+        /[*_`]/
+      );
     }
-  });
 
-  test('normalized entries are valid, unique and have the expected shape', () => {
-    const parsed = release.parseChangelog(raw);
     const seen = new Set();
     for (const entry of parsed.releases) {
-      expect(Object.keys(entry).sort()).toEqual([
+      expect(Object.keys(entry).sort(), `release ${entry.version} shape`).toEqual([
         'added',
         'changed',
         'date',
@@ -137,27 +138,38 @@ describe('032 CHANGELOG.md/version guard', () => {
         'security',
         'version',
       ]);
-      expect(entry.version).toMatch(VERSION_RE);
-      expect(seen.has(entry.version)).toBe(false);
+      expect(entry.version, 'release version format').toMatch(VERSION_RE);
+      expect(seen.has(entry.version), `duplicate release version: ${entry.version}`).toBe(false);
       seen.add(entry.version);
-      expect(typeof entry.date).toBe('string');
-      expect(isValidDate(entry.date)).toBe(true);
+      expect(
+        isValidDate(entry.date),
+        `release ${entry.version} has an invalid date: ${entry.date}`
+      ).toBe(true);
 
       let nonEmpty = 0;
       for (const section of SECTIONS) {
-        expect(Array.isArray(entry[section]), `${entry.version} ${section}`).toBe(true);
+        expect(Array.isArray(entry[section]), `${entry.version} ${section} must be an array`).toBe(
+          true
+        );
         for (const item of entry[section]) {
-          expect(typeof item).toBe('string');
-          expect(item.trim().length).toBeGreaterThan(0);
+          expect(typeof item, `${entry.version} ${section} entry must be a string`).toBe('string');
+          expect(
+            item.trim().length,
+            `${entry.version} ${section} entry must be non-empty`
+          ).toBeGreaterThan(0);
         }
         if (entry[section].length > 0) nonEmpty++;
       }
-      expect(nonEmpty).toBeGreaterThan(0);
+      expect(nonEmpty, `release ${entry.version} must have at least one section`).toBeGreaterThan(0);
     }
-  });
 
-  test('old changelog locations no longer exist', () => {
-    expect(existsSync(path.join(ROOT, 'src/client/changelog.json'))).toBe(false);
-    expect(existsSync(path.join(ROOT, 'src/client/CHANGELOG.md'))).toBe(false);
+    expect(
+      existsSync(path.join(ROOT, 'src/client/changelog.json')),
+      'src/client/changelog.json must no longer exist'
+    ).toBe(false);
+    expect(
+      existsSync(path.join(ROOT, 'src/client/CHANGELOG.md')),
+      'src/client/CHANGELOG.md must no longer exist'
+    ).toBe(false);
   });
 });

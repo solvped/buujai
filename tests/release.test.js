@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import path from 'node:path';
-import { readFileSync } from 'node:fs';
 import { createAmdLoader } from './browser/amd.js';
 
 const ROOT = path.resolve(import.meta.dir, '..');
@@ -94,23 +93,6 @@ describe('032 util/release', () => {
       '0.2.0',
       '0.1.0',
     ]);
-  });
-
-  test('parseChangelog parses the committed Markdown file into the normalized shape', () => {
-    const raw = readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
-    const parsed = release.parseChangelog(raw);
-    expect(parsed).not.toBeNull();
-    expect(parsed.releases.length).toBeGreaterThan(0);
-    expect(parsed.releases[0].version).toBe(release.latestVersion(parsed.releases));
-    expect(parsed.releases[0].version).toBe('0.4.0');
-    expect(parsed.releases[0].added.length).toBe(7);
-    expect(parsed.releases[0].changed.length).toBe(8);
-    expect(parsed.releases[0].fixed.length).toBe(2);
-    expect(parsed.releases[1].version).toBe('0.3.0');
-    expect(parsed.releases[1].added.length).toBe(2);
-    expect(parsed.releases[1].changed.length).toBe(3);
-    expect(parsed.releases[2].version).toBe('0.2.0');
-    expect(parsed.releases[2].added.length).toBe(3);
   });
 
   test('parseChangelog normalizes omitted sections to arrays, ignores preamble, and sorts newest-first', () => {

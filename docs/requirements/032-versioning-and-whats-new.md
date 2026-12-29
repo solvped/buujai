@@ -209,6 +209,9 @@ templates `whats-new-modal.hbs`, `update-banner.hbs`. All text is escaped
   file order, omit empty sections and satisfy the authoring constraints
   (single-line bullets, valid headings/date, no release title;
   `src/client/changelog.json` and `src/client/CHANGELOG.md` no longer exist).
+  Covered by **one** consolidated guard in `tests/changelog.test.js`;
+  `tests/release.test.js` keeps only synthetic parser/compare/storage tests
+  (no committed-CHANGELOG counts or hardcoded release versions).
 - [ ] `[unit]` The Markdown parser rejects malformed input: bad release
   heading/date, a release title after the date, unknown or duplicate section
   heading, bullet before a section, wrapped/continuation line, empty release,
@@ -233,6 +236,15 @@ templates `whats-new-modal.hbs`, `update-banner.hbs`. All text is escaped
 
 `tests/browser/release-notes.ui.test.js`. No `[e2e]`, `[browser-manual]` or
 `[bench]` criteria.
+
+**Test-strategy refinement (release-bump brittleness):** browser/unit tests
+must not hardcode the current/previous release version, release counts or
+dates. Derive them from `package.json.version` and the parsed root
+`CHANGELOG.md` (via `util/release`) so preparing a release never requires test
+edits. Synthetic update-banner/rollback versions in fixtures must be
+obviously newer/older than any real release (e.g. `99.0.0`/`0.0.1`) rather
+than the next plausible version. The release-notes UI behavior coverage stays
+as-is; only the expectations become derived.
 
 ## Task breakdown
 

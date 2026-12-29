@@ -1,15 +1,35 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createInvite } from '../../src/server/services/accounts.js';
 import { hashPassword } from '../../src/server/services/auth.js';
 import { seedUser } from '../helpers/auth.js';
+import { createAmdLoader } from './amd.js';
 import { createEnv, sleep } from './env.js';
+
+const ROOT = path.resolve(import.meta.dir, '../..');
+const loader = createAmdLoader({
+  jsDir: path.join(ROOT, 'src/client/js'),
+  templatesDir: path.join(ROOT, 'src/client/templates'),
+  handlebars: { compile() { throw new Error('templates not needed'); } },
+});
+const release = loader.load('util/release');
+const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const parsedChangelog = release.parseChangelog(readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8'));
+if (!parsedChangelog || parsedChangelog.releases.length < 2) {
+  throw new Error('CHANGELOG.md must parse and contain at least two releases');
+}
+const RELEASES = parsedChangelog.releases;
+const CURRENT_VERSION = pkg.version;
+const LATEST_RELEASE = RELEASES[0];
+const PREVIOUS_VERSION = RELEASES[1].version;
+const EXPECTED_VERSIONS = RELEASES.map((entry) => entry.version);
+const EXPECTED_HEADS = RELEASES.map((entry) => ['v' + entry.version, entry.date]);
 
 const EMAIL = 'reader@example.com';
 const PASSWORD = 'test-passphrase-2026';
 const SEEN_PREFIX = 'buujai.seenRelease.v1.';
-const CURRENT_VERSION = '0.4.0';
-const PREVIOUS_VERSION = '0.3.0';
 
 function seenKey(userId) {
   return SEEN_PREFIX + userId;
@@ -59,10 +79,14 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
       label: 'whats-new modal after older stored version',
     });
     expect(modal.querySelectorAll('.app-whats-new-release')).toHaveLength(1);
-    const release = modal.querySelector('[data-release-version="0.4.0"]');
-    expect(release).toBeTruthy();
-    expect(release.querySelector('.app-whats-new-version').textContent.trim()).toBe('v0.4.0');
-    expect(release.querySelector('.app-whats-new-date').textContent.trim()).toBe('2026-12-29');
+    const releaseEl = modal.querySelector('[data-release-version="' + CURRENT_VERSION + '"]');
+    expect(releaseEl).toBeTruthy();
+    expect(releaseEl.querySelector('.app-whats-new-version').textContent.trim()).toBe(
+      'v' + CURRENT_VERSION
+    );
+    expect(releaseEl.querySelector('.app-whats-new-date').textContent.trim()).toBe(
+      LATEST_RELEASE.date
+    );
     expect(modal.querySelector('.app-whats-new-title')).toBeNull();
     expect(modal.textContent).not.toContain('Mobile layout, transaction comments and import wizard');
 
@@ -143,7 +167,7 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
       label: 'whats-new after recovery kit closes',
       timeout: 8000,
     });
-    expect(modal.textContent).toContain('v0.4.0');
+    expect(modal.textContent).toContain('v' + CURRENT_VERSION);
   }, 40000);
 
   test('different session.version shows #update-banner; dismiss hides it; further version shows again; reload only on click', async () => {
@@ -165,7 +189,7 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
 
     const api = env.loader.load('api');
     const originalGet = api.session.get;
-    let serverVersion = '0.5.0';
+    let serverVersion = '99.0.0';
     api.session.get = function () {
       return originalGet().then(function (data) {
         data.version = serverVersion;
@@ -191,7 +215,7 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
     expect(env.$('#update-banner')).toBeNull();
     expect(reloadCalls).toBe(0);
 
-    serverVersion = '0.5.1';
+    serverVersion = '99.0.1';
     env.window.dispatchEvent(new env.window.Event('focus'));
     const nextBanner = await env.waitFor(() => env.$('#update-banner'), {
       label: 'banner for further version',
@@ -220,21 +244,15 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
       label: 'whats-new modal from footer trigger',
     });
     const releases = Array.from(modal.querySelectorAll('.app-whats-new-release'));
-    expect(releases.map((el) => el.getAttribute('data-release-version'))).toEqual([
-      CURRENT_VERSION,
-      PREVIOUS_VERSION,
-      '0.2.0',
-    ]);
+    expect(releases.map((el) => el.getAttribute('data-release-version'))).toEqual(
+      EXPECTED_VERSIONS
+    );
     expect(modal.querySelector('.app-whats-new-title')).toBeNull();
     const heads = releases.map((el) => [
       el.querySelector('.app-whats-new-version').textContent.trim(),
       el.querySelector('.app-whats-new-date').textContent.trim(),
     ]);
-    expect(heads).toEqual([
-      ['v0.4.0', '2026-12-29'],
-      ['v0.3.0', '2026-12-26'],
-      ['v0.2.0', '2026-12-26'],
-    ]);
+    expect(heads).toEqual(EXPECTED_HEADS);
 
     env.click(modal.querySelector('.btn-close'));
     await env.waitFor(() => env.$('#whats-new-modal') === null, { label: 'whats-new closed' });
@@ -257,7 +275,7 @@ describe('032 versioning and What\'s new — browser acceptance', () => {
     const originalGet = api.session.get;
     api.session.get = function () {
       return originalGet().then(function (data) {
-        data.version = '0.1.0';
+        data.version = '0.0.1';
         return data;
       });
     };

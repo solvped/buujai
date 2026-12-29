@@ -1,14 +1,27 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openDatabase } from '../../src/server/db/index.js';
 import { hashPassword } from '../../src/server/services/auth.js';
 import { seedUser } from '../helpers/auth.js';
+import { createAmdLoader } from './amd.js';
 import { createEnv, sleep } from './env.js';
 
 const ROOT = new URL('../../', import.meta.url);
+const ROOT_PATH = fileURLToPath(ROOT);
 const pkg = JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8'));
 const manifest = JSON.parse(readFileSync(new URL('src/client/licenses/manifest.json', ROOT), 'utf8'));
 const CURRENT_VERSION = pkg.version;
+const loader = createAmdLoader({
+  jsDir: path.join(ROOT_PATH, 'src/client/js'),
+  templatesDir: path.join(ROOT_PATH, 'src/client/templates'),
+  handlebars: { compile() { throw new Error('templates not needed'); } },
+});
+const release = loader.load('util/release');
+const parsedChangelog = release.parseChangelog(readFileSync(new URL('CHANGELOG.md', ROOT), 'utf8'));
+if (!parsedChangelog) throw new Error('CHANGELOG.md must parse with util/release');
+const RELEASE_VERSIONS = parsedChangelog.releases.map((entry) => entry.version);
 const EMAIL = 'about@example.com';
 const PASSWORD = 'test-passphrase-2026';
 const SEEN_PREFIX = 'buujai.seenRelease.v1.';
@@ -293,7 +306,7 @@ describe('035 About panel and footer links — browser acceptance', () => {
     const versions = Array.from(modal.querySelectorAll('.app-whats-new-release')).map((el) =>
       el.getAttribute('data-release-version')
     );
-    expect(versions).toEqual([CURRENT_VERSION, '0.3.0', '0.2.0']);
+    expect(versions).toEqual(RELEASE_VERSIONS);
     env.click(modal.querySelector('#whats-new-close'));
     await env.waitFor(() => env.$('#whats-new-modal') === null, { label: 'signed-out whats new closed' });
     expect(Object.keys(env.localStorage).sort()).toEqual(beforeKeys);
