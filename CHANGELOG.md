@@ -2,6 +2,13 @@
 
 All notable user-visible changes to Buujai are recorded here, newest first.
 
+## [0.4.2] - 2026-12-29
+
+### Fixed
+
+- On phones, pages no longer move sideways and the scrollbar now sits at the right edge of the screen.
+- On phones, the bottom navigation icons now sit at the bottom of the bar instead of floating above an empty strip.
+
 ## [0.4.1] - 2026-12-29
 
 ### Fixed
