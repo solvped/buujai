@@ -13,13 +13,17 @@
 > width), `006`, `031` (account-settings screenshot assertion), `AGENTS.md`,
 > `docs/style-guide.md`.
 > Amended by: `039-mobile-interactions-and-layout-fixes.md` — supersedes:
-> phone-only popup menu range (now `≤ 767.98px`; `576–767.98px` shows the "⋯"
+> phone-only popup menu range (now `≤ 1000px`; `576–1000px` shows the "⋯"
 > toggle, phone hides it visually with `:focus-visible` reveal); hold/long-press
-> opens the row popup at `≤ 767.98px`; stacked wrappers use
+> opens the row popup at `≤ 1000px`; stacked wrappers use
 > `app-stack-responsive` with `overflow: visible`; hover/selected colors
-> (neutral hover, accent selected); rules/redaction compact card labels and
-> hidden Enabled switch; compact-tier breakpoint (`768–1279.98px` 64px rail,
-> `≥ 1280px` sidebar + text row buttons); phone month rows use short labels.
+> (neutral hover on the card only, stacked cells reset `box-shadow`, accent
+> selected); rules/redaction compact card labels and the entire Enabled cell
+> hidden in stacked cards; breakpoints (`≤ 1499.98px` 64px rail, `≥ 1500px`
+> sidebar + text row buttons; `≤ 1000px` stacked cards, `1001–1499.98px` tables
+> + icon buttons); phone stacked actions cell absolute (amounts flush right);
+> monthly overview transaction rows match the Transactions page spacing; phone
+> month rows use short labels.
 > Amended by: `039-mobile-interactions-and-layout-fixes.md` — the full raw user
 > agent is also available in `#session-details-modal`, opened from the
 > session's browser-name button (`data-action="session-details"`); the `title`

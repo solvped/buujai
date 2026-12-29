@@ -97,16 +97,18 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   fixed bottom tab bar (six **icon-only** tabs, `.app-nav-label` hidden,
   brand hidden), full-width content, compact stacked row cards, hold/long-press
   a row opens its action **popup** (the "⋯" toggle is visually hidden but
-  keyboard-focusable), full-screen scrollable modals, stacked full-width
-  filter controls, reduced chart heights, toasts above the tab bar;
-  `576–767.98px` **narrow**: 64px left icon rail, compact stacked row cards,
-  visible "⋯" popup toggle + hold, sticky topbar; `768–1279.98px` **compact**:
-  64px icon rail, normal tables, icon-only row buttons; `≥ 1280px` **desktop**:
-  248px sidebar, text row buttons. Footer links `#nav-footer-links` live in the
-  account dropdown (`.app-account-footer-item`) on **all** widths (sidebar/rail
-  has none). `.app-user-email` hidden `≤ 767.98px`, content single column, no
-  page-level horizontal scroll at any width (only the import preview table
-  scrolls inside `.table-responsive`).
+  keyboard-focusable), actions cell absolutely positioned top-right (no
+  reserved column; amounts flush right), full-screen scrollable modals,
+  stacked full-width filter controls, reduced chart heights, toasts above the
+  tab bar; `576–1000px` **narrow**: 64px left icon rail, compact stacked row
+  cards, visible "⋯" popup toggle + hold, sticky topbar;
+  `1001–1499.98px` **compact**: 64px icon rail, normal tables, icon-only row
+  buttons; `≥ 1500px` **desktop**: 248px sidebar, text row buttons. Footer
+  links `#nav-footer-links` live in the account dropdown
+  (`.app-account-footer-item`) on **all** widths (sidebar/rail has none).
+  `.app-user-email` hidden `≤ 1000px`, content single column, no page-level
+  horizontal scroll at any width (only the import preview table scrolls inside
+  `.table-responsive`).
 
 ## 4. Components
 
@@ -133,17 +135,17 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   holding the `.btn-group`). Commands carry `data-action`, `title`,
   `aria-label`, an icon `.app-action-icon` and a single
   `<span class="app-action-label">` holding the exact label text.
-  `≥ 1280px` shows text only; `768–1279.98px` shows icons only (pencil Edit,
+  `≥ 1500px` shows text only; `1001–1499.98px` shows icons only (pencil Edit,
   tag Edit tags, trash Delete/Remove, chevrons Move up/down, merge, unlink
-  Forget device, logout Sign out) with 44×44 targets; `≤ 767.98px` uses the
+  Forget device, logout Sign out) with 44×44 targets; `≤ 1000px` uses the
   **popup** mode (no `data-bs-display="static"`): the "⋯" toggle opens a
   floating popup anchored to the toggle with full-width icon+label menu rows
-  (44px tall); the toggle is visible at `576–767.98px` and visually hidden
-  (keyboard `:focus-visible` reveal) on phones; holding a stacked row for
-  500ms (touch or left mouse) also opens that row's popup and suppresses the
-  native context menu. Destructive actions stay last and destructive styling
-  is red text on a transparent menu item. Never duplicate the action buttons or
-  split them across two DOM groups.
+  (44px tall) and a clear accent hover/focus background; the toggle is visible
+  at `576–1000px` and visually hidden (keyboard `:focus-visible` reveal) on
+  phones; holding a stacked row for 500ms (touch or left mouse) also opens
+  that row's popup and suppresses the native context menu. Destructive actions
+  stay last and destructive styling is red text on a transparent menu item.
+  Never duplicate the action buttons or split them across two DOM groups.
 - **Touch targets:** every icon-only control, row-menu item, nav tab, footer
   icon in the account menu, pagination button and modal footer button is at
   least 44px in one dimension at the tiers above.
@@ -178,22 +180,25 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   sessions, passkeys) carry class `app-stack-table` plus per-table
   `app-cell-*` classes and `data-label` on body data cells; their
   `.table-responsive` wrapper carries `app-stack-responsive` (`overflow:
-  visible` at `≤ 767.98px` so dropdown popups are not clipped). At
-  `≤ 767.98px` CSS hides `thead` and renders each `tbody tr` as a compact
-  content-driven CSS grid card: transactions show title + amount on line 1
-  with date and tag chips below; tags show the colour dot + name with a
-  `statsLabel` subline; rules show `Tag:`/`Match:`/`Enabled:` labels with
-  `Pattern:` below (the Enabled switch is hidden on stacked cards and shown as
-  `Enabled: Yes/No` text); redaction rules show `Match:`/`Pattern:`/
-  `Replacement:` labels; sessions/passkeys show the name (`browserLabel` for
-  sessions) with muted date sublines; the "⋯" row toggle sits top-right (hold
-  also opens the popup). Hover highlights the whole card with neutral
-  `--buu-surface-hover`; selected cards use `--buu-accent-soft` + accent
-  border. Empty `td[colspan]` rows render centred as borderless cards and
-  never highlight. Do not duplicate row markup for mobile. Data-dense tables
-  (import header candidates, import preview) are **not** stacked — they keep
-  `.table-responsive` horizontal scrolling. Any new list table follows the
-  `app-stack-table` contract and the grids in `038`/`039`.
+  visible` at `≤ 1000px` so dropdown popups are not clipped). At `≤ 1000px`
+  CSS hides `thead` and renders each `tbody tr` as a compact content-driven CSS
+  grid card: transactions show title + amount on line 1 with date and tag
+  chips below; tags show the colour dot + name with a `statsLabel` subline;
+  rules show `Tag:`/`Match:`/`Pattern:` labels with the Enabled cell hidden
+  entirely; redaction rules show `Match:`/`Pattern:`/`Replacement:` labels;
+  sessions/passkeys show the name (`browserLabel` for sessions) with muted
+  date sublines; the "⋯" row toggle sits top-right (hold also opens the popup;
+  on phones the actions cell is absolutely positioned so amounts align flush
+  right). Hover highlights only the card `tr` with neutral
+  `--buu-surface-hover`; cells reset `box-shadow` (no dark label/amount/date
+  highlight); selected cards use `--buu-accent-soft` + accent border. Monthly
+  overview transaction rows match the Transactions page card spacing
+  (`.app-stack-table.table-sm` cell padding reset). Empty `td[colspan]` rows
+  render centred as borderless cards and never highlight. Do not duplicate row
+  markup for mobile. Data-dense tables (import header candidates, import
+  preview) are **not** stacked — they keep `.table-responsive` horizontal
+  scrolling. Any new list table follows the `app-stack-table` contract and the
+  grids in `038`/`039`.
 - **Months table (`036`, refined by `038`):** `≥ 768px` keeps the transposed
   `partials/month-table.hbs` (`table.app-month-table`, rows `Expenses`,
   `Income`, `Net`); `≤ 767.98px` renders `partials/month-rows.hbs`
@@ -538,26 +543,27 @@ their existing `.alert`s until migrated.
 ## 7. Responsive & accessibility
 
 - Breakpoints (`036`/`038`, refined by `039`): `≤ 991.98px` auth stacks/hides
-  hero; `≤ 1279.98px` compact/narrow: 64px left icon rail and icon-only inline
-  row buttons (`768–1279.98px` tables; `576–767.98px` stacked cards with
-  visible "⋯" popup toggle); `≥ 1280px` full 248px sidebar and text row
-  buttons; `≤ 767.98px` sticky topbar, compact stacked table cards with
+  hero; `≤ 1499.98px` compact/narrow: 64px left icon rail and icon-only inline
+  row buttons (`1001–1499.98px` tables; `576–1000px` stacked cards with visible
+  "⋯" popup toggle); `≥ 1500px` full 248px sidebar and text row buttons;
+  `≤ 1000px` sticky topbar, compact stacked table cards with
   `app-stack-responsive` wrappers, month rows with short month labels, popup
   row menu opened by "⋯" or 500ms hold/long-press, filter toolbar stacked full
   width at phone; `≤ 575.98px` phone tier: fixed bottom tab bar (**icons
   only**, `.app-nav-label` hidden, brand hidden), row popup toggle visually
-  hidden (keyboard `:focus-visible` reveal), full-screen modals, reduced chart
-  heights, `#toast-container` above the tab bar, `.app-shell` bottom padding
-  with `env(safe-area-inset-bottom)`. Footer links `#nav-footer-links` are
-  rendered in the account dropdown (`partials/app-topbar.hbs`,
+  hidden (keyboard `:focus-visible` reveal), actions cell absolutely
+  positioned (amounts flush right), full-screen modals, reduced chart heights,
+  `#toast-container` above the tab bar, `.app-shell` bottom padding with
+  `env(safe-area-inset-bottom)`. Footer links `#nav-footer-links` are rendered
+  in the account dropdown (`partials/app-topbar.hbs`,
   `.app-account-footer-item`) on all widths — no `shell-layout.js`, no sidebar
   footer links; `#auth-footer-links` stays bottom-right of `.auth-panel`.
-  Hover uses neutral `--buu-surface-hover`; selected rows use
-  `--buu-accent-soft` + accent border. Breakpoint JS uses `window.matchMedia`
-  only (`js/util/viewport.js`: `PHONE_QUERY = '(max-width: 575.98px)'`,
-  `NARROW_QUERY = '(max-width: 767.98px)'`, `isPhone`, `isNarrow`,
-  `onPhoneChange`, `onNarrowChange`) — never `innerWidth` — so CSS and JS
-  agree.
+  Hover uses neutral `--buu-surface-hover` on the card/row only (stacked cells
+  reset `box-shadow`); selected rows use `--buu-accent-soft` + accent border.
+  Breakpoint JS uses `window.matchMedia` only (`js/util/viewport.js`:
+  `PHONE_QUERY = '(max-width: 575.98px)'`, `NARROW_QUERY =
+  '(max-width: 1000px)'`, `isPhone`, `isNarrow`, `onPhoneChange`,
+  `onNarrowChange`) — never `innerWidth` — so CSS and JS agree.
 - Active nav uses both `.active` and `aria-current="page"`; decorative icons
   are `aria-hidden="true" focusable="false"`; interactive icons need an
   accessible name.

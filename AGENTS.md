@@ -580,16 +580,16 @@ Rules:
   detail in `036-mobile-and-small-screens.md`,
   `038-mobile-layout-refinements.md` and
   `039-mobile-interactions-and-layout-fixes.md`).** Tiers: `≤ 575.98px` phone,
-  `576–767.98px` narrow, `768–1279.98px` compact, `≥ 1280px` desktop.
+  `576–1000px` narrow, `1001–1499.98px` compact, `≥ 1500px` desktop.
   **Shell:** phone is a fixed bottom tab bar, **icons only**
   (`.app-nav-label` hidden; six links keep `aria-label`/`title` and
   `aria-current="page"`; brand hidden; `.app-shell` bottom padding with
   `env(safe-area-inset-bottom)`). Narrow and compact use the **64px left icon
-  rail**; `≥ 1280px` uses the full 248px sidebar. The footer group
+  rail**; `≥ 1500px` uses the full 248px sidebar. The footer group
   `#nav-footer-links` (What's new, About, GitHub source) renders inside the
   `#app-topbar` account dropdown as the last
   `<li class="app-account-footer-item">` on **all** widths; the sidebar/rail
-  has no footer links (no `shell-layout.js`). `≤ 767.98px` has a sticky
+  has no footer links (no `shell-layout.js`). `≤ 1000px` has a sticky
   `.app-topbar`, compact stacked table cards and the month-rows table.
   **Row actions:** every list row (`transactions-list`,
   `partials/transactions-table`, tags, rules, redaction, sessions, passkeys)
@@ -599,28 +599,35 @@ Rules:
   `.btn-group.btn-group-sm` of the same `data-action` buttons (same order,
   destructive last, same ids/disabled); each button has `title`, `aria-label`,
   an `.app-action-icon` SVG and one `.app-action-label` span with the exact
-  text. `≥ 1280px` text, `768–1279.98px` icons only (44px targets, label
-  visually hidden), and **`≤ 767.98px` popup mode**: the menu opens as a
+  text. `≥ 1500px` text, `1001–1499.98px` icons only (44px targets, label
+  visually hidden), and **`≤ 1000px` popup mode**: the menu opens as a
   floating **popup** anchored to the toggle, the toggle is visible 44×44 at
-  `576–767.98px`, visually hidden (keyboard `:focus-visible` reveal) on phones
+  `576–1000px`, visually hidden (keyboard `:focus-visible` reveal) on phones
   `≤ 575.98px`, and a 500ms **hold/long-press on a stacked row** opens that
   row's popup (suppresses native `contextmenu`, ignores interactive targets,
-  never toggles selection). Stacked table wrappers carry `app-stack-responsive`
-  with `overflow: visible`. Action clicks close the menu via
-  `js/components/row-actions.js#wire(root)` (views call it after binding).
-  **Compact stacked tables:** list tables carry `app-stack-table` plus
-  `data-label` on body data cells; `≤ 767.98px` renders each row as a compact
-  content-driven CSS grid card (per-table `app-cell-*` classes from `038`);
-  rules/redaction cards show explicit `Tag:`/`Match:`/`Pattern:`/`Enabled:`/
-  `Replacement:` labels and hide the Enabled switch on stacked cards (state
-  text only); import preview/header-candidate tables stay `.table-responsive`
-  scrollable. **Hover vs selected:** neutral `--buu-surface-hover` on the whole
-  row/card vs `--buu-accent-soft` + accent border for selected rows (selected
-  wins). **Transaction selection:** clicking/tapping a transaction row
+  never toggles selection). Popup menu items use a clear hover/focus
+  background (`--buu-accent-soft` / `--buu-danger-soft`). Stacked table
+  wrappers carry `app-stack-responsive` with `overflow: visible`. Action
+  clicks close the menu via `js/components/row-actions.js#wire(root)` (views
+  call it after binding). **Compact stacked tables:** list tables carry
+  `app-stack-table` plus `data-label` on body data cells; `≤ 1000px` renders
+  each row as a compact content-driven CSS grid card (per-table `app-cell-*`
+  classes from `038`; monthly overview rows match the Transactions page —
+  `.app-stack-table.table-sm` cell padding reset); rules/redaction cards show
+  explicit `Tag:`/`Match:`/`Pattern:`/`Replacement:` labels and hide the whole
+  Enabled cell in stacked cards; at `≤ 575.98px` the actions cell is absolutely
+  positioned at the card top-right (no reserved actions column, transaction
+  amounts flush right); import preview/header-candidate tables stay
+  `.table-responsive` scrollable. **Hover vs selected:** neutral
+  `--buu-surface-hover` on the whole row/card (`tr` background) vs
+  `--buu-accent-soft` + accent border for selected rows (selected wins);
+  stacked-card cells reset `box-shadow` so Bootstrap's `--bs-table-bg-state`
+  never paints a highlight box behind text labels/amount/date.
+  **Transaction selection:** clicking/tapping a transaction row
   (`table.app-selectable-table` in `transactions-list`) toggles selection at
   **all** widths (`tr.app-row-selected`), while the checkbox stays visible at
-  `≥ 768px` and is hidden on stacked cards; interactive targets keep their own
-  behaviour. **Months (`≤ 767.98px`):** `partials/month-rows.hbs`
+  `≥ 1001px` and is hidden on stacked cards; interactive targets keep their
+  own behaviour. **Months (`≤ 1000px`):** `partials/month-rows.hbs`
   (`table.app-month-rows-table`, `tr[data-month-row]`,
   `th[scope="row"][data-month] > button.app-month-link`,
   `months[].shortLabel` on mobile) replaces `partials/month-table.hbs` inside
@@ -629,10 +636,11 @@ Rules:
   (`Count` removed by `038`). **Sessions** show a friendly browser label
   (`util/browser-label.js#browserLabel`, e.g. `Chrome on Android`; full
   user-agent in `title` and modals). **Breakpoints in JS** use
-  `js/util/viewport.js` (`matchMedia` only: `PHONE_QUERY`, `NARROW_QUERY`,
-  `isPhone`, `isNarrow`, `onPhoneChange`, `onNarrowChange`), never
-  `innerWidth`. **Charts** use `.report-chart--tall` / `.report-chart--doughnut`
-  wrapper classes (no inline height; 220px/180px on phones). **Modals** all
+  `js/util/viewport.js` (`matchMedia` only: `PHONE_QUERY = '(max-width:
+  575.98px)'`, `NARROW_QUERY = '(max-width: 1000px)'`, `isPhone`, `isNarrow`,
+  `onPhoneChange`, `onNarrowChange`), never `innerWidth`. **Charts** use
+  `.report-chart--tall` / `.report-chart--doughnut` wrapper classes (no inline
+  height; 220px/180px on phones). **Modals** all
   carry `modal-fullscreen-sm-down modal-dialog-scrollable` (full-screen at
   `≤ 575.98px`, app.css overrides `max-width: none !important`). Icon glyphs
   (`edit`, `trash`, `arrow-up`, `arrow-down`, `more`, `merge`, `link-off`)

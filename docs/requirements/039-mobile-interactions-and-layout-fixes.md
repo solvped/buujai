@@ -13,7 +13,7 @@
 > Also covers: **Session details modal** (`#session-details-modal`) opened from
 > the session's browser-name button in `#sessions-table` (see
 > §Session details modal). This part ships in `0.7.0`; the layout/interaction
-> changes ship in `0.6.0`.
+> changes ship in `0.6.0`/`0.8.0`.
 
 ## Summary & motivation
 
@@ -33,7 +33,8 @@ Follow-up feedback on the 038 mobile layout:
   the "⋯" popup currently happens only at ≤ 575.98px.
 - At 1200px (and 926px) the expanded 248px sidebar leaves too little table
   width; rows wrap awkwardly and buttons overlap. The sidebar should collapse
-  to the 64px icon rail sooner (below 1280px) with icon-only row buttons.
+  to the 64px icon rail sooner (below 1500px) with icon-only row buttons, and
+  at 1000px and below the list tables should use stacked cards.
 - Tagging-rule and redaction-rule compact cards lack clear labels (`contains`,
   `costco`, `regex`, `***` are ambiguous) and the Enabled switch is confusing
   in card layout; show explicit labels and hide the switch in stacked cards
@@ -49,28 +50,37 @@ Follow-up feedback on the 038 mobile layout:
 ## Goals
 
 - **Hold / long-press opens the row action popup** at stacked-card widths
-  (`≤ 767.98px`), for touch and left mouse; 500 ms hold, 10px move tolerance;
+  (`≤ 1000px`), for touch and left mouse; 500 ms hold, 10px move tolerance;
   native `contextmenu` is suppressed on stacked rows; a hold never triggers
   row selection or the follow-up click.
-- **"⋯" visibility:** visible toggle at `576–767.98px` (fixes the 766px
-  overlap by moving the popup menu pattern to `≤ 767.98px`); on phones
+- **"⋯" visibility:** visible toggle at `576–1000px` (fixes the 766px
+  overlap by moving the popup menu pattern to `≤ 1000px`); on phones
   (`≤ 575.98px`) the toggle is visually hidden by default but remains
   keyboard-focusable and becomes visible on `:focus-visible`.
 - **Popup clipping fixed:** stacked-table wrappers no longer clip dropdowns
-  (`app-stack-responsive` with `overflow: visible` at `≤ 767.98px`); the popup
+  (`app-stack-responsive` with `overflow: visible` at `≤ 1000px`); the popup
   is always fully visible in the viewport.
 - **Hover vs selected:** hover highlights the full row/card with neutral
   `--buu-surface-hover`; selected keeps `--buu-accent-soft` + accent border;
-  selected wins over hover; no inner-content-only hover highlight.
-- **New breakpoint 1280px:** `≥ 1280px` full 248px sidebar + table + text row
-  buttons; `768–1279.98px` 64px rail + table + icon-only row buttons;
-  `576–767.98px` 64px rail + compact cards + "⋯" popup + hold; `≤ 575.98px`
+  selected wins over hover; no inner-content-only hover highlight (stacked-card
+  cells reset `box-shadow` so Bootstrap's `--bs-table-bg-state` does not paint
+  a highlight behind the text labels/amount/date).
+- **Breakpoints 1500px / 1000px:** `≥ 1500px` full 248px sidebar + table + text
+  row buttons; `1001–1499.98px` 64px rail + table + icon-only row buttons;
+  `576–1000px` 64px rail + compact cards + "⋯" popup + hold; `≤ 575.98px`
   bottom bar + compact cards + hold/long-press (hidden ⋯). No table/button
   overlap at 766, 926 or 1200px.
+- **Refinement round 2:** phone stacked cards drop the empty actions grid
+  column so transaction amounts align to the card's right edge; stacked-card
+  hover highlights only the card (`tr` background) with no cell box-shadow/
+  text-label highlight; popup menu item hover/focus uses a clearly visible
+  accent background; the Enabled status cell is completely hidden in stacked
+  rule cards; monthly-overview transaction rows use the identical card spacing
+  as the Transactions page (override `table-sm` cell padding in stacked mode).
 - **Rules/redaction labels:** compact cards show `Tag:`, `Match:`, `Pattern:`,
-  `Enabled: Yes/No`, and `Replacement:` labels; the Enabled switch is hidden
-  on stacked cards and replaced by the text state only (no toggle action on
-  stacked cards, per user decision).
+  and `Replacement:` labels; the **entire Enabled cell** (switch and status)
+  is not visible on stacked cards (no toggle/status and no replacement action,
+  per user decision).
 - **Phone month rows:** month button text is the short name (`Jan`…`Dec`);
   `aria-label` keeps `View January 2026 transactions`; numbers get
   `font-variant-numeric: tabular-nums` and fit at 320px.
@@ -79,8 +89,9 @@ Follow-up feedback on the 038 mobile layout:
   `#session-details-modal` (friendly label, full raw user agent, signed in,
   last active, current-browser badge); its body has `extraRows` for future
   details (e.g. IP address) with no IP capture now.
-- Versions `0.6.0` (layout/interaction changes) and `0.7.0` (session details
-  modal) each with a `CHANGELOG.md` entry (`032`).
+- Versions `0.6.0` (layout/interaction changes), `0.7.0` (session details
+  modal) and `0.8.0` (refinement round 2) each with a `CHANGELOG.md` entry
+  (`032`).
 
 ## Non-goals
 
@@ -88,7 +99,7 @@ Follow-up feedback on the 038 mobile layout:
 - No change to reports math, import, tagging rules logic or auth.
 - No replacement Enable/Disable control in stacked rule cards (user chose
   "hide switch in cards, no replacement").
-- No long-press on table rows at `≥ 768px` (inline buttons are visible there).
+- No long-press on table rows at `≥ 1001px` (inline buttons are visible there).
 - No custom floating context menu at the pointer position; the popup is the
   existing `.app-row-menu-list` anchored to the row's (possibly hidden) toggle.
 - No change to the import preview/header-candidate tables (still scrollable).
@@ -99,7 +110,7 @@ Follow-up feedback on the 038 mobile layout:
 
 ## User stories & flows
 
-### Hold / long-press a row (`≤ 767.98px`)
+### Hold / long-press a row (`≤ 1000px`)
 
 1. On a phone or narrow stacked card, press and hold a row for ~500ms (touch
    long-press or left mouse button). The row's action popup opens (same items
@@ -110,7 +121,7 @@ Follow-up feedback on the 038 mobile layout:
    `select`, `textarea`, `.app-row-menu`, `[data-bs-toggle]`) never starts a
    hold.
 4. The browser's native context menu does not appear on stacked rows
-   (`contextmenu` is prevented at `≤ 767.98px`); at `≥ 768px` the native
+   (`contextmenu` is prevented at `≤ 1000px`); at `≥ 1001px` the native
    context menu is unchanged.
 5. After a hold opens the popup, the following `click`/pointer release does
    **not** toggle transaction selection (and does not run any row action).
@@ -122,7 +133,7 @@ Follow-up feedback on the 038 mobile layout:
    sr-only pattern: still in DOM and tab order, `aria-label`/`title` intact).
 2. Tabbing to it reveals it via `:focus-visible` (44×44 box, normal styling);
    Enter/Space opens the popup through the normal Bootstrap dropdown wiring.
-3. At `576–767.98px` the toggle is always visible (44×44, top-right of card)
+3. At `576–1000px` the toggle is always visible (44×44, top-right of card)
    and opens the popup; this replaces the 038 inline icon-button group that
    overlapped content at ~766px.
 
@@ -130,7 +141,7 @@ Follow-up feedback on the 038 mobile layout:
 
 1. Every `.table-responsive` wrapping an `app-stack-table` carries
    `app-stack-responsive`.
-2. At `≤ 767.98px` `.app-stack-responsive { overflow: visible; }` (no horizontal
+2. At `≤ 1000px` `.app-stack-responsive { overflow: visible; }` (no horizontal
    scroll is needed for card layout), so the absolutely positioned popup is
    not clipped by the wrapper. `.app-card` has no overflow clipping.
 3. Opening a popup near the bottom/right flips/clamps via Popper so the whole
@@ -138,10 +149,10 @@ Follow-up feedback on the 038 mobile layout:
 
 ### Hover and selection
 
-- Table rows (`≥ 768px`): hovering highlights the whole row with
+- Table rows (`≥ 1001px`): hovering highlights the whole row with
   `--buu-surface-hover` (cells) — unchanged base hover, kept neutral and
   distinct from `--buu-accent-soft`.
-- Stacked cards (`≤ 767.98px`): hovering highlights the whole card
+- Stacked cards (`≤ 1000px`): hovering highlights the whole card
   (`tr` background `--buu-surface-hover`, subtle border); selected card keeps
   `--buu-accent-soft` background + accent border, and stays selected on hover
   (hover does not override selection). Empty `td[colspan]` rows never
@@ -152,21 +163,21 @@ Follow-up feedback on the 038 mobile layout:
 | Tier | Width | Shell | Tables | Row actions |
 | ---- | ----- | ----- | ------ | ----------- |
 | phone | `≤ 575.98px` | fixed bottom icon-only tab bar | compact stacked cards | hold/long-press opens popup; ⋯ visually hidden (focus reveal) |
-| narrow | `576–767.98px` | 64px icon rail | compact stacked cards | visible ⋯ toggle opens popup; hold/long-press also opens |
-| compact | `768–1279.98px` | 64px icon rail | normal tables | inline icon-only buttons (44px); no popup |
-| desktop | `≥ 1280px` | 248px sidebar | normal tables | inline text buttons |
+| narrow | `576–1000px` | 64px icon rail | compact stacked cards | visible ⋯ toggle opens popup; hold/long-press also opens |
+| compact | `1001–1499.98px` | 64px icon rail | normal tables | inline icon-only buttons (44px); no popup |
+| desktop | `≥ 1500px` | 248px sidebar | normal tables | inline text buttons |
 
 ### Rules/redaction compact cards
 
-Tagging rule card (`≤ 767.98px`):
+Tagging rule card (`≤ 1000px`):
 
 ```
 Tag: [costco]                 ⋯
-Match: contains     Enabled: Yes
+Match: contains
 Pattern: costco
 ```
 
-Redaction rule card (`≤ 767.98px`):
+Redaction rule card (`≤ 1000px`):
 
 ```
 Match: regex /i               ⋯
@@ -175,10 +186,10 @@ Replacement: ***
 ```
 
 - Labels are muted uppercase (`content: attr(data-label) ": "` on the cells).
-- The Enabled switch (`input[type=checkbox]` / `.form-check`) is hidden on
-  stacked cards; a `.app-cell-state` span shows `Yes` / `No` instead. Desktop
-  keeps the switch and hides the state span. No enable/disable action exists in
-  the popup (per user decision).
+- The **entire Enabled cell** (`td.app-cell-enabled`, switch + state) is
+  hidden in stacked cards (`display: none`); no `Enabled` label/status text is
+  rendered there and no enable/disable action exists in the popup (user
+  decision). Desktop keeps the switch cell unchanged.
 - Descriptions above work for rules and redaction rules with their existing
   `data-action` sets (`Move up`, `Move down`, `Edit`, `Delete`).
 
@@ -227,10 +238,10 @@ No entity/field change. Client-side additions:
 
 | Where | Field / export | Type | Notes |
 | ----- | -------------- | ---- | ----- |
-| `views/rules.js` rules model | `enabledLabel` | string | `'Yes'` / `'No'` used by `.app-cell-state` in compact cards |
+| `views/rules.js` rules model | — | — | Unchanged (Enabled cell hidden in stacked cards via CSS only) |
 | `views/reports.js` month-rows template | `shortLabel` | string | Already present; now used as the mobile button text |
 | `components/row-actions.js` | `HOLD_MS`, `wire(root)` | — | `wire` now also binds hold-to-open and contextmenu suppression. No renderer/API change |
-| `views/rules.js`, `views/privacy.js` | — | — | Add `app-cell-state` template support (rules only) |
+| `views/privacy.js` | — | — | Unchanged (labels via existing `data-label` CSS) |
 | Session details view model (`views/settings.js`) | `browserLabel` | string | From `util/browser-label.js#browserLabel(userAgent)` |
 | Session details view model | `userAgent` | string | Raw user agent (`item.userAgent || 'Unknown browser'`) |
 | Session details view model | `createdAtDisplay` / `lastSeenAtDisplay` | string | Existing formatted timestamps |
@@ -270,30 +281,30 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
 ### CSS changes (`src/client/css/app.css`)
 
 1. **Breakpoint remap**
-   - Move the rail rules from `@media (max-width: 767.98px)` to
-     `@media (max-width: 1279.98px)`: `.app-sidebar-host` 64px flex basis /
+   - Move the rail rules from `@media (max-width: 1000px)` to
+     `@media (max-width: 1499.98px)`: `.app-sidebar-host` 64px flex basis /
      width / padding / scrollbar, `.app-brand` centered, `.app-brand-name,
      .app-nav-label { display: none }`, `.app-nav-link` 44×44 centered. Keep
      the phone `@media (max-width: 575.98px)` bottom-bar overrides after it
      (they win at phone width). `.app-brand { display: none }` at phone stays.
-   - Keep layout rules that only apply to narrow/phone (`≤ 767.98px`):
+   - Keep layout rules that only apply to narrow/phone (`≤ 1000px`):
      `.app-shell` padding/gap 8px, sticky `.app-topbar`, `.app-page-title`
      1.2rem, `.app-user-email` hidden, `.app-card` padding, `.app-content` gap,
      `.table-responsive` max-width/overflow.
    - Replace the icon-only row-button media
      `@media (max-width: 991.98px) and (min-width: 576px)` with
-     `@media (min-width: 768px) and (max-width: 1279.98px)` (same rules:
+     `@media (min-width: 1001px) and (max-width: 1499.98px)` (same rules:
      44px icon buttons, `.app-row-menu-toggle` hidden, `.app-action-icon`
      shown, `.app-action-label` visually hidden). Desktop text buttons are the
-     base (`≥ 1280px`).
+     base (`≥ 1500px`).
 2. **Popup range + toggle visibility**
    - Move the popup styles (currently in `@media (max-width: 575.98px)`) into
-     `@media (max-width: 767.98px)`: `.app-row-menu-toggle` visible 44×44;
+     `@media (max-width: 1000px)`: `.app-row-menu-toggle` visible 44×44;
      `.app-row-menu .app-row-menu-list` hidden/absolute popup/`.show` block;
      vertical popup `.btn-group`; borderless menu items; `.app-action-icon`
      visible; `.app-action-label` static visible.
    - Remove the old base static/transparent override inside that range
-     (already overridden by popup rules; keep base for `≥ 768px`).
+     (already overridden by popup rules; keep base for `≥ 1001px`).
    - Inside `@media (max-width: 575.98px)` hide the toggle visually:
      ```css
      .app-row-menu-toggle {
@@ -328,20 +339,29 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
      `transactions-list.hbs`, `partials/transactions-table.hbs`,
      `tags-list.hbs`, `rules-list.hbs`, `privacy.hbs`, and both `settings.hbs`
      tables (`#sessions-table`, `#passkeys-table`).
-   - At `≤ 767.98px`: `.app-stack-responsive { overflow: visible; }`.
+   - At `≤ 1000px`: `.app-stack-responsive { overflow: visible; }`.
 4. **Hover vs selected**
    - Base (all widths) keep `.table-hover > tbody > tr:hover > *` using
      `--buu-surface-hover`; selected row cells keep
      `.app-stack-table tbody tr.app-row-selected > td { background-color:
      var(--buu-accent-soft) !important; }` (later/higher specificity wins over
      hover).
-   - Stacked cards: replace the transparent hover rule with card-level hover:
+   - Stacked cards: highlight **only the card** (`tr` background), never the
+     cells: Bootstrap's `.table > :not(caption) > * > *` paints an inset
+     box-shadow using `--bs-table-bg-state`, which `.table-hover ... :hover > *`
+     sets to `--buu-surface-hover`; in stacked mode the cell box-shadow must be
+     `none` so text labels/amount/date get no dark highlight box. The card
+     highlight stays neutral (`--buu-surface-hover`), selected stays accent.
      ```css
      .app-stack-table.table-hover > tbody > tr:hover {
        background-color: var(--buu-surface-hover);
      }
      .app-stack-table.table-hover > tbody > tr:hover > td {
        background-color: transparent !important;
+     }
+     .app-stack-table tbody td,
+     .app-stack-table tbody tr:hover > td {
+       box-shadow: none !important;
      }
      .app-stack-table tbody tr.app-row-selected,
      .app-stack-table tbody tr.app-row-selected:hover {
@@ -363,25 +383,24 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
    - Add labels via `::before { content: attr(data-label) ": "; color:
      var(--buu-muted); font-size: 0.7rem; font-weight: 700; text-transform:
      uppercase; letter-spacing: 0.04em; margin-right: 0.25rem; }` on:
-     `tr[data-rule-id] .app-cell-tag`, `.app-cell-match`, `.app-cell-pattern`,
-     `.app-cell-enabled`; `tr[data-redaction-rule-id] .app-cell-match`,
-     `.app-cell-pattern`, `.app-cell-replacement` (replace the 038 `"→ "`
-     prefix on replacement with the `Replacement:` label).
-   - Rules grid (`≤ 767.98px`):
+     `tr[data-rule-id] .app-cell-tag`, `.app-cell-match`, `.app-cell-pattern`;
+     `tr[data-redaction-rule-id] .app-cell-match`, `.app-cell-pattern`,
+     `.app-cell-replacement` (replace the 038 `"→ "` prefix on replacement
+     with the `Replacement:` label). Do **not** label the Enabled cell.
+   - Rules grid (`≤ 1000px`): the Enabled cell is hidden (`display: none`) and
+     removed from the grid:
      ```css
      .app-stack-table tbody tr[data-rule-id] {
-       grid-template-columns: minmax(0, 1fr) auto 44px;
+       grid-template-columns: minmax(0, 1fr) 44px;
        grid-template-areas:
-         "tag tag actions"
-         "match enabled actions"
-         "pattern pattern actions";
+         "tag actions"
+         "match actions"
+         "pattern actions";
      }
      .app-stack-table tbody tr[data-rule-id] .app-cell-tag { grid-area: tag; }
      .app-stack-table tbody tr[data-rule-id] .app-cell-match { grid-area: match; }
      .app-stack-table tbody tr[data-rule-id] .app-cell-pattern { grid-area: pattern; color: var(--buu-muted); font-size: 0.78rem; }
-     .app-stack-table tbody tr[data-rule-id] .app-cell-enabled { grid-area: enabled; }
-     .app-stack-table tbody tr[data-rule-id] .app-cell-enabled .form-check { display: none; }
-     .app-stack-table tbody tr[data-rule-id] .app-cell-enabled .app-cell-state { display: inline; }
+     .app-stack-table tbody tr[data-rule-id] .app-cell-enabled { display: none; }
      ```
    - Redaction grid:
      ```css
@@ -396,14 +415,119 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
      .app-stack-table tbody tr[data-redaction-rule-id] .app-cell-pattern { grid-area: pattern; }
      .app-stack-table tbody tr[data-redaction-rule-id] .app-cell-replacement { grid-area: replacement; color: var(--buu-muted); font-size: 0.8rem; }
      ```
-   - Base: `.app-cell-state { display: none; }`.
-   - Remove the old `.app-cell-enabled .form-check { display:flex; ... min-width 44px; ... }` narrow rule (switch hidden in cards); desktop switch unchanged.
+   - Remove the old `.app-cell-enabled .form-check` narrow rule and the
+     `.app-cell-state` span/field added in round 1 (the cell is fully hidden;
+     desktop switch unchanged in the desktop table).
 6. **Months short labels**
    - `partials/month-rows.hbs`: button text `{{this.shortLabel}}`; `aria-label`
      stays full. CSS: `.app-month-rows-table th[scope="row"] { white-space: nowrap; overflow-wrap: normal; }` (remove `overflow-wrap:anywhere` for month cell), numeric cells
      `font-variant-numeric: tabular-nums;`.
 7. No new tokens; reuse `--buu-surface-hover`, `--buu-accent-soft`, `--buu-accent`,
    `--buu-border`, `--buu-muted`.
+
+8. **Refinement round 2 (same spec)**
+   - **Phone amount alignment / no empty actions column:** at `≤ 575.98px`
+     `.app-col-actions` is positioned absolutely at the card's top-right
+     (`tr { position: relative; }`, `.app-col-actions { position: absolute;
+     top: 0.5rem; right: 0.5rem; }`) and each stacked row grid drops its
+     actions column/area:
+     ```css
+     @media (max-width: 575.98px) {
+       .app-stack-table tbody tr { position: relative; }
+       .app-stack-table tbody td.app-col-actions {
+         position: absolute;
+         top: 0.5rem;
+         right: 0.5rem;
+         width: auto;
+       }
+       .app-stack-table tbody tr[data-transaction-id] {
+         grid-template-columns: minmax(0, 1fr) auto;
+         grid-template-areas:
+           "title amount"
+           "date date"
+           "tags tags";
+       }
+       .app-stack-table tbody tr[data-tag-id] {
+         grid-template-columns: auto minmax(0, 1fr);
+         grid-template-areas:
+           "color name"
+           "color sub";
+       }
+       .app-stack-table tbody tr[data-rule-id] {
+         grid-template-columns: minmax(0, 1fr);
+         grid-template-areas:
+           "tag"
+           "match"
+           "pattern";
+       }
+       .app-stack-table tbody tr[data-redaction-rule-id] {
+         grid-template-columns: minmax(0, 1fr);
+         grid-template-areas:
+           "match"
+           "pattern"
+           "replacement";
+       }
+       .app-stack-table tbody tr[data-session-id] {
+         grid-template-columns: minmax(0, 1fr);
+         grid-template-areas:
+           "browser"
+           "signed"
+           "active";
+       }
+       .app-stack-table tbody tr[data-passkey-id] {
+         grid-template-columns: minmax(0, 1fr);
+         grid-template-areas:
+           "name"
+           "added"
+           "used";
+       }
+       .app-stack-table tbody tr[data-transaction-id] .app-cell-amount {
+         justify-self: end;
+         text-align: right;
+       }
+     }
+     ```
+     The hidden toggle stays sr-only inside the absolutely-positioned actions
+     cell (`top/right` of card); `:focus-visible` reveal stays 44px. Transaction
+     amounts now align flush with the card's right padding edge; same for the
+     monthly overview table (`partials/transactions-table.hbs`).
+   - **No cell highlight in stacked cards:** add the `box-shadow: none
+     !important` rule from §4 (stops Bootstrap's `--bs-table-bg-state` inset
+     box-shadow from painting a dark rectangle behind each td's content; the
+     card `tr` background hover remains).
+   - **Popup menu hover visibility:** in the `≤ 1000px` popup block make
+     hovered/focused menu items clearly highlighted (above `.btn-group > .btn`
+     transparency):
+     ```css
+     .app-row-menu-list .btn-group > .btn:hover,
+     .app-row-menu-list .btn-group > .btn:focus-visible {
+       background-color: var(--buu-accent-soft);
+       color: var(--buu-accent-strong);
+     }
+     .app-row-menu-list .btn-group > .btn-outline-danger:hover,
+     .app-row-menu-list .btn-group > .btn-outline-danger:focus-visible {
+       background-color: var(--buu-danger-soft);
+       color: var(--buu-danger);
+     }
+     .app-row-menu-list .btn-group > .btn:active {
+       background-color: var(--buu-accent-soft-2);
+     }
+     ```
+     (Works after opening via hold/long-press with a mouse at mobile widths;
+     `:hover` must show a clearly visible background difference from the menu
+     surface in light and dark themes.)
+   - **Overview transactions identical to Transactions page:** the monthly
+     table carries `table-sm`, whose `.table.table-sm > :not(caption) > * > *`
+     padding rule outranks `.app-stack-table tbody td { padding: 0 }` and adds
+     per-cell padding (the large gaps on the overview). Inside `≤ 1000px` add:
+     ```css
+     .app-stack-table.table-sm > tbody > tr > td {
+       padding: 0;
+     }
+     ```
+     (Specificity beats `.table.table-sm > :not(caption) > * > *`; all cells on
+     `/reports/YYYY/MM` transaction rows then match the Transactions page card
+     spacing/padding/typography, including the phone grid.)
 
 ### Templates & JS
 
@@ -431,16 +555,15 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
     - `contextmenu` on `root` (capture): when `viewport.isNarrow()` and the
       target is inside a stack row with an `.app-row-menu`, call
       `event.preventDefault()`.
-  - At `≥ 768px` `viewport.isNarrow()` is false: no hold, no contextmenu
+  - At `≥ 1001px` `viewport.isNarrow()` is false: no hold, no contextmenu
     suppression.
   - Views already call `rowActions.wire(el)` (`transactions.js`,
     `transaction-actions.js`, `tags.js`, `rules.js`, `privacy.js`,
     `settings.js`); no new wiring needed beyond keeping 038 calls.
-- `src/client/js/views/rules.js`: add `enabledLabel: rule.enabled ? 'Yes' : 'No'`
-  to the rules view model.
-- `templates/rules-list.hbs`: inside the Enabled cell add
-  `<span class="app-cell-state">{{this.enabledLabel}}</span>` after the
-  existing `.form-check` switch (keep the input and `data-action="toggle"`).
+- `views/rules.js` / `templates/rules-list.hbs`: no model/template change for
+  the Enabled cell; keep the existing `.form-check` switch and
+  `data-action="toggle"` input unchanged (CSS hides the whole
+  `td.app-cell-enabled` cell in stacked cards).
 - `templates/partials/month-rows.hbs`: use `{{this.shortLabel}}`.
 - Add `app-stack-responsive` to stack-table wrappers (see CSS §3).
 
@@ -622,8 +745,8 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
 - **Two rows**: holding another row closes the previous row's popup first.
 - **Phone keyboard**: hidden toggle remains tabbable; `:focus-visible` reveals
   it; Enter opens the popup.
-- **Breakpoint crossing while open**: at ≥ 768px the popup closes/inline
-  buttons appear; at ≤ 767.98px popup mode; at ≤ 575.98px toggle visually
+- **Breakpoint crossing while open**: at ≥ 1001px the popup closes/inline
+  buttons appear; at ≤ 1000px popup mode; at ≤ 575.98px toggle visually
   hidden; months table swap unchanged.
 - **320px phone**: short month labels + tabular numbers fit; 4-column month
   rows no horizontal scroll.
@@ -653,31 +776,45 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
 
 ### Static / unit
 
-- [ ] `[unit]` Given `app.css`, then the `@media (max-width: 1279.98px)` block
+- [ ] `[unit]` Given `app.css`, then the `@media (max-width: 1499.98px)` block
       contains the 64px rail rules (`.app-sidebar-host` flex-basis/width
       `var(--buu-rail-width)`, brand/nav-label hidden, 44px nav links), the
-      `768–1279.98px` media block contains icon-only row buttons with 44px
-      targets, and the desktop (`≥ 1280px`) base keeps text row buttons.
+      `1001–1499.98px` media block contains icon-only row buttons with 44px
+      targets, and the desktop (`≥ 1500px`) base keeps text row buttons.
 - [ ] `[unit]` Given `app.css`, then the popup menu rules
       (`position: absolute`, `.show { display:block }`, vertical borderless
-      items, static visible labels) are inside `@media (max-width: 767.98px)`;
+      items, static visible labels) are inside `@media (max-width: 1000px)`;
       the `≤ 575.98px` block visually hides `.app-row-menu-toggle` (clip/1px)
       while keeping `display: inline-flex` and a `:focus-visible` reveal with
       44px size.
 - [ ] `[unit]` Given `app.css`, then `.app-stack-responsive { overflow: visible; }`
-      exists inside `≤ 767.98px`, and every stack-table wrapper template
+      exists inside `≤ 1000px`, and every stack-table wrapper template
       carries `app-stack-responsive` (7 wrappers: transactions list, monthly
       transactions partial, tags, rules, redaction, sessions, passkeys).
 - [ ] `[unit]` Given `app.css`, then stacked-card hover uses
       `--buu-surface-hover` on `tr:hover` (not on inner cells), selected card
       uses `--buu-accent-soft` + accent border and wins over hover,
-      `tr:has(> td[colspan]):hover` is transparent, and desktop selected cells
-      use `--buu-accent-soft`.
+      `tr:has(> td[colspan]):hover` is transparent, desktop selected cells use
+      `--buu-accent-soft`, and stacked cells reset `box-shadow: none !important`
+      in both normal and hover states (no cell/text-label highlight from
+      `--bs-table-bg-state`).
 - [ ] `[unit]` Given `app.css`, then rules/redaction compact grids use
-      `attr(data-label) ": "` labels on Tag/Match/Pattern/Enabled/Match/Pattern/
-      Replacement cells, `.app-cell-state { display: none; }` base and inline
-      in stacked cards, and `.app-cell-enabled .form-check { display: none; }`
-      in stacked cards (no old 44px switch rule).
+      `attr(data-label) ": "` labels on Tag/Match/Pattern and redaction
+      Match/Pattern/Replacement cells, `tr[data-rule-id] .app-cell-enabled`
+      is `display: none` for the whole cell (no Enabled label/state markup),
+      and there is no `.app-cell-state` template span or `enabledLabel` view
+      field.
+- [ ] `[unit]` Given `app.css`, then at `≤ 575.98px` `.app-col-actions` is
+      absolutely positioned at the card top-right and the transaction grid is
+      `"title amount" / "date date" / "tags tags"` (no actions column), with
+      `app-cell-amount` right-aligned; each table's phone grid drops the
+      actions area; the hidden toggle remains inside the positioned cell.
+- [ ] `[unit]` Given `app.css`, then the `≤ 1000px` popup block has strong
+      hover/focus styles for `.app-row-menu-list .btn-group > .btn:hover`
+      (`--buu-accent-soft` background, `--buu-accent-strong` color) and
+      destructive hover (`--buu-danger-soft`), and
+      `.app-stack-table.table-sm > tbody > tr > td { padding: 0; }` exists so
+      monthly overview transaction rows match the Transactions page spacing.
 - [ ] `[unit]` Given `partials/month-rows.hbs`, then the month button text is
       `{{this.shortLabel}}` with `aria-label="{{this.ariaLabel}}"`; the CSS has
       `white-space: nowrap` on the month cell and tabular numbers on the
@@ -687,9 +824,10 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
       cancel, contextmenu prevention only when `viewport.isNarrow()`, opens
       via `bootstrap.Dropdown.getOrCreateInstance(toggle).show()`, closes other
       open menus first, and suppresses the first click after a hold.
-- [ ] `[unit]` Given `views/rules.js` and `rules-list.hbs`, then the rules
-      view model has `enabledLabel` (`Yes`/`No`) and the Enabled cell contains
-      `.app-cell-state` after the existing switch input/`data-action="toggle"`.
+- [ ] `[unit]` Given `views/rules.js` and `rules-list.hbs`, then they have no
+      `enabledLabel`/`.app-cell-state` additions and the Enabled cell still
+      holds the existing switch input with `data-action="toggle"` (desktop
+      unchanged).
 - [ ] `[unit]` Given the templates, then no `.app-row-menu-toggle` changed
       its `data-action`s/ids/labels/icons; all previous 036/038 assertions on
       action labels and modal classes still pass (updated only where the new
@@ -698,7 +836,7 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
 
 ### Browser (`tests/browser/`)
 
-- [ ] `[browser]` Given a width-390 env (`#/transactions`, width ≤ 767.98) and
+- [ ] `[browser]` Given a width-390 env (`#/transactions`, width ≤ 1000) and
       a row, when dispatching `pointerdown` on the row title and waiting
       `HOLD_MS + 60ms`, then the row's `.app-row-menu-list` gains `.show`,
       toggle `aria-expanded="true"`, other open row menus close, and a
@@ -717,15 +855,26 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
       holding the pointer on a row does not open a popup; inline text/icon
       buttons remain present with unchanged labels.
 - [ ] `[browser]` Given rules and redaction views at width 390, then
-      `#rules-table tr[data-rule-id]` contains `.app-cell-state` text `Yes` /
-      `No` and the hidden switch input is still in DOM; redaction rows keep
-      their `data-action`s; the row menu opens with the same actions.
+      `#rules-table tr[data-rule-id]` has no `.app-cell-state` span/text (the
+      Enabled cell is CSS-hidden) and the hidden switch input is still in DOM;
+      redaction rows keep their `data-action`s; the row menu opens with the
+      same actions.
+- [ ] `[browser]` Given the monthly overview transaction table
+      (`partials/transactions-table.hbs`) and the Transactions page at width
+      390, then both tables carry the same cell classes
+      (`app-cell-title/amount/date/tags`), and the CSS padding override for
+      `.app-stack-table.table-sm` exists so card spacing matches (identical
+      computed padding/gaps in e2e).
+- [ ] `[browser]` Given a phone env, then the transaction card's
+      `td.app-col-actions` is absolutely positioned and `tr[data-transaction-id]`
+      does not reserve an actions column, so the amount aligns right (static
+      CSS assertions + e2e geometry).
 - [ ] `[browser]` Given `#/reports/2026` at width 390, then month-rows
       `button.app-month-link` texts are `Jan`…`Dec` while `aria-label` still
       reads `View January 2026 transactions` (etc.); desktop
       `table.app-month-table` unchanged.
-- [ ] `[browser]` Given the shell at widths 390, 576, 767, 768, 1024, 1279,
-      1280 (happy-dom CSS not loaded; static assertions cover CSS tiers), the
+- [ ] `[browser]` Given the shell at widths 390, 576, 1000, 1001, 1200, 1499,
+      1500 (happy-dom CSS not loaded; static assertions cover CSS tiers), the
       DOM structure/ids/routes stay unchanged; `util/viewport` still uses
       `matchMedia`.
 - [ ] `[e2e]` Given scenario `mobile-layout` at 390×844: holding the left
@@ -737,20 +886,31 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
 - [ ] `[e2e]` Given scenario `mobile-layout` at 390×844 on `#/rules`: opening
       the second rule's popup displays the complete menu (bottom edge inside
       the viewport; not clipped by the table wrapper/card) and the card shows
-      `Tag:`, `Match:`, `Pattern:`, `Enabled: Yes/No` labels with no visible
-      switch; redaction rows show `Match:`, `Pattern:`, `Replacement:`.
-- [ ] `[e2e]` Given scenario `mobile-layout` at 390×844: stacked-row hover (via
-      `page.hover` on a transaction row) sets the card background to
-      `--buu-surface-hover`, while a selected row stays `--buu-accent-soft`
-      with accent border (different computed colors); empty-state rows do not
-      highlight.
+      `Tag:`, `Match:`, `Pattern:` labels with no Enabled label, no state text
+      and no visible switch; redaction rows show `Match:`, `Pattern:`,
+      `Replacement:`.
+- [ ] `[e2e]` Given scenario `mobile-layout` at 390×844: hovering a
+      transaction row computes the card `tr` background as `--buu-surface-hover`
+      and **no** `td` has a visible `box-shadow`/cell background highlight
+      (`getComputedStyle(td).boxShadow === 'none'`), while a selected row stays
+      `--buu-accent-soft` with accent border (different computed colors);
+      empty-state rows do not highlight.
+- [ ] `[e2e]` Given scenario `mobile-layout` at 390×844: the transaction card's
+      amount's right edge matches the card's right content edge (within 2px, no
+      empty actions-column gap); the monthly overview (`#/reports/2026/03`)
+      transaction row computed padding/gaps/cell font sizes match the
+      Transactions page row, and the overview row card has no extra vertical
+      spacing; hovering a popup menu item opened via hold at 390 shows a
+      computed background different from the menu surface (accent-soft) and
+      applies on mouse hover after release.
 - [ ] `[e2e]` Given scenario `mobile-layout`: at 766×800 there is no overlap
       between action controls and card text (bounding boxes disjoint), the
       ⋯ toggle is visible 44×44 and opens the popup, and hold also opens it;
-      at 768×900 and 1200×800 the sidebar is the 64px rail, tables have a
+      at 1000×800 the layout is still stacked cards with the 64px rail; at
+      1001×900 and 1200×800 the sidebar is the 64px rail, tables have a
       visible header, row buttons are icon-only with no overlap of cell text/
       buttons (assert bounding boxes), and `documentElement.scrollWidth <=
-      innerWidth`; at 1279×800 still the rail; at 1280×800 full 248px sidebar
+      innerWidth`; at 1499×800 still the rail; at 1500×800 full 248px sidebar
       with text row buttons.
 - [ ] `[e2e]` Given scenario `mobile-layout` at 390×844 on `#/reports/2026`:
       month rows show short labels `Jan`…`Dec` and large amounts
@@ -759,7 +919,7 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
 - [ ] `[e2e]` Given scenario `mobile-layout` at 390×844 on `#/settings`:
       tapping the session browser name opens `#session-details-modal` as a
       full-screen scrollable dialog showing the full user agent (wrapping, no
-      page-level horizontal overflow); Close closes it; at 1280×800 clicking
+      page-level horizontal overflow); Close closes it; at 1500×800 clicking
       the browser name in the table opens the centered modal with the raw user
       agent visible and no console/page errors.
 - [ ] `[browser-manual]` Real phone: long-press does not show the browser
@@ -796,8 +956,8 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
       `[data-autofocus]` `<button>` inside `.modal-footer` is usable, while
       other `.modal-footer` elements (e.g. `input[data-autofocus]`) remain
       unusable (`tests/modalFocus.test.js` passes).
-- [ ] `[unit]` Given `package.json` and `CHANGELOG.md`, then versions `0.6.0`
-      and `0.7.0` entries are valid (`032` changelog guard passes).
+- [ ] `[unit]` Given `package.json` and `CHANGELOG.md`, then versions `0.6.0`,
+      `0.7.0` and `0.8.0` entries are valid (`032` changelog guard passes).
 - [ ] `[unit]` Given tests that assert `[data-session-user-agent]`, then
       friendly text, raw `title`, and raw UA in the revoke/forget modals still
       hold.
@@ -833,25 +993,26 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
 ### Browser acceptance tests
 
 - Update `tests/mobileLayout.test.js` static checks for the new breakpoints
-  (`1279.98px` rail, `768–1279.98px` icon-only buttons, popup ≤ 767.98px,
+  (`1499.98px` rail, `1001–1499.98px` icon-only buttons, popup ≤ 1000px,
   phone hidden toggle), `app-stack-responsive`, hover/selected CSS, rules/
   redaction labels + switch hiding, month short labels and row-actions hold
   contract; add session-details template/CSS/wiring checks (or keep them in
   `tests/sessionDetails.test.js`).
 - Update `tests/browser/mobile.ui.test.js`: hold/long-press tests (use
   `HOLD_MS` + `sleep`), contextmenu prevention, interactive-target ignore,
-  hold suppression of selection click, no-hold at ≥ 768px, rules
-  `enabledLabel`/labels DOM, short month labels.
+  hold suppression of selection click, no-hold at ≥ 1001px, rules labels DOM
+  without Enabled state, short month labels, phone actions-column/amount
+  assertions.
 - `tests/browser/session-details.ui.test.js` for the session details modal
   criteria; keep existing settings tests passing (update selectors if they
   assumed a `<span>` for `[data-session-user-agent]`).
 - Update `tests/e2e/scenarios/mobile-layout.e2e.js` for all `[e2e]` criteria
   (hold via mouse down/wait/mouse up, popup clipping, hover computed colors,
-  rules/redaction labels, 766/768/1200/1279/1280 tier checks, no-overlap
+  rules/redaction labels, 766/1000/1001/1200/1499/1500 tier checks, no-overlap
   bounding-box checks, short month labels, session details open/close at 390
-  and 1280).
-- Keep all other tests passing; version-coupled updates for `0.6.0` and
-  `0.7.0` (`032`).
+  and 1500, plus the round-2 criteria below).
+- Keep all other tests passing; version-coupled updates for `0.6.0`, `0.7.0`
+  and `0.8.0` (`032`).
 - Update `AGENTS.md` mobile + settings/session bullets and `docs/style-guide.md`
   responsive/row action/hover/labels/settings sections; add amendments to
   `036`, `038` and `020`.
@@ -861,17 +1022,17 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
 1. **Docs & release**
    - Write this spec; amend `036`/`038`/`020` (`## Amendments (039)`), update
      `AGENTS.md`, `docs/style-guide.md`; bump `package.json` to `0.6.0` (layout/
-     interaction changes) and `0.7.0` (session details modal) and add both
-     `CHANGELOG.md` entries.
+     interaction changes), `0.7.0` (session details modal) and `0.8.0`
+     (refinement round 2), adding the three `CHANGELOG.md` entries.
 2. **CSS breakpoints & popup**
-   - Move rail rules to `≤ 1279.98px`; icon-only row buttons for
-     `768–1279.98px`; move popup rules to `≤ 767.98px`; phone hidden-toggle +
+   - Move rail rules to `≤ 1499.98px`; icon-only row buttons for
+     `1001–1499.98px`; move popup rules to `≤ 1000px`; phone hidden-toggle +
      focus reveal; add `app-stack-responsive` templates/CSS; fix hover/
      selected rules.
 3. **Rules/redaction labels & months**
-   - Rules/redaction compact labels, hidden switch + `.app-cell-state`;
-     `views/rules.js` `enabledLabel`; `partials/month-rows.hbs` short labels
-     and CSS.
+   - Rules/redaction compact labels, whole Enabled cell hidden in stacked
+     cards (no `app-cell-state`/`enabledLabel`); `partials/month-rows.hbs`
+     short labels and CSS.
 4. **Hold-to-open**
    - Extend `components/row-actions.js` (pointer hold, contextmenu
      prevention, open/close, click suppression) using `util/viewport`;
@@ -888,18 +1049,22 @@ Figures, click-through, in-place swap and empty-year behaviour are unchanged.
      `tests/browser/session-details.ui.test.js` (or equivalent),
      `tests/sessionDetails.test.js` (if used),
      `tests/e2e/scenarios/mobile-layout.e2e.js`, and affected
-     release/version/screenshot tests (`0.6.0`/`0.7.0`).
+     release/version/screenshot tests (`0.6.0`/`0.7.0`/`0.8.0`).
+   - Round-2 CSS/tests: breakpoint remap to 1500/1000 (CSS + `NARROW_QUERY`),
+     phone actions column removal/amount right align, stacked cell box-shadow
+     reset, popup hover styles, overview `table-sm` padding reset, rules
+     Enabled cell hidden.
    - Run `bun test` (known readme LFS baseline may fail), full
      `bun run e2e` (Firefox; all non-Chromium pass), optionally
      `bun run shot -- --route='#/rules' --viewport=390x844`,
-     `--route='#/settings'` at 390/1280, and a 1200 route for a visual check.
+     `--route='#/settings'` at 390/1500, and a 1200 route for a visual check.
 
 ## Open questions
 
 - None. User decisions: hide ⋯ only on phones (≤ 575.98px; narrow stacked cards
-  keep ⋯); hide the Enabled switch in stacked cards with no replacement
-  (state shown as text); collapse sidebar to 64px rail + icon-only row buttons
-  below 1280px; neutral hover vs accent selected; long-press/hold opens the
-  row action popup (not the browser context menu); Session details modal opened
-  from the browser name button, designed for future extra details (e.g. IP
-  address) without capturing IP now.
+  keep ⋯); hide the Enabled status entirely in stacked cards (no replacement);
+  collapse sidebar to 64px rail + icon-only row buttons below 1500px and use
+  stacked cards at ≤ 1000px; neutral hover vs accent selected; long-press/hold
+  opens the row action popup (not the browser context menu); Session details
+  modal opened from the browser name button, designed for future extra details
+  (e.g. IP address) without capturing IP now.
