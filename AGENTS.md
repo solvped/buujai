@@ -583,15 +583,24 @@ Rules:
   skeleton. In-view interactions use `history.pushState`; `views/reports.js`
   exposes an optional `update(hash)` method and the router delegates same-view
   hash changes to it instead of remounting.
-- **Mobile & small screens (`036`/`038`, refined by `039`; authoritative
+- **Mobile & small screens (`036`/`038`, refined by `039` and `042`; authoritative
   detail in `036-mobile-and-small-screens.md`,
-  `038-mobile-layout-refinements.md` and
-  `039-mobile-interactions-and-layout-fixes.md`).** Tiers: `≤ 575.98px` phone,
+  `038-mobile-layout-refinements.md`,
+  `039-mobile-interactions-and-layout-fixes.md` and
+  `042-mobile-bottom-nav-viewport.md`).** Tiers: `≤ 575.98px` phone,
   `576–1000px` narrow, `1001–1499.98px` compact, `≥ 1500px` desktop.
   **Shell:** phone is a fixed bottom tab bar, **icons only**
   (`.app-nav-label` hidden; six links keep `aria-label`/`title` and
-  `aria-current="page"`; brand hidden; `.app-shell` bottom padding with
-  `env(safe-area-inset-bottom)`). Narrow and compact use the **64px left icon
+  `aria-current="page"`; brand hidden). At the phone tier the document does not
+  scroll: `html`/`body` are locked, `.app-shell` is a `100dvh` frame with no
+  vertical scroll, and `.app-main` is the single scroll container
+  with bottom padding `calc(72px + env(safe-area-inset-bottom))` clearing the
+  tab bar; `.app-shell--auth` scrolls auth pages itself. The fixed bottom bar
+  therefore stays flush to the visible viewport on mobile browsers with
+  dynamic toolbars. Route changes reset `.app-main` scroll to 0 (same-view
+  report `update()` keeps it); report scroll preservation uses
+  `util/scroll-container.js` (`.app-main` on phone, window otherwise).
+  Narrow and compact use the **64px left icon
   rail**; `≥ 1500px` uses the full 248px sidebar. The footer group
   `#nav-footer-links` (What's new, About, GitHub source) renders inside the
   `#app-topbar` account dropdown as the last

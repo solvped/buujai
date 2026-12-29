@@ -93,9 +93,11 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
 - **Cards:** `.app-card` (padding `1.25rem 1.5rem`) or Bootstrap `.card` +
   `.card-body`. Card header: `.app-card-head` with `.app-card-title` left and
   optional `.app-toolbar` right.
-- **Mobile (`036`/`038`, refined by `039`):** tiers — `≤ 575.98px` **phone**:
+- **Mobile (`036`/`038`, refined by `039` and `042`):** tiers — `≤ 575.98px` **phone**:
   fixed bottom tab bar (six **icon-only** tabs, `.app-nav-label` hidden,
-  brand hidden), full-width content, compact stacked row cards, hold/long-press
+  brand hidden), viewport-height inner-scroll shell (`html`/`body` locked;
+  `.app-shell` `100dvh`; `.app-main` scrolls with `72px + safe-area` bottom
+  padding; auth shell scrolls itself), full-width content, compact stacked row cards, hold/long-press
   a row opens its action **popup** (the "⋯" toggle is visually hidden but
   keyboard-focusable), actions cell absolutely positioned top-right (no
   reserved column; amounts flush right), full-screen scrollable modals,

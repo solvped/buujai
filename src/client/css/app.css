@@ -2672,13 +2672,55 @@ ul.app-stepper .nav-link.done .badge {
 }
 
 @media (max-width: 575.98px) {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body {
+    min-height: 0;
+  }
+
   .app-shell {
-    padding: 8px 8px calc(72px + env(safe-area-inset-bottom));
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    padding: 0 8px;
     gap: 8px;
+    overflow: hidden;
   }
 
   .app-shell--auth {
     padding: 0;
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+  }
+
+  .app-main {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    padding: 0 0 calc(72px + env(safe-area-inset-bottom));
+  }
+
+  .app-main > * {
+    flex-shrink: 0;
+  }
+
+  .app-topbar {
+    margin: 0 -8px;
+  }
+
+  .app-shell--auth .auth-layout {
+    min-height: 100vh;
+    min-height: 100dvh;
   }
 
   .app-col-select {

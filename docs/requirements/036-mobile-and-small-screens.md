@@ -26,6 +26,11 @@
 > whole Enabled cell; phone stacked actions cell is absolute (amounts flush
 > right); monthly overview rows match the Transactions page spacing; phone
 > month rows use short month labels.
+> Amended by: `042-mobile-bottom-nav-viewport.md` — at the phone tier the
+> document no longer scrolls; `.app-shell` is a `100dvh` frame and `.app-main`
+> is the scroll container with the bottom-bar clearance as its padding
+> (replaces the phone `.app-shell` bottom padding); `.app-shell--auth` scrolls
+> auth pages; the fixed bottom bar stays flush to the visible viewport.
 
 ## Summary & motivation
 

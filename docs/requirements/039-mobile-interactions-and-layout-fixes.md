@@ -14,6 +14,11 @@
 > the session's browser-name button in `#sessions-table` (see
 > §Session details modal). This part ships in `0.7.0`; the layout/interaction
 > changes ship in `0.6.0`/`0.8.0`/`0.8.1`.
+> Amended by: `042-mobile-bottom-nav-viewport.md` — phone-tier scroll model
+> revises the `036` phone shell: the document is locked and `.app-main` is the
+> scroll container (bottom clearance moves from `.app-shell` padding to
+> `.app-main` padding); the fixed bottom bar stays stable on mobile browsers
+> with dynamic toolbars.
 
 ## Summary & motivation
 

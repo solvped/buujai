@@ -663,6 +663,15 @@ export default {
     await ctx.assignTag(db, marchTx, tag, 'manual');
     await ctx.assignTag(db, octTx, tag, 'manual');
     await ctx.assignTag(db, decTx, tag, 'manual');
+    // Extra December rows keep the phone transactions list scrollable for the
+    // 042 phone shell topbar/scroll check without changing which March row is last.
+    for (let i = 1; i <= 14; i++) {
+      await ctx.seedTransaction(db, {
+        occurredOn: '2026-12-' + String(i + 5).padStart(2, '0'),
+        title: 'December filler ' + i,
+        amountMinor: -100,
+      });
+    }
 
     // --- Phase 1: phone shell geometry and route overflow checks -----------
     await ctx.open('#/reports/2026');
@@ -677,6 +686,7 @@ export default {
       const rect = nav.getBoundingClientRect();
       const style = getComputedStyle(nav);
       const shellStyle = getComputedStyle(document.querySelector('#app-shell'));
+      const mainStyle = getComputedStyle(document.querySelector('.app-main'));
       const labels = Array.from(nav.querySelectorAll('.app-nav-label')).map((label) => {
         const lr = label.getBoundingClientRect();
         const ls = getComputedStyle(label);
@@ -702,6 +712,8 @@ export default {
         innerWidth: window.innerWidth,
         innerHeight: window.innerHeight,
         shellPaddingBottom: parseFloat(shellStyle.paddingBottom),
+        mainPaddingBottom: parseFloat(mainStyle.paddingBottom),
+        mainOverflowY: mainStyle.overflowY,
         labels: labels,
         links: links,
       };
@@ -711,10 +723,15 @@ export default {
     assert.ok(bottomBar.bottom >= bottomBar.innerHeight - 1, 'bottom bar reaches the viewport bottom');
     assert.ok(bottomBar.left <= 1 && bottomBar.right >= bottomBar.innerWidth - 1, 'bottom bar spans the viewport width');
     assert.ok(bottomBar.height >= 43.5, 'bottom bar has a usable height');
+    assert.equal(
+      bottomBar.mainOverflowY,
+      'auto',
+      'phone .app-main is the vertical scroll container'
+    );
     assert.ok(
-      bottomBar.shellPaddingBottom >= bottomBar.height,
-      'app shell bottom padding clears the bottom bar (' +
-        bottomBar.shellPaddingBottom +
+      bottomBar.mainPaddingBottom >= bottomBar.height,
+      'app-main bottom padding clears the bottom bar (' +
+        bottomBar.mainPaddingBottom +
         ' >= ' +
         bottomBar.height +
         ')'
@@ -741,6 +758,267 @@ export default {
       );
     }
 
+    // --- Phase 1b: 042 phone inner-scroll shell ---------------------------
+    const phoneShell = await page.evaluate(() => {
+      const main = document.querySelector('.app-main');
+      const mainStyle = getComputedStyle(main);
+      const navRect = document.querySelector('#app-nav').getBoundingClientRect();
+      const topbarRect = document.querySelector('#app-topbar').getBoundingClientRect();
+      return {
+        docScrollHeight: document.documentElement.scrollHeight,
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        bodyOverflowY: getComputedStyle(document.body).overflowY,
+        mainOverflowY: mainStyle.overflowY,
+        mainScrollHeight: main.scrollHeight,
+        mainClientHeight: main.clientHeight,
+        mainPaddingBottom: parseFloat(mainStyle.paddingBottom),
+        mainScrollTop: main.scrollTop,
+        navTop: navRect.top,
+        navBottom: navRect.bottom,
+        navLeft: navRect.left,
+        navRight: navRect.right,
+        navHeight: navRect.height,
+        topbarTop: topbarRect.top,
+        windowScrollY: window.scrollY,
+      };
+    });
+    assert.ok(
+      phoneShell.docScrollHeight <= phoneShell.innerHeight + 1,
+      'phone document is not scrollable (' +
+        phoneShell.docScrollHeight +
+        ' <= ' +
+        phoneShell.innerHeight +
+        ')'
+    );
+    assert.equal(phoneShell.bodyOverflowY, 'hidden', 'phone body overflow is hidden');
+    assert.equal(phoneShell.mainOverflowY, 'auto', 'phone .app-main is a vertical scroll container');
+    assert.ok(
+      phoneShell.mainScrollHeight > phoneShell.mainClientHeight,
+      'phone .app-main has scrollable content (' +
+        phoneShell.mainScrollHeight +
+        ' > ' +
+        phoneShell.mainClientHeight +
+        ')'
+    );
+    assert.ok(
+      phoneShell.navBottom >= phoneShell.innerHeight - 1 &&
+        phoneShell.navBottom <= phoneShell.innerHeight + 1,
+      'phone bottom bar bottom is flush with innerHeight (' +
+        phoneShell.navBottom +
+        ' vs ' +
+        phoneShell.innerHeight +
+        ')'
+    );
+    assert.ok(
+      phoneShell.navLeft <= 1 && phoneShell.navRight >= phoneShell.innerWidth - 1,
+      'phone bottom bar spans the viewport width'
+    );
+    assert.ok(
+      phoneShell.navTop >= -1 && phoneShell.navBottom <= phoneShell.innerHeight + 1,
+      'phone bottom bar is fully visible'
+    );
+    assert.ok(
+      phoneShell.mainPaddingBottom >= phoneShell.navHeight - 1,
+      'phone .app-main bottom padding clears the bottom bar (' +
+        phoneShell.mainPaddingBottom +
+        ' >= ' +
+        phoneShell.navHeight +
+        ')'
+    );
+    assert.ok(
+      Math.abs(phoneShell.windowScrollY) <= 0.01,
+      'phone page root does not scroll (window.scrollY ' + phoneShell.windowScrollY + ')'
+    );
+
+    const halfScroll = Math.max(
+      1,
+      Math.floor((phoneShell.mainScrollHeight - phoneShell.mainClientHeight) / 2)
+    );
+    await page.evaluate((y) => {
+      document.querySelector('.app-main').scrollTop = y;
+    }, halfScroll);
+    await ctx.waitFor(
+      (y) => {
+        const main = document.querySelector('.app-main');
+        return !!main && Math.abs(main.scrollTop - y) <= 1;
+      },
+      'phone .app-main scrolled to half',
+      { timeout: 5000, arg: halfScroll }
+    );
+    await page.waitForTimeout(150);
+    const afterHalfScroll = await page.evaluate(() => {
+      const main = document.querySelector('.app-main');
+      const navRect = document.querySelector('#app-nav').getBoundingClientRect();
+      const topbarRect = document.querySelector('#app-topbar').getBoundingClientRect();
+      return {
+        mainScrollTop: main.scrollTop,
+        navTop: navRect.top,
+        navBottom: navRect.bottom,
+        topbarTop: topbarRect.top,
+        windowScrollY: window.scrollY,
+      };
+    });
+    assert.ok(afterHalfScroll.mainScrollTop > 0, 'phone .app-main scrolled down to half');
+    assert.ok(
+      Math.abs(afterHalfScroll.navTop - phoneShell.navTop) <= 1 &&
+        Math.abs(afterHalfScroll.navBottom - phoneShell.navBottom) <= 1,
+      'phone bottom bar rect is unchanged while .app-main scrolls'
+    );
+    assert.ok(
+      Math.abs(afterHalfScroll.topbarTop) <= 1,
+      'phone sticky topbar top is 0 while .app-main scrolls (' + afterHalfScroll.topbarTop + ')'
+    );
+    assert.ok(
+      Math.abs(afterHalfScroll.windowScrollY) <= 0.01,
+      'window.scrollY stays 0 while .app-main scrolls'
+    );
+
+    await page.evaluate(() => {
+      const main = document.querySelector('.app-main');
+      main.scrollTop = main.scrollHeight - main.clientHeight;
+    });
+    await ctx.waitFor(
+      () => {
+        const main = document.querySelector('.app-main');
+        return !!main && main.scrollTop >= main.scrollHeight - main.clientHeight - 1;
+      },
+      'phone .app-main scrolled to max',
+      { timeout: 5000 }
+    );
+    await page.waitForTimeout(100);
+    const atMaxScroll = await page.evaluate(() => {
+      const main = document.querySelector('.app-main');
+      const navRect = document.querySelector('#app-nav').getBoundingClientRect();
+      const content = document.querySelector('#reports-content');
+      const lastContent = content ? content.lastElementChild : null;
+      const lastRect = lastContent ? lastContent.getBoundingClientRect() : null;
+      return {
+        mainScrollTop: main.scrollTop,
+        navTop: navRect.top,
+        lastBottom: lastRect ? lastRect.bottom : null,
+      };
+    });
+    assert.ok(atMaxScroll.mainScrollTop > 0, 'phone .app-main at max scroll is below the top');
+    assert.ok(atMaxScroll.lastBottom !== null, 'phone report has a last content element');
+    assert.ok(
+      atMaxScroll.lastBottom <= atMaxScroll.navTop + 1,
+      'phone last content clears the bottom bar at max scroll (' +
+        atMaxScroll.lastBottom +
+        ' <= ' +
+        atMaxScroll.navTop +
+        ')'
+    );
+
+    // Hard reload resets .app-main scroll and keeps the bottom bar flush.
+    await page.reload({ waitUntil: 'load' });
+    await ctx.waitFor(
+      page.locator('#months-card table.app-month-rows-table'),
+      'phone months rows after reload',
+      { timeout: 20000 }
+    );
+    await dismissWhatsNew(800);
+    const afterReload = await page.evaluate(() => {
+      const main = document.querySelector('.app-main');
+      const navRect = document.querySelector('#app-nav').getBoundingClientRect();
+      return {
+        mainScrollTop: main ? main.scrollTop : null,
+        navBottom: navRect.bottom,
+        innerHeight: window.innerHeight,
+      };
+    });
+    assert.equal(afterReload.mainScrollTop, 0, 'hard reload resets .app-main scroll to 0');
+    assert.ok(
+      Math.abs(afterReload.navBottom - afterReload.innerHeight) <= 1,
+      'phone bottom bar is flush after hard reload'
+    );
+
+    // Route change via a bottom-bar link resets .app-main scroll to 0.
+    await page.evaluate(() => {
+      const main = document.querySelector('.app-main');
+      main.scrollTop = Math.min(200, main.scrollHeight - main.clientHeight);
+    });
+    await ctx.waitFor(
+      () => {
+        const main = document.querySelector('.app-main');
+        return !!main && main.scrollTop > 0;
+      },
+      'phone .app-main scrolled before navigation',
+      { timeout: 5000 }
+    );
+    await page.locator('#app-nav a[data-nav="transactions"]').click();
+    await ctx.waitFor(
+      page.locator('#app table tbody tr[data-transaction-id]').first(),
+      'phone transactions route',
+      { timeout: 15000 }
+    );
+    const afterRouteChange = await page.evaluate(() => {
+      const main = document.querySelector('.app-main');
+      const navRect = document.querySelector('#app-nav').getBoundingClientRect();
+      return {
+        mainScrollTop: main ? main.scrollTop : null,
+        navBottom: navRect.bottom,
+        innerHeight: window.innerHeight,
+      };
+    });
+    assert.equal(afterRouteChange.mainScrollTop, 0, 'bottom-bar route change resets .app-main scroll to 0');
+    assert.ok(
+      Math.abs(afterRouteChange.navBottom - afterRouteChange.innerHeight) <= 1,
+      'phone bottom bar is flush after bottom-bar navigation'
+    );
+
+    // Phone report filter change preserves .app-main scroll and never scrolls the root.
+    await gotoHash('#/reports/2026', '#months-card table.app-month-rows-table');
+    await ctx.waitFor(() => !!document.querySelector('#filter-untagged'), 'report untagged filter', {
+      timeout: 10000,
+    });
+    const reportScrollTarget = await page.evaluate(() => {
+      const main = document.querySelector('.app-main');
+      const max = Math.max(0, main.scrollHeight - main.clientHeight);
+      const target = Math.max(1, Math.min(200, Math.floor(max / 2)));
+      main.scrollTop = target;
+      return target;
+    });
+    await ctx.waitFor(
+      (y) => {
+        const main = document.querySelector('.app-main');
+        return !!main && Math.abs(main.scrollTop - y) <= 1;
+      },
+      'phone report scrolled before filter change',
+      { timeout: 5000, arg: reportScrollTarget }
+    );
+    await page.evaluate(() => {
+      const box = document.querySelector('#filter-untagged');
+      box.checked = true;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await ctx.waitFor(
+      () => window.location.hash.indexOf('untagged=1') !== -1,
+      'phone report filter applied',
+      { timeout: 5000 }
+    );
+    await page.waitForTimeout(100);
+    const afterFilter = await page.evaluate(() => {
+      const main = document.querySelector('.app-main');
+      return {
+        mainScrollTop: main ? main.scrollTop : null,
+        windowScrollY: window.scrollY,
+      };
+    });
+    assert.ok(
+      Math.abs(afterFilter.mainScrollTop - reportScrollTarget) <= 1,
+      'phone report filter keeps .app-main scrollTop within 1px (' +
+        afterFilter.mainScrollTop +
+        ' vs ' +
+        reportScrollTarget +
+        ')'
+    );
+    assert.ok(
+      Math.abs(afterFilter.windowScrollY) <= 0.01,
+      'phone report filter keeps window.scrollY at 0'
+    );
+    await gotoHash('#/reports/2026', '#months-card table.app-month-rows-table');
+
     const routes = [
       ['#/reports/2026', '#report-context'],
       ['#/reports/2026/3', '#monthly-transactions-card'],
@@ -753,6 +1031,149 @@ export default {
     for (const [hash, selector] of routes) {
       await gotoHash(hash, selector);
       await assertNoOverflow(hash);
+    }
+
+    // --- Phase 1c: 042 shell children do not flex-shrink (topbar parity) ---
+    async function measurePhoneTopbar(hash, selector, label, expectScroll) {
+      await gotoHash(hash, selector);
+      await assertNoOverflow(label);
+      await page.evaluate(() => {
+        const main = document.querySelector('.app-main');
+        if (main) main.scrollTop = 0;
+      });
+      await ctx.waitFor(
+        () => {
+          const main = document.querySelector('.app-main');
+          return !!main && main.scrollTop <= 1;
+        },
+        label + ': .app-main scrolled to top before measuring topbar',
+        { timeout: 5000 }
+      );
+      await page.waitForTimeout(50);
+      const info = await page.evaluate(() => {
+        const main = document.querySelector('.app-main');
+        if (!main) return { error: 'missing .app-main' };
+        const mainStyle = getComputedStyle(main);
+        const topbar = document.querySelector('#app-topbar');
+        if (!topbar) return { error: 'missing #app-topbar' };
+        const topbarStyle = getComputedStyle(topbar);
+        const topbarRect = topbar.getBoundingClientRect();
+        const avatar = topbar.querySelector('#nav-user-menu .app-avatar');
+        const avatarRect = avatar ? avatar.getBoundingClientRect() : null;
+        return {
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+          flexShrink: topbarStyle.flexShrink,
+          topbarHeight: topbarRect.height,
+          topbarTop: topbarRect.top,
+          topbarBottom: topbarRect.bottom,
+          topbarLeft: topbarRect.left,
+          topbarRight: topbarRect.right,
+          paddingTop: parseFloat(topbarStyle.paddingTop),
+          paddingBottom: parseFloat(topbarStyle.paddingBottom),
+          avatarRect: avatarRect
+            ? {
+                top: avatarRect.top,
+                bottom: avatarRect.bottom,
+                left: avatarRect.left,
+                right: avatarRect.right,
+                width: avatarRect.width,
+                height: avatarRect.height,
+              }
+            : null,
+          mainOverflowY: mainStyle.overflowY,
+          mainScrollHeight: main.scrollHeight,
+          mainClientHeight: main.clientHeight,
+          docScrollWidth: document.documentElement.scrollWidth,
+        };
+      });
+      assert.ok(!info.error, label + ': ' + info.error);
+      assert.equal(info.flexShrink, '0', label + ': #app-topbar computed flexShrink is 0');
+      assert.equal(info.mainOverflowY, 'auto', label + ': .app-main computed overflow-y is auto');
+      assert.ok(
+        Math.abs(info.topbarLeft) <= 1,
+        label + ': #app-topbar left edge is within 1px of 0 (got ' + info.topbarLeft + ')'
+      );
+      assert.ok(
+        Math.abs(info.topbarRight - info.innerWidth) <= 1,
+        label +
+          ': #app-topbar right edge is within 1px of innerWidth (' +
+          info.topbarRight +
+          ' vs ' +
+          info.innerWidth +
+          ')'
+      );
+      assert.ok(
+        info.avatarRect && info.avatarRect.width > 0 && info.avatarRect.height > 0,
+        label + ': topbar avatar button is rendered'
+      );
+      assert.ok(
+        info.avatarRect.top >= info.topbarTop - 1 &&
+          info.avatarRect.bottom <= info.topbarBottom + 1 &&
+          info.avatarRect.top >= -1 &&
+          info.avatarRect.bottom <= info.innerHeight + 1 &&
+          info.avatarRect.left >= -1 &&
+          info.avatarRect.right <= info.innerWidth + 1,
+        label + ': topbar avatar button is not clipped'
+      );
+      assert.ok(
+        info.docScrollWidth <= info.innerWidth,
+        label +
+          ': no page-level horizontal overflow (scrollWidth ' +
+          info.docScrollWidth +
+          ' <= innerWidth ' +
+          info.innerWidth +
+          ')'
+      );
+      if (expectScroll) {
+        assert.ok(
+          info.mainScrollHeight > info.mainClientHeight,
+          label +
+            ': long page .app-main is scrollable (' +
+            info.mainScrollHeight +
+            ' > ' +
+            info.mainClientHeight +
+            ')'
+        );
+        await page.evaluate(() => {
+          const main = document.querySelector('.app-main');
+          main.scrollTop = Math.min(120, main.scrollHeight - main.clientHeight);
+        });
+        await ctx.waitFor(
+          () => {
+            const main = document.querySelector('.app-main');
+            return !!main && main.scrollTop > 0;
+          },
+          label + ': .app-main scrolled down',
+          { timeout: 5000 }
+        );
+      }
+      return info;
+    }
+
+    const scrollingTopbar = await measurePhoneTopbar(
+      '#/transactions',
+      'tr[data-transaction-id]',
+      'phone scrolling transactions page',
+      true
+    );
+    const shortTopbar = await measurePhoneTopbar(
+      '#/rules',
+      '#rules-table tr[data-rule-id]',
+      'phone short rules page',
+      false
+    );
+    for (const key of ['topbarHeight', 'paddingTop', 'paddingBottom']) {
+      assert.ok(
+        Math.abs(scrollingTopbar[key] - shortTopbar[key]) <= 1,
+        'phone topbar ' +
+          key +
+          ' matches between scrolling and short pages (' +
+          scrollingTopbar[key] +
+          ' vs ' +
+          shortTopbar[key] +
+          ')'
+      );
     }
 
     // Session details modal at phone width (039).
@@ -1881,6 +2302,113 @@ export default {
       () => !document.querySelector('#session-details-modal'),
       'desktop session details modal closed',
       { timeout: 5000 }
+    );
+
+    // --- Phase 7: 042 non-phone document scroll and short auth viewport ----
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(150);
+    await gotoHash('#/reports/2026', '#report-context');
+    await ctx.waitFor(page.locator('#months-card'), 'desktop report months card', {
+      timeout: 15000,
+    });
+    const desktopScrollModel = await page.evaluate(() => {
+      const main = document.querySelector('.app-main');
+      const mainStyle = getComputedStyle(main);
+      return {
+        bodyOverflowY: getComputedStyle(document.body).overflowY,
+        mainOverflowY: mainStyle.overflowY,
+        docScrollHeight: document.documentElement.scrollHeight,
+        innerHeight: window.innerHeight,
+      };
+    });
+    assert.notEqual(
+      desktopScrollModel.bodyOverflowY,
+      'hidden',
+      'desktop body overflow is not hidden'
+    );
+    assert.ok(
+      desktopScrollModel.mainOverflowY !== 'auto' && desktopScrollModel.mainOverflowY !== 'scroll',
+      'desktop .app-main does not become a scroll container (overflow-y ' +
+        desktopScrollModel.mainOverflowY +
+        ')'
+    );
+    assert.ok(
+      desktopScrollModel.docScrollHeight > desktopScrollModel.innerHeight,
+      'desktop report page still scrolls the document'
+    );
+    await page.evaluate(() => {
+      window.scrollTo(0, 40);
+    });
+    await ctx.waitFor(() => window.scrollY >= 39, 'desktop document scrolled via window.scrollTo', {
+      timeout: 5000,
+    });
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+    });
+
+    // Short phone auth viewport: .app-shell--auth scrolls and footer links remain reachable.
+    await state.context.clearCookies();
+    await page.setViewportSize({ width: 320, height: 480 });
+    await page.waitForTimeout(150);
+    await page.goto('about:blank');
+    await ctx.open('#/login');
+    await ctx.waitFor(page.locator('#login-form'), 'short phone login form', { timeout: 15000 });
+    const authShellInfo = await page.evaluate(() => {
+      const shell = document.querySelector('.app-shell--auth');
+      const style = shell ? getComputedStyle(shell) : null;
+      return {
+        hasAuthShell: !!shell,
+        overflowY: style ? style.overflowY : null,
+        scrollHeight: shell ? shell.scrollHeight : 0,
+        clientHeight: shell ? shell.clientHeight : 0,
+      };
+    });
+    assert.ok(authShellInfo.hasAuthShell, 'short phone login renders .app-shell--auth');
+    assert.equal(
+      authShellInfo.overflowY,
+      'auto',
+      'auth shell is a vertical scroll container on phones'
+    );
+    await page.evaluate(() => {
+      const shell = document.querySelector('.app-shell--auth');
+      shell.scrollTop = shell.scrollHeight - shell.clientHeight;
+    });
+    await ctx.waitFor(
+      () => {
+        const shell = document.querySelector('.app-shell--auth');
+        const footer = document.querySelector('#auth-footer-links');
+        if (!shell || !footer) return false;
+        const rect = footer.getBoundingClientRect();
+        return (
+          shell.scrollTop > 0 &&
+          rect.top >= -1 &&
+          rect.bottom <= window.innerHeight + 1 &&
+          rect.left >= -1 &&
+          rect.right <= window.innerWidth + 1
+        );
+      },
+      'auth footer links revealed inside the short phone viewport',
+      { timeout: 5000 }
+    );
+    const authFooterState = await page.evaluate(() => {
+      const footer = document.querySelector('#auth-footer-links');
+      const rect = footer.getBoundingClientRect();
+      return {
+        windowScrollY: window.scrollY,
+        footerVisibleInside:
+          rect.top >= -1 &&
+          rect.bottom <= window.innerHeight + 1 &&
+          rect.left >= -1 &&
+          rect.right <= window.innerWidth + 1,
+      };
+    });
+    assert.ok(
+      authFooterState.footerVisibleInside,
+      '#auth-footer-links is inside the short phone viewport'
+    );
+    assert.ok(
+      Math.abs(authFooterState.windowScrollY) <= 0.01,
+      'short phone auth page keeps window.scrollY at 0'
     );
   },
 };

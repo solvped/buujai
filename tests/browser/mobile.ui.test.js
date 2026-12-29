@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createEnv, sleep } from './env.js';
 import {
@@ -1244,5 +1245,270 @@ describe('040 transaction comments at phone width', () => {
     expect(dialog.classList.contains('modal-fullscreen-sm-down')).toBe(true);
     expect(dialog.classList.contains('modal-dialog-scrollable')).toBe(true);
     expect(env.$('#edit-comment').value).toBe(comment);
+  });
+});
+
+describe('042 phone inner-scroll shell', () => {
+  function mediaBlocks(css) {
+    const blocks = [];
+    const re = /@media\b/g;
+    let match;
+    while ((match = re.exec(css))) {
+      const start = match.index;
+      const open = css.indexOf('{', start);
+      if (open === -1) break;
+      const condition = css.slice(start + '@media'.length, open).trim();
+      let depth = 0;
+      let end = -1;
+      for (let i = open; i < css.length; i++) {
+        if (css[i] === '{') depth++;
+        else if (css[i] === '}') {
+          depth--;
+          if (depth === 0) {
+            end = i;
+            break;
+          }
+        }
+      }
+      if (end === -1) break;
+      blocks.push({ condition, body: css.slice(open + 1, end) });
+      re.lastIndex = end + 1;
+    }
+    return blocks;
+  }
+
+  function blockRule(body, selectorPattern) {
+    const match = new RegExp(selectorPattern + '\\s*\\{([^}]*)\\}').exec(body);
+    return match ? match[1] : null;
+  }
+
+  test('app.css phone block locks the document and makes .app-main the scroll container', () => {
+    const css = readFileSync(new URL('../../src/client/css/app.css', import.meta.url), 'utf8');
+    const phone = mediaBlocks(css)
+      .filter(
+        (block) => /max-width:\s*575\.98px/.test(block.condition) && !/min-width/.test(block.condition)
+      )
+      .map((block) => block.body)
+      .join('\n');
+
+    const docRule = blockRule(phone, 'html,\\s*body');
+    expect(docRule).toBeTruthy();
+    expect(docRule).toMatch(/height\s*:\s*100%/);
+    expect(docRule).toMatch(/overflow\s*:\s*hidden/);
+    expect(docRule).toMatch(/overscroll-behavior\s*:\s*none/);
+    expect(phone).toMatch(/(?:^|\n)\s*body\s*\{\s*min-height\s*:\s*0\s*;/);
+
+    const shell = blockRule(phone, '\\.app-shell');
+    expect(shell).toBeTruthy();
+    expect(shell).toMatch(/height\s*:\s*100vh;[\s\S]*height\s*:\s*100dvh/);
+    expect(shell).toMatch(/min-height\s*:\s*0/);
+    expect(shell).toMatch(/padding\s*:\s*0\s+8px/);
+    expect(shell).toMatch(/gap\s*:\s*8px/);
+    expect(shell).toMatch(/overflow\s*:\s*hidden/);
+    expect(shell).not.toMatch(/72px/);
+
+    const authShell = blockRule(phone, '\\.app-shell--auth');
+    expect(authShell).toBeTruthy();
+    expect(authShell).toMatch(/padding\s*:\s*0/);
+    expect(authShell).toMatch(/height\s*:\s*100vh;[\s\S]*height\s*:\s*100dvh/);
+    expect(authShell).toMatch(/overflow-y\s*:\s*auto/);
+    expect(authShell).toMatch(/overscroll-behavior-y\s*:\s*contain/);
+
+    const main = blockRule(phone, '\\.app-main');
+    expect(main).toBeTruthy();
+    expect(main).toMatch(/flex\s*:\s*1 1 auto/);
+    expect(main).toMatch(/min-height\s*:\s*0/);
+    expect(main).toMatch(/overflow-y\s*:\s*auto/);
+    expect(main).toMatch(/overscroll-behavior-y\s*:\s*contain/);
+    expect(main).toMatch(/padding\s*:\s*0\s+0\s+calc\(72px\s*\+\s*env\(safe-area-inset-bottom\)\)/);
+
+    const mainChildren = blockRule(phone, '\\.app-main\\s*>\\s*\\*');
+    expect(mainChildren).toBeTruthy();
+    expect(mainChildren).toMatch(/flex-shrink\s*:\s*0/);
+
+    // Scrollbars stay visible by default on the phone scroll containers.
+    expect(phone).not.toMatch(/scrollbar-width\s*:\s*none/);
+    expect(phone).not.toMatch(/::-webkit-scrollbar/);
+
+    const topbar = blockRule(phone, '\\.app-topbar');
+    expect(topbar).toBeTruthy();
+    expect(topbar).toMatch(/margin\s*:\s*0\s+-8px/);
+
+    const authLayout = blockRule(phone, '\\.app-shell--auth \\.auth-layout');
+    expect(authLayout).toBeTruthy();
+    expect(authLayout).toMatch(/min-height\s*:\s*100vh;[\s\S]*min-height\s*:\s*100dvh/);
+
+    const sidebar = blockRule(phone, '\\.app-sidebar-host');
+    expect(sidebar).toBeTruthy();
+    expect(sidebar).toMatch(/position\s*:\s*fixed/);
+    expect(sidebar).toMatch(/bottom\s*:\s*0/);
+    expect(sidebar).toMatch(/z-index\s*:\s*1030/);
+    expect(sidebar).toMatch(/padding\s*:\s*0\.25rem\s+0\.25rem\s+calc\(0\.25rem\s*\+\s*env\(safe-area-inset-bottom\)\)/);
+
+    // The inner-scroll rules stay inside the phone media query.
+    const topLevel = css.replace(/@media\b[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
+    const baseDoc = blockRule(topLevel, 'html,\\s*body');
+    expect(baseDoc).not.toMatch(/height\s*:\s*100%|overflow\s*:\s*hidden/);
+    const baseMain = blockRule(topLevel, '\\.app-main');
+    expect(baseMain).not.toMatch(/overflow-y\s*:\s*auto|72px/);
+    const baseAuthShell = blockRule(topLevel, '\\.app-shell--auth');
+    expect(baseAuthShell).toMatch(/display\s*:\s*block/);
+    expect(baseAuthShell).not.toMatch(/overflow-y\s*:\s*auto|height\s*:\s*100dvh/);
+    const baseTopbar = blockRule(topLevel, '\\.app-topbar');
+    expect(baseTopbar).not.toMatch(/margin\s*:\s*0\s+-8px/);
+    expect(topLevel).not.toMatch(/scrollbar-width\s*:\s*none/);
+    expect(topLevel).not.toMatch(/::-webkit-scrollbar/);
+  });
+
+  test('scroll-container uses .app-main on phone and the window/document fallback on desktop', async () => {
+    const db = openDatabase(':memory:');
+    await seedTransaction(db, {
+      occurredOn: YEAR + '-03-05',
+      title: 'March groceries',
+      amountMinor: -4210,
+    });
+    const env = await createEnv({ width: 390, hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$('#reports-content') && env.$('.app-main'), {
+      label: 'phone report shell',
+    });
+    const scrollContainer = env.loader.load('util/scroll-container');
+    const main = env.$('.app-main');
+    const windowCalls = [];
+    env.window.scrollTo = function (x, y) {
+      windowCalls.push([x, y]);
+    };
+    main.scrollTop = 0;
+    expect(scrollContainer.getTop()).toBe(0);
+    scrollContainer.setTop(420);
+    expect(main.scrollTop).toBe(420);
+    expect(scrollContainer.getTop()).toBe(420);
+    scrollContainer.reset();
+    expect(main.scrollTop).toBe(0);
+    expect(windowCalls).toEqual([]);
+
+    main.remove();
+    expect(scrollContainer.getTop()).toBe(0);
+    expect(() => scrollContainer.setTop(120)).not.toThrow();
+    expect(() => scrollContainer.reset()).not.toThrow();
+    expect(windowCalls).toEqual([]);
+
+    const desktop = await createEnv({ width: 1024, hash: '#/reports/' + YEAR, db });
+    await desktop.waitFor(() => desktop.$('#reports-content') && desktop.$('.app-main'), {
+      label: 'desktop report shell',
+    });
+    const desktopScroll = desktop.loader.load('util/scroll-container');
+    const desktopCalls = [];
+    desktop.window.scrollTo = function (x, y) {
+      desktopCalls.push([x, y]);
+    };
+    Object.defineProperty(desktop.window, 'scrollY', { value: 0, configurable: true, writable: true });
+    Object.defineProperty(desktop.window, 'pageYOffset', { value: 0, configurable: true, writable: true });
+    desktopScroll.setTop(420);
+    expect(desktopCalls).toEqual([[0, 420]]);
+
+    Object.defineProperty(desktop.window, 'scrollY', { value: 55, configurable: true, writable: true });
+    expect(desktopScroll.getTop()).toBe(55);
+    Object.defineProperty(desktop.window, 'scrollY', { value: 0, configurable: true, writable: true });
+    Object.defineProperty(desktop.window, 'pageYOffset', { value: 77, configurable: true, writable: true });
+    expect(desktopScroll.getTop()).toBe(77);
+    Object.defineProperty(desktop.window, 'pageYOffset', { value: 0, configurable: true, writable: true });
+    desktop.document.documentElement.scrollTop = 33;
+    expect(desktopScroll.getTop()).toBe(33);
+    desktop.document.documentElement.scrollTop = 0;
+    desktop.document.body.scrollTop = 11;
+    expect(desktopScroll.getTop()).toBe(11);
+    desktop.document.body.scrollTop = 0;
+
+    desktop.$('.app-main').remove();
+    expect(() => desktopScroll.setTop(5)).not.toThrow();
+    expect(desktopScroll.getTop()).toBe(0);
+    expect(desktopCalls).toEqual([[0, 420], [0, 5]]);
+    desktop.window.scrollTo = undefined;
+    expect(() => desktopScroll.setTop(10)).not.toThrow();
+  });
+
+  test('route changes reset the active scroller, same-view report updates keep it and auth routes do not throw without .app-main', async () => {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, {
+      occurredOn: YEAR + '-10-05',
+      title: 'REWE',
+      amountMinor: -4210,
+    });
+    await assignTag(db, tx, tag, 'manual');
+    const env = await createEnv({ width: 390, hash: '#/transactions', db });
+    await env.waitFor(() => env.$('tr[data-transaction-id]'), { label: 'transactions view' });
+    const main = env.$('.app-main');
+    main.scrollTop = 300;
+    await env.goto('#/reports/' + YEAR);
+    await env.waitFor(() => env.$('#report-context'), { label: 'reports view' });
+    expect(main.scrollTop).toBe(0);
+
+    main.scrollTop = 420;
+    const scrollContainer = env.loader.load('util/scroll-container');
+    let resetCalls = 0;
+    const originalReset = scrollContainer.reset;
+    scrollContainer.reset = function () {
+      resetCalls++;
+      return originalReset.apply(this, arguments);
+    };
+    const windowCalls = [];
+    env.window.scrollTo = function (x, y) {
+      windowCalls.push([x, y]);
+    };
+    await env.goto('#/reports/' + YEAR + '?tags=' + tag);
+    await env.waitFor(() => env.window.location.hash.includes('tags=' + tag), {
+      label: 'same-view filter hash applied',
+    });
+    expect(resetCalls).toBe(0);
+    expect(main.scrollTop).toBe(420);
+    expect(windowCalls).toEqual([]);
+    scrollContainer.reset = originalReset;
+
+    const authEnv = await createEnv({ width: 390, hash: '#/login', auth: false });
+    await authEnv.waitFor(() => authEnv.$('#login-form'), { label: 'login form' });
+    expect(authEnv.$('#app-shell').classList.contains('app-shell--auth')).toBe(true);
+    authEnv.$('.app-main').classList.remove('app-main');
+    await authEnv.goto('#/login?next=%2F');
+    await authEnv.waitFor(() => authEnv.$('#login-form'), { label: 'login form after rerender' });
+    expect(authEnv.$('#app-shell').classList.contains('app-shell--auth')).toBe(true);
+  });
+
+  test('phone report live updates keep .app-main.scrollTop through in-place and structural swaps', async () => {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'groceries');
+    const tx = await seedTransaction(db, {
+      occurredOn: YEAR + '-12-05',
+      title: 'REWE',
+      amountMinor: -4210,
+    });
+    await assignTag(db, tx, tag, 'manual');
+    const env = await createEnv({ width: 390, hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$('#monthly-bar') && env.$('#reports-content'), {
+      label: 'phone yearly report',
+    });
+    const main = env.$('.app-main');
+    main.scrollTop = 420;
+    const windowCalls = [];
+    env.window.scrollTo = function (x, y) {
+      windowCalls.push([x, y]);
+    };
+
+    env.check(env.$('input[data-tag-id="' + tag + '"]'), true);
+    await env.waitFor(() => env.window.location.hash.includes('tags=' + tag), {
+      label: 'same-structure tag filter',
+    });
+    expect(main.scrollTop).toBe(420);
+
+    env.check(env.$('input[data-tag-id="' + tag + '"]'), false);
+    await env.waitFor(() => env.window.location.hash === '#/reports/' + YEAR, {
+      label: 'tag filter cleared',
+    });
+    env.check(env.$('#filter-untagged'), true);
+    await env.waitFor(() => env.$('.app-empty-state'), {
+      label: 'structural swap to empty report',
+    });
+    expect(main.scrollTop).toBe(420);
+    expect(windowCalls).toEqual([]);
   });
 });

@@ -19,6 +19,7 @@ define(
     './views/auth',
     './util/session',
     './util/idle',
+    './util/scroll-container',
     './components/vault',
     './components/encrypted-store',
     './components/account-settings',
@@ -47,6 +48,7 @@ define(
     authView,
     session,
     idleUtil,
+    scrollContainer,
     vault,
     store,
     accountSettings,
@@ -516,10 +518,11 @@ define(
       renderChrome(hash);
       if (current) {
         current.mount(mountEl);
-        return;
+      } else {
+        mountEl.innerHTML =
+          '<div class="alert alert-secondary">Nothing here yet. Go to <a href="#/import">Import</a>.</div>';
       }
-      mountEl.innerHTML =
-        '<div class="alert alert-secondary">Nothing here yet. Go to <a href="#/import">Import</a>.</div>';
+      scrollContainer.reset();
     }
 
     function renderGlobalCard(mountEl, hash, kind) {
@@ -527,6 +530,7 @@ define(
       current = null;
       renderChrome(hash);
       mountEl.innerHTML = kind === 'corrupt' ? corruptTpl({}) : unsupportedTpl({});
+      scrollContainer.reset();
       if (kind !== 'corrupt') return;
 
       var resetButton = mountEl.querySelector('#reset-vault-button');

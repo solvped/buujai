@@ -28,6 +28,9 @@
 > agent is also available in `#session-details-modal`, opened from the
 > session's browser-name button (`data-action="session-details"`); the `title`
 > tooltip and confirm-modal raw UA stay.
+> Amended by: `042-mobile-bottom-nav-viewport.md` — the phone tier uses an
+> inner-scroll shell (`.app-main` scrolls inside a `100dvh` `.app-shell`) so
+> the fixed bottom tab bar stays flush to the visible viewport; see `042`.
 
 ## Summary & motivation
 

@@ -15,6 +15,7 @@ define([
   '../util/tag-legend',
   '../util/pagination',
   '../util/viewport',
+  '../util/scroll-container',
   '../components/chart',
   '../components/tag-filter',
   '../components/transaction-actions',
@@ -39,6 +40,7 @@ define([
   tagLegend,
   pagination,
   viewport,
+  scrollContainer,
   chart,
   tagFilter,
   transactionActions,
@@ -825,20 +827,6 @@ define([
   }
 
   /**
-   * @returns {number}
-   */
-  function getScrollY() {
-    if (typeof window === 'undefined') return 0;
-    return (
-      window.scrollY ||
-      window.pageYOffset ||
-      (document.documentElement && document.documentElement.scrollTop) ||
-      (document.body && document.body.scrollTop) ||
-      0
-    );
-  }
-
-  /**
    * @param {HTMLElement} select
    * @param {string} value
    */
@@ -1143,7 +1131,7 @@ define([
   }
 
   function structuralReplace(data, newKey, opts) {
-    var scrollBefore = getScrollY();
+    var scrollBefore = scrollContainer.getTop();
     clearPulseTimers();
     destroyCharts();
     var oldContent = el.querySelector('#reports-content');
@@ -1161,9 +1149,9 @@ define([
     renderContentCharts();
     applyRegionEnter(newContent);
     if (opts && opts.preserveScroll !== false) {
-      var scrollAfter = getScrollY();
-      if (scrollAfter !== scrollBefore && typeof window.scrollTo === 'function') {
-        window.scrollTo(0, scrollBefore);
+      var scrollAfter = scrollContainer.getTop();
+      if (scrollAfter !== scrollBefore) {
+        scrollContainer.setTop(scrollBefore);
       }
     }
   }

@@ -118,7 +118,23 @@ describe('038 CSS breakpoints and shell', () => {
     expect(phoneBlocks.length).toBeGreaterThan(0);
     const phone = phoneBlocks.map((block) => block.body).join('\n');
 
-    expectRule(phone, '\\.app-shell', /padding\s*:\s*8px\s+8px\s+calc\(72px\s*\+\s*env\(safe-area-inset-bottom\)\)/, 'phone');
+    expectRule(phone, 'html,\\s*body', /height\s*:\s*100%/, 'phone');
+    expectRule(phone, 'html,\\s*body', /overflow\s*:\s*hidden/, 'phone');
+    expectRule(phone, 'html,\\s*body', /overscroll-behavior\s*:\s*none/, 'phone');
+    expectRule(phone, '\\.app-shell', /height\s*:\s*100vh/, 'phone');
+    expectRule(phone, '\\.app-shell', /height\s*:\s*100dvh/, 'phone');
+    expectRule(phone, '\\.app-shell', /min-height\s*:\s*0/, 'phone');
+    expectRule(phone, '\\.app-shell', /padding\s*:\s*0\s+8px/, 'phone');
+    expectRule(phone, '\\.app-shell', /overflow\s*:\s*hidden/, 'phone');
+    expect(phone).not.toMatch(/\.app-shell\s*\{[^}]*72px/);
+    expectRule(phone, '\\.app-main', /min-height\s*:\s*0/, 'phone');
+    expectRule(phone, '\\.app-main', /overflow-y\s*:\s*auto/, 'phone');
+    expectRule(phone, '\\.app-main', /overscroll-behavior-y\s*:\s*contain/, 'phone');
+    expectRule(phone, '\\.app-main', /padding\s*:\s*0\s+0\s+calc\(72px\s*\+\s*env\(safe-area-inset-bottom\)\)/, 'phone');
+    expectRule(phone, '\\.app-shell--auth', /height\s*:\s*100dvh/, 'phone');
+    expectRule(phone, '\\.app-shell--auth', /overflow-y\s*:\s*auto/, 'phone');
+    expectRule(phone, '\\.app-topbar', /margin\s*:\s*0\s+-8px/, 'phone');
+    expectRule(phone, '\\.app-shell--auth \\.auth-layout', /min-height\s*:\s*100dvh/, 'phone');
     expectRule(phone, '\\.app-sidebar-host', /position\s*:\s*fixed/, 'phone');
     expectRule(phone, '\\.app-sidebar-host', /bottom\s*:\s*0/, 'phone');
     expectRule(phone, '\\.app-sidebar-host', /z-index\s*:\s*1030/, 'phone');
