@@ -96,8 +96,10 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
 - **Mobile (`036`/`038`, refined by `039` and `042`):** tiers — `≤ 575.98px` **phone**:
   fixed bottom tab bar (six **icon-only** tabs, `.app-nav-label` hidden,
   brand hidden), viewport-height inner-scroll shell (`html`/`body` locked;
-  `.app-shell` `100dvh`; `.app-main` scrolls with `72px + safe-area` bottom
-  padding; auth shell scrolls itself), full-width content, compact stacked row cards, hold/long-press
+  `.app-shell` `100dvh` with `padding: 0`; `.app-main` spans the viewport,
+  scrolls vertically (`overflow-x: hidden`) with `0 8px 72px` padding;
+  auth shell scrolls itself; phone rules omit `env(safe-area-inset-bottom)`),
+  full-width content, compact stacked row cards, hold/long-press
   a row opens its action **popup** (the "⋯" toggle is visually hidden but
   keyboard-focusable), actions cell absolutely positioned top-right (no
   reserved column; amounts flush right), full-screen scrollable modals,
@@ -570,8 +572,8 @@ their existing `.alert`s until migrated.
   only**, `.app-nav-label` hidden, brand hidden), row popup toggle visually
   hidden (keyboard `:focus-visible` reveal), actions cell absolutely
   positioned (amounts flush right), full-screen modals, reduced chart heights,
-  `#toast-container` above the tab bar, `.app-shell` bottom padding with
-  `env(safe-area-inset-bottom)`. Footer links `#nav-footer-links` are rendered
+  `#toast-container` above the tab bar (phone rules omit
+  `env(safe-area-inset-bottom)`; see `042` Refinement 2). Footer links `#nav-footer-links` are rendered
   in the account dropdown (`partials/app-topbar.hbs`,
   `.app-account-footer-item`) on all widths — no `shell-layout.js`, no sidebar
   footer links; `#auth-footer-links` stays bottom-right of `.auth-panel`.

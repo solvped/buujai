@@ -594,8 +594,12 @@ Rules:
   `aria-current="page"`; brand hidden). At the phone tier the document does not
   scroll: `html`/`body` are locked, `.app-shell` is a `100dvh` frame with no
   vertical scroll, and `.app-main` is the single scroll container
-  with bottom padding `calc(72px + env(safe-area-inset-bottom))` clearing the
-  tab bar; `.app-shell--auth` scrolls auth pages itself. The fixed bottom bar
+  with `0 8px 72px` padding (gutters + bottom clearance, no
+  `env(safe-area-inset-bottom)` at phone: Firefox Android double-counts the
+  system nav bar) and `overflow-x: hidden`; `.app-shell` has no padding,
+  `.app-shell--auth` scrolls auth pages itself, and the phone nav padding is
+  `0.25rem`, `#toast-container` bottom `64px`, modal footer padding
+  `0.75rem 1rem 1rem`. The fixed bottom bar
   therefore stays flush to the visible viewport on mobile browsers with
   dynamic toolbars. Route changes reset `.app-main` scroll to 0 (same-view
   report `update()` keeps it); report scroll preservation uses

@@ -40,15 +40,20 @@ document scrolling.
   - `.app-shell` is exactly the visible viewport height (`100vh` fallback,
     `100dvh`) and does not scroll.
   - `.app-main` is the single vertical scroll container
-    (`overflow-y: auto`, `min-height: 0`, `overscroll-behavior-y: contain`),
-    filling the space under the shell's horizontal padding and above the fixed
-    bottom bar.
+    (`overflow-y: auto; overflow-x: hidden`, `min-height: 0`,
+    `overscroll-behavior-y: contain`), spanning the full viewport width so its
+    scrollbar sits at the right screen edge, with the `8px` content gutters as
+    its own horizontal padding and the `72px` bottom clearance as its bottom
+    padding. No horizontal panning is possible (no scrollable overflow).
   - `#app-nav` stays `position: fixed; bottom: 0`; its rect is stable while
     `.app-main` scrolls (no movement, no vibration, no offset behind the
-    toolbar).
-  - The sticky `.app-topbar` sticks at the very top of `.app-main`/viewport.
-  - The scroll content has bottom padding `calc(72px + env(safe-area-inset-bottom))`
-    on `.app-main` so the last content clears the bottom bar and the safe area.
+    toolbar). Its tab row sits at the bottom of the bar: phone rules do **not**
+    add `env(safe-area-inset-bottom)` padding (Firefox Android double-counts
+    the system nav bar there, floating the icons above the screen bottom).
+  - The sticky `.app-topbar` sticks at the very top of `.app-main`/viewport and
+    spans the scrollport width.
+  - The scroll content has `72px` bottom padding on `.app-main` so the last
+    content clears the bottom bar.
 - Auth pages (`#/login`, `#/join`, suspected `#/setup` redirect) at `≤ 575.98px`
   still scroll: `.app-shell--auth` becomes its own viewport-height scroll
   container.
@@ -64,8 +69,8 @@ document scrolling.
 
 - No change to the auth hero/layout, login flow or auth card.
 - No change to the bottom bar markup, labels, icons, active state, z-index
-  (`1030`), height (`min-height: 48px` tabs, padding `0.25rem`) or
-  `env(safe-area-inset-bottom)`.
+  (`1030`) or height (`min-height: 48px` tabs, padding `0.25rem`); see
+  Refinement 2 for removing the phone `env(safe-area-inset-bottom)` paddings.
 - No change to `.app-topbar` content/sticky z-index (`1020`), modal stacking,
   dropdown/popup menus, row hold/long-press, or Import preview horizontal
   scrolling.
@@ -166,8 +171,8 @@ Required rules (tokens unchanged, no inline styles):
     height: 100vh;
     height: 100dvh;
     min-height: 0;
-    padding: 0 8px;
-    gap: 8px;
+    padding: 0;
+    gap: 0;
     overflow: hidden;
   }
 
@@ -184,9 +189,10 @@ Required rules (tokens unchanged, no inline styles):
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
-    padding: 0 0 calc(72px + env(safe-area-inset-bottom));
+    padding: 0 8px 72px;
   }
 
   .app-topbar {
@@ -204,16 +210,18 @@ Notes:
 
 - `.app-topbar` keeps its existing `position: sticky; top: 0; z-index: 1020;
   background-color: var(--buu-bg); padding: 8px 8px 6px;` from the `≤ 1000px`
-  block; only the `-8px` top/bottom shell-padding compensation is replaced by
-  `margin: 0 -8px` (left/right bleed to the shell edges), so it sticks flush at
-  viewport top inside the `.app-main` scrollport.
+  block; its `margin: 0 -8px` cancels `.app-main`'s `8px` horizontal padding
+  exactly, so it spans the full scrollport width with no horizontal overflow;
+  it sticks flush at viewport top inside the `.app-main` scrollport.
 - `.app-shell--auth` keeps `display: block` and hides nav/topbar from base CSS;
   it is the scroll container for auth pages instead of the document.
 - `.app-sidebar-host` phone rules from `036`/`038` (`position: fixed; bottom:
-  0; ...; padding-bottom: calc(0.25rem + env(safe-area-inset-bottom))`) stay
-  **verbatim**; it is not inside the scrollport.
-- Keep `#toast-container { bottom: calc(64px + env(safe-area-inset-bottom))
-  !important; ... }` and modal rules unchanged.
+  0; left: 0; right: 0; width: 100%; ...`) stay, except the phone padding is
+  `0.25rem` (no `env(safe-area-inset-bottom)`); it is not inside the
+  scrollport. See Refinement 2.
+- `#toast-container` phone bottom offset is `64px !important` (no
+  `env(safe-area-inset-bottom)`); `.modal-fullscreen-sm-down .modal-footer`
+  padding is `0.75rem 1rem 1rem` (no env). See Refinement 2.
 - No changes inside the `≤ 1000px` or `≥ 576px` blocks.
 - Do not change the `rail block` selector pair parsed by `tests/license.test.js`
   (keep the `@media (max-width: 575.98px)` override in the existing phone
@@ -254,6 +262,50 @@ Fix (natural height, no magic pixel value): stop flex shrinking of the
   `::-webkit-scrollbar` rules; default scrollbars stay visible when the
   content overflows.
 - Applies at the phone tier only; `≥ 576px` is unchanged (document scroll).
+
+### Refinement 2 — phone gutters, scrollbar edge and safe-area
+
+Reported on a real Android Firefox phone after the flex-shrink fix:
+
+1. **You can pan horizontally even though nothing is wider than the screen.**
+   Cause: `.app-shell` still had `8px` horizontal padding while `.app-main`
+   (a scroll container because of `overflow-y: auto`, which computes
+   `overflow-x: auto`) held `.app-topbar` with `margin: 0 -8px`. That negative
+   margin made the topbar wider than the scrollport by `8px` on each side, so
+   `.app-main` became horizontally scrollable and the page could shift left
+   (clipping the page title).
+2. **The vertical scrollbar sits inset from the right screen edge.** Cause:
+   the scrollbar belongs to `.app-main`, which ended `8px` before the screen
+   edge because of the shell padding above.
+3. **The bottom nav tab icons float above the bottom with a large empty strip
+   below them** (and content bottom clearance/toasts are too high). Cause:
+   `env(safe-area-inset-bottom)` in the phone rules resolves to the Android
+   system navigation-bar height in Firefox Android, even though the viewport
+   meta has no `viewport-fit=cover` and the viewport already excludes the
+   system bar — so the padding is counted twice (once by the browser
+   viewport, once by `padding-bottom`). With no `viewport-fit=cover`, iOS
+   Safari reports `env(safe-area-inset-bottom)` as `0`, so removing it does not
+   regress iOS.
+
+Fix (phone tier only):
+
+- Move the `8px` horizontal gutters from `.app-shell` to `.app-main` padding
+  and make `.app-shell` padding `0` (and `gap: 0`). `.app-main` now spans the
+  full viewport width, its vertical scrollbar sits at the right screen edge,
+  and `.app-topbar { margin: 0 -8px; padding: 8px 8px 6px; }` spans exactly the
+  `clientWidth` scrollport (no horizontal overflow, no panning).
+- Add `overflow-x: hidden` to `.app-main` as a guard: only inner
+  `.table-responsive` wrappers may scroll horizontally.
+- Remove `env(safe-area-inset-bottom)` from the phone rules:
+  - `.app-sidebar-host` padding `0.25rem` (was `0.25rem 0.25rem calc(0.25rem
+    + env(safe-area-inset-bottom))`), so the tab row sits at the bar's bottom
+    edge and the bar height is the normal tab height + `0.25rem` padding.
+  - `.app-main` bottom padding `72px` (was `calc(72px + env(...))`).
+  - `#toast-container` bottom `64px !important` (was `calc(64px + env(...))`).
+  - `.modal-fullscreen-sm-down .modal-footer` padding `0.75rem 1rem 1rem`
+    (was `calc(1rem + env(...))`).
+- Keep default visible scrollbars (no `scrollbar-width: none` / hidden
+  scrollbar rules).
 
 ### JS — `src/client/js/util/scroll-container.js` (new)
 
@@ -348,14 +400,18 @@ define(['./viewport'], function (viewport) {
 - [ ] `[browser]` Given `src/client/css/app.css`, the `@media (max-width: 575.98px)`
       block contains rules locking `html, body` (`height: 100%; overflow:
       hidden`), `.app-shell` (`height: 100dvh` after a `100vh` fallback,
-      `min-height: 0`, `overflow: hidden`, horizontal `8px` padding, no
-      `72px` shell bottom padding), `.app-main` (`overflow-y: auto`,
-      `min-height: 0`, bottom padding `calc(72px + env(safe-area-inset-bottom))`),
-      `.app-topbar { margin: 0 -8px }`, `.app-main > * { flex-shrink: 0 }`,
-      `.app-shell--auth` viewport-height + `overflow-y: auto`, and the phone
-      `.app-sidebar-host` fixed-bottom rule is unchanged; no matching rules
-      exist outside the phone media query; no phone `scrollbar-width: none` /
-      hidden-scrollbar rules exist in `app.css`.
+      `min-height: 0`, `overflow: hidden`, `padding: 0`, no `72px` shell bottom
+      padding), `.app-main` (`overflow-y: auto`, `overflow-x: hidden`,
+      `min-height: 0`, `padding: 0 8px 72px`, `overscroll-behavior-y:
+      contain`), `.app-topbar { margin: 0 -8px }`, `.app-main > * {
+      flex-shrink: 0 }`, `.app-shell--auth` viewport-height + `overflow-y:
+      auto`, and the phone `.app-sidebar-host` fixed-bottom rule uses padding
+      `0.25rem` (no `env(safe-area-inset-bottom)`); the phone
+      `#toast-container` bottom offset is `64px` and the phone modal footer
+      padding is `0.75rem 1rem 1rem` (no env); no phone rule in `app.css`
+      uses `safe-area-inset-bottom`, `scrollbar-width: none` or hidden
+      `::-webkit-scrollbar`; no matching rules exist outside the phone media
+      query.
 - [ ] `[e2e]` Given scenario `mobile-layout` at 390×844 on a scrolling page
       (`#/transactions`) and a non-scrolling page (`#/rules`):
       `getComputedStyle(document.querySelector('#app-topbar')).flexShrink ===
@@ -366,6 +422,23 @@ define(['./viewport'], function (viewport) {
       the long page (`scrollHeight > clientHeight`, `scrollTop > 0` after
       scrolling) and no page-level horizontal overflow; scrollbar hiding is
       not asserted (default scrollbar behaviour).
+- [ ] `[e2e]` Given scenario `mobile-layout` at 390×844 on `#/transactions`
+      (scrolling) and `#/import` (short): `.app-main` has
+      `overflow-x: hidden`, `scrollWidth <= clientWidth + 1` (no horizontal
+      panning: setting `scrollLeft = 50` leaves `scrollLeft === 0`), its
+      `getBoundingClientRect().left` is 0 and `right` is within 1px of
+      `window.innerWidth` (pad moved to `.app-main`, scrollbar at the screen
+      edge); `#app-nav` computed `padding-bottom` is `4px` (no extra
+      safe-area padding, `parseFloat <= 5`), the bar's `bottom` equals
+      `window.innerHeight` and each `.app-nav-link` vertical center is within
+      the bar (icons not floating above a large empty strip); the last
+      `.app-nav-link` bottom is within the bar's bottom edge.
+
+- [ ] `[e2e]` Given scenario `mobile-layout` at 390×844 on `#/transactions`
+      and `#/import`: default scrollbar behaviour is preserved (no assertion
+      of hidden scrollbars); `.app-main` `clientWidth <= offsetWidth` and no
+      horizontal pan; the bottom nav bar is flush at `window.innerHeight` on
+      both the short and scrolling page.
 - [ ] `[browser]` Given `util/scroll-container` at width 390 with `.app-main`,
       `getTop()`/`setTop(420)`/`reset()` read and write
       `.app-main.scrollTop` and never call `window.scrollTo`; at width 1024
@@ -444,24 +517,30 @@ define(['./viewport'], function (viewport) {
    (restore default scrollbars), add `.app-main > * { flex-shrink: 0 }` in the
    phone `@media` block, and cover the scroll/non-scroll topbar height/padding
    parity in the `mobile-layout` e2e scenario and static CSS checks.
-6. **Browser tests:** add/extend `tests/browser/mobile.ui.test.js` for the
+6. **Refinement 2 (gutters, scrollbar edge, safe-area):** in the phone block
+   set `.app-shell { padding: 0; gap: 0 }`, `.app-main { overflow-x: hidden;
+   padding: 0 8px 72px }`, remove `env(safe-area-inset-bottom)` from phone
+   `.app-sidebar-host` padding, `#toast-container` bottom and modal footer
+   padding; update static CSS and e2e tests for no horizontal panning,
+   `.app-main` spanning the viewport, and tab icons at the bar bottom.
+7. **Browser tests:** add/extend `tests/browser/mobile.ui.test.js` for the
    `[browser]` criteria (CSS static assertions for the phone shell block,
    scroll-container phone vs desktop behavior, router scroll reset on route
    change vs same-view `update`, phone report scroll preservation).
-7. **E2E tests:** extend scenario `mobile-layout` in
+8. **E2E tests:** extend scenario `mobile-layout` in
    `tests/e2e/scenarios/mobile-layout.e2e.js` with the phone inner-scroll
    assertions (root locked, `.app-main` scrollable, nav rect stable while
    scrolling, topbar sticky, bottom clearance, reload/route reset, phone report
    filter scroll preservation, short auth viewport, non-phone document scroll).
    Run `bun run e2e -- --only=mobile-layout` and `bun run e2e -- --only=reports-live-updates`.
-8. **Docs:** amend the header/notes of `036`, `038`, `039` to reference `042`
+9. **Docs:** amend the header/notes of `036`, `038`, `039` to reference `042`
    (phone shell scroll model revised there), update the phone-shell bullet in
    `docs/style-guide.md` and `AGENTS.md` §Mobile & small screens, and add a
    task note that no API/record/version/dependency change occurred.
-9. **Verification:** run `bun test` (including `tests/browser/mobile.ui.test.js`
-   and `reports.ui.test.js`), `bun run e2e -- --only=mobile-layout`, and
-   `bun run e2e -- --only=reports-live-updates`; report the manual phone
-   checklist for the user on the real Android Firefox device.
+10. **Verification:** run `bun test` (including `tests/browser/mobile.ui.test.js`
+    and `reports.ui.test.js`), `bun run e2e -- --only=mobile-layout`, and
+    `bun run e2e -- --only=reports-live-updates`; report the manual phone
+    checklist for the user on the real Android Firefox device.
 
 ## Open questions
 

@@ -124,13 +124,16 @@ describe('038 CSS breakpoints and shell', () => {
     expectRule(phone, '\\.app-shell', /height\s*:\s*100vh/, 'phone');
     expectRule(phone, '\\.app-shell', /height\s*:\s*100dvh/, 'phone');
     expectRule(phone, '\\.app-shell', /min-height\s*:\s*0/, 'phone');
-    expectRule(phone, '\\.app-shell', /padding\s*:\s*0\s+8px/, 'phone');
+    expectRule(phone, '\\.app-shell', /padding\s*:\s*0\s*;/, 'phone');
+    expectRule(phone, '\\.app-shell', /gap\s*:\s*0\s*;/, 'phone');
     expectRule(phone, '\\.app-shell', /overflow\s*:\s*hidden/, 'phone');
     expect(phone).not.toMatch(/\.app-shell\s*\{[^}]*72px/);
     expectRule(phone, '\\.app-main', /min-height\s*:\s*0/, 'phone');
     expectRule(phone, '\\.app-main', /overflow-y\s*:\s*auto/, 'phone');
+    expectRule(phone, '\\.app-main', /overflow-x\s*:\s*hidden/, 'phone');
     expectRule(phone, '\\.app-main', /overscroll-behavior-y\s*:\s*contain/, 'phone');
-    expectRule(phone, '\\.app-main', /padding\s*:\s*0\s+0\s+calc\(72px\s*\+\s*env\(safe-area-inset-bottom\)\)/, 'phone');
+    expectRule(phone, '\\.app-main', /padding\s*:\s*0\s+8px\s+72px\s*;/, 'phone');
+    expect(phone).not.toMatch(/safe-area-inset-bottom/);
     expectRule(phone, '\\.app-shell--auth', /height\s*:\s*100dvh/, 'phone');
     expectRule(phone, '\\.app-shell--auth', /overflow-y\s*:\s*auto/, 'phone');
     expectRule(phone, '\\.app-topbar', /margin\s*:\s*0\s+-8px/, 'phone');
@@ -139,6 +142,7 @@ describe('038 CSS breakpoints and shell', () => {
     expectRule(phone, '\\.app-sidebar-host', /bottom\s*:\s*0/, 'phone');
     expectRule(phone, '\\.app-sidebar-host', /z-index\s*:\s*1030/, 'phone');
     expectRule(phone, '\\.app-sidebar-host', /flex-direction\s*:\s*row/, 'phone');
+    expectRule(phone, '\\.app-sidebar-host', /padding\s*:\s*0\.25rem\s*;/, 'phone');
     expectRule(phone, '\\.app-nav-link', /min-height\s*:\s*48px/, 'phone');
     expectRule(phone, '\\.app-nav-link', /padding\s*:\s*0\.35rem\s+0\.25rem/, 'phone');
     expectRule(phone, '\\.app-nav-link', /gap\s*:\s*0/, 'phone');
@@ -154,8 +158,9 @@ describe('038 CSS breakpoints and shell', () => {
     expectRule(phone, '\\.app-row-menu-toggle:focus-visible', /height\s*:\s*44px/, 'phone');
     expectRule(phone, '\\.report-chart--tall', /height\s*:\s*220px/, 'phone');
     expectRule(phone, '\\.report-chart--doughnut', /height\s*:\s*180px/, 'phone');
-    expectRule(phone, '#toast-container', /bottom\s*:\s*calc\(64px\s*\+\s*env\(safe-area-inset-bottom\)\)/, 'phone');
+    expectRule(phone, '#toast-container', /bottom\s*:\s*64px\s*!important\s*;/, 'phone');
     expectRule(phone, '\\.modal-fullscreen-sm-down', /max-width\s*:\s*none\s*!important/, 'phone');
+    expectRule(phone, '\\.modal-fullscreen-sm-down \\.modal-footer', /padding\s*:\s*0\.75rem\s+1rem\s+1rem\s*;/, 'phone');
   });
 
   test('narrow (<=1000px) compact grid cards replace the data-label label/value system and style every list table', () => {

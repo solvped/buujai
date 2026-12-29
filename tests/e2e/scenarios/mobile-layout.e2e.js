@@ -1176,6 +1176,129 @@ export default {
       );
     }
 
+    // --- Phase 1d: 042 Refinement 2 phone gutters, scrollbar edge, safe-area ---
+    async function measurePhoneGutters(hash, selector, label) {
+      await gotoHash(hash, selector);
+      await page.evaluate(() => {
+        const main = document.querySelector('.app-main');
+        if (main) main.scrollTop = 0;
+      });
+      const info = await page.evaluate(() => {
+        const main = document.querySelector('.app-main');
+        if (!main) return { error: 'missing .app-main' };
+        const mainStyle = getComputedStyle(main);
+        const mainRect = main.getBoundingClientRect();
+        const nav = document.querySelector('#app-nav');
+        if (!nav) return { error: 'missing #app-nav' };
+        const navStyle = getComputedStyle(nav);
+        const navRect = nav.getBoundingClientRect();
+        main.scrollLeft = 50;
+        const navLinks = Array.from(nav.querySelectorAll('.app-nav-link')).map((link) => {
+          const rect = link.getBoundingClientRect();
+          return {
+            top: rect.top,
+            bottom: rect.bottom,
+            center: (rect.top + rect.bottom) / 2,
+          };
+        });
+        return {
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+          mainOverflowX: mainStyle.overflowX,
+          mainScrollWidth: main.scrollWidth,
+          mainClientWidth: main.clientWidth,
+          mainOffsetWidth: main.offsetWidth,
+          mainScrollLeft: main.scrollLeft,
+          mainLeft: mainRect.left,
+          mainRight: mainRect.right,
+          navTop: navRect.top,
+          navBottom: navRect.bottom,
+          navPaddingBottom: parseFloat(navStyle.paddingBottom),
+          navLinks,
+        };
+      });
+      assert.ok(!info.error, label + ': ' + info.error);
+      assert.equal(info.mainOverflowX, 'hidden', label + ': .app-main computed overflow-x is hidden');
+      assert.ok(
+        info.mainScrollWidth <= info.mainClientWidth + 1,
+        label +
+          ': .app-main has no horizontal overflow (scrollWidth ' +
+          info.mainScrollWidth +
+          ' <= clientWidth ' +
+          info.mainClientWidth +
+          ' + 1)'
+      );
+      assert.equal(
+        info.mainScrollLeft,
+        0,
+        label + ': .app-main cannot pan horizontally (scrollLeft ' + info.mainScrollLeft + ')'
+      );
+      assert.ok(
+        info.mainClientWidth <= info.mainOffsetWidth,
+        label +
+          ': default scrollbar behaviour preserved (clientWidth ' +
+          info.mainClientWidth +
+          ' <= offsetWidth ' +
+          info.mainOffsetWidth +
+          ')'
+      );
+      assert.ok(
+        Math.abs(info.mainLeft) <= 1,
+        label + ': .app-main left edge is within 1px of 0 (got ' + info.mainLeft + ')'
+      );
+      assert.ok(
+        Math.abs(info.mainRight - info.innerWidth) <= 1,
+        label +
+          ': .app-main right edge is within 1px of innerWidth (' +
+          info.mainRight +
+          ' vs ' +
+          info.innerWidth +
+          ')'
+      );
+      assert.ok(
+        info.navPaddingBottom <= 5 && Math.abs(info.navPaddingBottom - 4) <= 1,
+        label +
+          ': #app-nav computed padding-bottom is 4px without safe-area extra (' +
+          info.navPaddingBottom +
+          ')'
+      );
+      assert.ok(
+        Math.abs(info.navBottom - info.innerHeight) <= 1,
+        label +
+          ': bottom nav bar is flush at window.innerHeight (' +
+          info.navBottom +
+          ' vs ' +
+          info.innerHeight +
+          ')'
+      );
+      assert.ok(info.navLinks.length === 6, label + ': bottom nav has six links');
+      for (const link of info.navLinks) {
+        assert.ok(
+          link.center >= info.navTop - 1 && link.center <= info.navBottom + 1,
+          label + ': nav link vertical center stays inside the bar'
+        );
+        assert.ok(
+          link.bottom <= info.navBottom + 1,
+          label + ': nav link bottom stays inside the bar'
+        );
+      }
+      const lastLink = info.navLinks[info.navLinks.length - 1];
+      assert.ok(
+        lastLink.bottom >= info.navBottom - info.navPaddingBottom - 1.5,
+        label +
+          ': last nav link sits at the bar bottom without a large empty strip (gap ' +
+          (info.navBottom - lastLink.bottom) +
+          ')'
+      );
+    }
+
+    await measurePhoneGutters(
+      '#/transactions',
+      'tr[data-transaction-id]',
+      'phone gutters scrolling transactions page'
+    );
+    await measurePhoneGutters('#/import', '#drop-zone', 'phone gutters short import page');
+
     // Session details modal at phone width (039).
     await gotoHash('#/settings', '#sessions-table tr[data-session-id]');
     await page.locator('#sessions-table tr[data-current="true"] button[data-action="session-details"]').click();

@@ -1302,8 +1302,8 @@ describe('042 phone inner-scroll shell', () => {
     expect(shell).toBeTruthy();
     expect(shell).toMatch(/height\s*:\s*100vh;[\s\S]*height\s*:\s*100dvh/);
     expect(shell).toMatch(/min-height\s*:\s*0/);
-    expect(shell).toMatch(/padding\s*:\s*0\s+8px/);
-    expect(shell).toMatch(/gap\s*:\s*8px/);
+    expect(shell).toMatch(/padding\s*:\s*0\s*;/);
+    expect(shell).toMatch(/gap\s*:\s*0\s*;/);
     expect(shell).toMatch(/overflow\s*:\s*hidden/);
     expect(shell).not.toMatch(/72px/);
 
@@ -1319,8 +1319,9 @@ describe('042 phone inner-scroll shell', () => {
     expect(main).toMatch(/flex\s*:\s*1 1 auto/);
     expect(main).toMatch(/min-height\s*:\s*0/);
     expect(main).toMatch(/overflow-y\s*:\s*auto/);
+    expect(main).toMatch(/overflow-x\s*:\s*hidden/);
     expect(main).toMatch(/overscroll-behavior-y\s*:\s*contain/);
-    expect(main).toMatch(/padding\s*:\s*0\s+0\s+calc\(72px\s*\+\s*env\(safe-area-inset-bottom\)\)/);
+    expect(main).toMatch(/padding\s*:\s*0\s+8px\s+72px\s*;/);
 
     const mainChildren = blockRule(phone, '\\.app-main\\s*>\\s*\\*');
     expect(mainChildren).toBeTruthy();
@@ -1329,6 +1330,8 @@ describe('042 phone inner-scroll shell', () => {
     // Scrollbars stay visible by default on the phone scroll containers.
     expect(phone).not.toMatch(/scrollbar-width\s*:\s*none/);
     expect(phone).not.toMatch(/::-webkit-scrollbar/);
+    // No phone safe-area padding (Firefox Android double-counts the system bar).
+    expect(phone).not.toMatch(/safe-area-inset-bottom/);
 
     const topbar = blockRule(phone, '\\.app-topbar');
     expect(topbar).toBeTruthy();
@@ -1343,7 +1346,15 @@ describe('042 phone inner-scroll shell', () => {
     expect(sidebar).toMatch(/position\s*:\s*fixed/);
     expect(sidebar).toMatch(/bottom\s*:\s*0/);
     expect(sidebar).toMatch(/z-index\s*:\s*1030/);
-    expect(sidebar).toMatch(/padding\s*:\s*0\.25rem\s+0\.25rem\s+calc\(0\.25rem\s*\+\s*env\(safe-area-inset-bottom\)\)/);
+    expect(sidebar).toMatch(/padding\s*:\s*0\.25rem\s*;/);
+
+    const toast = blockRule(phone, '#toast-container');
+    expect(toast).toBeTruthy();
+    expect(toast).toMatch(/bottom\s*:\s*64px\s*!important\s*;/);
+
+    const modalFooter = blockRule(phone, '\\.modal-fullscreen-sm-down \\.modal-footer');
+    expect(modalFooter).toBeTruthy();
+    expect(modalFooter).toMatch(/padding\s*:\s*0\.75rem\s+1rem\s+1rem\s*;/);
 
     // The inner-scroll rules stay inside the phone media query.
     const topLevel = css.replace(/@media\b[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
