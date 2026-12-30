@@ -696,8 +696,10 @@ Rules:
   (`Count` removed by `038`). Any cell in a month's column (`th[data-month]`/
   `td[data-month]` in the transposed table) and any cell/row in a stacked month
   row (`tr[data-month-row]`, cells carry `data-month`) opens that month via
-  the `wireMonths` delegated click handler, in addition to the label button
-  (`044`). **Sessions** show a friendly browser label
+  the `wireMonths` delegated click handler, in addition to the label button;
+  clicking/hovering/focusing gives `cursor: pointer` and the whole month
+  column/row uses `.app-month-hover` with `--buu-surface-hover` (`044`).
+  **Sessions** show a friendly browser label
   (`util/browser-label.js#browserLabel`, e.g. `Chrome on Android`; full
   user-agent in `title` and modals). **Breakpoints in JS** use
   `js/util/viewport.js` (`matchMedia` only: `PHONE_QUERY = '(max-width:

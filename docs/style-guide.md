@@ -260,6 +260,10 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
 - **Month table** is transposed: months are columns with clickable
   `th[data-month] button.app-month-link` headers; body rows are
   `tr[data-metric="expense|income|net|count"]` with a first-column label.
+  Every cell in a month's column (transposed) or stacked month row is
+  clickable with `cursor: pointer` and a `--buu-surface-hover` highlight
+  (`.app-month-hover`) for the whole column/row on hover or label focus
+  (`044`).
 - **Monthly detail:** no Days table, but a `Daily spending` **line/area** chart
   card (`#monthly-daily-card`, `#daily-line`, `#daily-series-toggle`) sits beside
   the compact By tag card (`#monthly-by-tag-card`) in a two-column row; `days`

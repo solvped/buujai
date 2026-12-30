@@ -67,6 +67,14 @@ Three small interaction/visual fixes reported on the live app:
     preserves the current report filters, works for empty months, and still
     exposes the label button as the keyboard/hover affordance.
   - In-place breakpoint swaps keep click behaviour in both orientations.
+  - **Hover/focus feedback (consistent with other clickable app controls):**
+    hovering a clickable month cell in the transposed desktop table highlights
+    **every cell in that month's column** (month header + Expenses/Income/Net
+    cells) with `--buu-surface-hover`; hovering anywhere on a stacked month row
+    highlights **the whole row** with `--buu-surface-hover`. Keyboard focus on
+    the month label button gives the same highlight. There is no sticky
+    highlight after the pointer leaves the table or after a table
+    re-render/breakpoint swap.
 - **Exact tag colours in By tag doughnut:**
   - Every tag slice has `backgroundColor` equal (string equality) to the tag's
     stored `color`, in light and dark themes, regardless of whether that
@@ -336,11 +344,35 @@ No template change is needed for them.
     and do not add new `tabindex` stops.
   - Clicking the label button must navigate once (the delegated click and any
     button handler must not both call `go` for one click).
-- `src/client/css/app.css`: pointer cursor on the clickable month targets:
+- `src/client/css/app.css`: pointer cursor and hover/focus feedback on the
+  clickable month targets:
   - `.app-month-table th[data-month], .app-month-table td[data-month]` and
     `.app-month-rows-table tr[data-month-row], .app-month-rows-table td` have
     `cursor: pointer;` (keep existing nowrap/padding/font rules; no layout
     change).
+  - `.app-month-hover` marks every clickable cell of the hovered/focused
+    month column (`th[data-month].app-month-hover`,
+    `td[data-month].app-month-hover`) and the stacked hovered/focused month row
+    (`tr[data-month-row].app-month-hover` and its `th`/`td` cells). Those
+    targets use `background-color: var(--buu-surface-hover) !important;`
+    (matching the existing `.table-hover` row hover) so the highlight wins over
+    `.table thead th` and stacked-card backgrounds. The rule must sit after the
+    generic table rules in `app.css` or otherwise beat their specificity.
+  - Hover feedback uses the existing `--buu-surface-hover` token in both light
+    and dark themes; no new colour token or inline style.
+- `src/client/js/views/reports.js#wireMonths`: delegated `mouseover`/`mouseout`
+  (or `pointerover`/`pointerout` filtered to mouse pointers) plus
+  `focusin`/`focusout` on the Months host add/remove `.app-month-hover`:
+  - Resolve the month from the same `[data-month]`/`tr[data-month-row]` target
+    helper used for clicks. Clear the previous month's `.app-month-hover`
+    classes before adding the new ones.
+  - In `table.app-month-table`, add `.app-month-hover` to all
+    `[data-month="<month>"]` elements in that table (the whole column).
+  - In `table.app-month-rows-table`, add `.app-month-hover` to the matching
+    `tr[data-month-row="<month>"]` and its cells (the whole row).
+  - Clear the highlight on `mouseleave`/`mouseout` leaving the months host and
+    on `focusout`; leave no highlight when the table is replaced by
+    `reapplyMonthsLayout`/`updateMonthsCard` or the view unmounts.
 
 ### Tag doughnut colour pipeline
 
@@ -393,6 +425,11 @@ No template change is needed for them.
 - Clicking the table header (`Metric`, or stacked `Month/Expenses/...`
   headings) or metric row header (`th[scope="row"]` without `data-month` in
   the transposed table) does nothing.
+- Hovering a non-clickable header or metric label does not add
+  `.app-month-hover`; moving between cells of the same month column/row keeps
+  one highlight (no flicker); leaving the table clears it; re-rendering the
+  table or swapping breakpoints does not leave stale `.app-month-hover`
+  classes.
 - Invalid/missing `data-month` values are ignored; empty months still
   navigate.
 - Breakpoint swap while on yearly report keeps both click paths working.
@@ -480,6 +517,25 @@ No template change is needed for them.
       not change and no error occurs.
 - [ ] `[browser]` Given the month label button focused, pressing Enter or
       Space navigates to that month once (keyboard path unchanged).
+- [ ] `[browser]` Given the desktop transposed table, when `mouseover` fires
+      on `td[data-month="3"]` (or the header cell/button for month 3), then all
+      four month-3 cells (`th[data-month="3"]` and the three
+      `td[data-month="3"]`) have `.app-month-hover`, and moving to month 4
+      removes month 3's highlight and adds month 4's; `mouseout`/`mouseleave`
+      clears all `.app-month-hover` classes (covered by
+      `tests/browser/reports.ui.test.js`).
+- [ ] `[browser]` Given the stacked rows table, when `mouseover` fires on any
+      cell of `tr[data-month-row="3"]`, then that row and its cells have
+      `.app-month-hover` (exactly one row highlighted); `mouseout`,
+      `mouseleave`, or a breakpoint swap/re-render clears the class.
+- [ ] `[browser]` Given the month label button focused (`focusin`) then blurred
+      (`focusout`), the same column/row gets `.app-month-hover` and then loses
+      it; hovering/clicking a non-clickable header does not add the class.
+- [ ] `[e2e]` Given scenario `mobile-layout` (extended), at 1280×800 hovering a
+      month column cell computes the `--buu-surface-hover` background on the
+      whole month column, and at 390×844 hovering a stacked month row computes
+      that background on the whole row; no console/page errors (covered by the
+      extended `mobile-layout` e2e scenario).
 
 ### Tag doughnut colours
 
@@ -527,10 +583,14 @@ No template change is needed for them.
   flows: `#/tags` New tag modal for dismissible, existing recovery-kit/idle
   setup for static (or the idle warning helper from `idle.ui.test.js`), and a
   route change for cleanup.
-- **Existing suites:** add month-cell click tests to `reports.ui.test.js`
-  (desktop) and `mobile.ui.test.js` (stacked + swap), and tag-color tests to
-  `reports.ui.test.js`; add a unit test for `util/tag-legend.js` slice colors
-  if no suitable `tests/tag-legend.test.js` exists.
+- **Existing suites:** add month-cell click and hover/focus highlight tests to
+  `reports.ui.test.js` (desktop whole column) and `mobile.ui.test.js` (stacked
+  whole row + swap), and tag-color tests to `reports.ui.test.js`; add a unit
+  test for `util/tag-legend.js` slice colors if no suitable
+  `tests/tag-legend.test.js` exists.
+- **Existing e2e scenario `mobile-layout`:** extend it to assert the computed
+  `--buu-surface-hover` background on a hovered month column at 1280×800 and a
+  hovered stacked month row at 390×844.
 - **New e2e scenario `tests/e2e/scenarios/mobile-modal-back.e2e.js` (id
   `mobile-modal-back`):** real browser at 390×844, seeded signed-in demo state,
   two route history entries; cover the `[e2e]` criteria above; use
@@ -556,19 +616,24 @@ No template change is needed for them.
 2. **Integrate modal helper:** require and call `attach` in
    `components/modal-focus.js#show` before `modal.show()`, and in
    `components/idle.js` before its direct `modal.show()`.
-3. **Month click wiring:** add `data-month` to `month-rows.hbs` `td` cells;
-   make `views/reports.js#wireMonths` a single idempotent delegated click
-   handler over `[data-month]` / `tr[data-month-row]` that calls the existing
-   `go(month)` logic while preserving label-button keyboard handling and
-   single navigation; add pointer cursor CSS in `app.css`.
+3. **Month click + hover wiring:** add `data-month` to `month-rows.hbs` `td`
+   cells; make `views/reports.js#wireMonths` a single idempotent delegated
+   handler over `[data-month]` / `tr[data-month-row]` for click (existing
+   `go(month)` logic, label-button keyboard preserved, single navigation),
+   `mouseover`/`mouseout` and `focusin`/`focusout` (`.app-month-hover` on the
+   whole month column in the transposed table and the whole row in the stacked
+   table, cleared on leave/re-render); add pointer cursor and
+   `--buu-surface-hover` highlight CSS in `app.css`.
 4. **Tag doughnut colours:** update `util/tag-legend.js` slices/legend colors
    with `role` on synthetic slices; update `components/chart.js#doughnutData`
    slices branch to use exact tag colors and palette roles only when `role` is
    set; keep `applyPaletteToLive` behavior.
 5. **Harness + tests:** extend happy-dom Modal double and add `env.back()`;
-   add `tests/browser/modal-history.ui.test.js`; add month-click and tag-color
-   tests to `reports.ui.test.js`/`mobile.ui.test.js`; add
-   `util/tag-legend.js` unit test; add e2e scenario `mobile-modal-back`.
+   add `tests/browser/modal-history.ui.test.js`; add month-click, month
+   hover/focus highlight and tag-color tests to
+   `reports.ui.test.js`/`mobile.ui.test.js`; add `util/tag-legend.js` unit
+   test; add e2e scenario `mobile-modal-back` and extend `mobile-layout` for
+   real browser hover backgrounds.
 6. **Docs:** update `AGENTS.md` (modal Back convention, clickable month cells,
    exact tag slice colors) and `docs/requirements/018-ux-refinements.md`
    amendment note if not already covering the exact colour rule; add
