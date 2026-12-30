@@ -50,6 +50,7 @@ const VALID_IDS = [
   'settings-sections',
   'theme-dark-mode',
   'transaction-comments',
+  'transactions-page',
   'trusted-device-key-storage',
   'ux-refinements',
 ];

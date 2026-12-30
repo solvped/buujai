@@ -215,7 +215,8 @@ describe('002 tagging rules — UI acceptance', () => {
     env.click(env.$('button[data-action=edit-tags][data-transaction-id="' + txId + '"]'));
     await env.waitFor(() => env.$('#transaction-tags-save'), { label: 'tag editor modal' });
 
-    const checkbox = env.$('input[data-tag-id="' + tagId + '"]');
+    const modal = env.$('#transaction-tags-save').closest('.modal');
+    const checkbox = modal.querySelector('input[data-tag-id="' + tagId + '"]');
     expect(checkbox.checked).toBe(false);
     env.check(checkbox, true);
     env.click(env.$('#transaction-tags-save'));
@@ -248,12 +249,12 @@ describe('002 tagging rules — UI acceptance', () => {
     await env.waitFor(() => env.$('tr[data-transaction-id="' + txId + '"]'), { label: 'transactions list' });
     env.click(env.$('button[data-action=edit-tags][data-transaction-id="' + txId + '"]'));
     await env.waitFor(() => env.$('#transaction-tags-save'), { label: 'tag editor modal' });
-    const ruleCheckbox = env.$('input[data-tag-id="' + tagA + '"]');
-    const otherCheckbox = env.$('input[data-tag-id="' + tagB + '"]');
+    const modal = env.$('#transaction-tags-save').closest('.modal');
+    const ruleCheckbox = modal.querySelector('input[data-tag-id="' + tagA + '"]');
+    const otherCheckbox = modal.querySelector('input[data-tag-id="' + tagB + '"]');
     expect(ruleCheckbox.checked).toBe(true);
     expect(ruleCheckbox.disabled).toBe(false);
     expect(otherCheckbox.disabled).toBe(false);
-    const modal = env.$('#transaction-tags-save').closest('.modal');
     expect(modal.querySelector('.badge.bg-secondary')).toBeNull();
     expect(modal.textContent).not.toContain('rule');
     expect(modal.textContent).not.toContain('Rule-derived');
@@ -272,7 +273,8 @@ describe('002 tagging rules — UI acceptance', () => {
     expect(env.$('[data-tags-for="' + txId + '"]').textContent).toContain('groceries');
     env.click(env.$('button[data-action=edit-tags][data-transaction-id="' + txId + '"]'));
     await env.waitFor(() => env.$('#transaction-tags-save'), { label: 'tag editor modal' });
-    const ruleCheckbox = env.$('input[data-tag-id="' + tagA + '"]');
+    const modal = env.$('#transaction-tags-save').closest('.modal');
+    const ruleCheckbox = modal.querySelector('input[data-tag-id="' + tagA + '"]');
     expect(ruleCheckbox.checked).toBe(true);
     expect(ruleCheckbox.disabled).toBe(false);
     env.check(ruleCheckbox, false);

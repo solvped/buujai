@@ -1,0 +1,26 @@
+<label class="{{labelClass}}" for="{{id}}">{{label}}</label>
+<div class="app-date-field" data-date-field>
+  <div class="app-date-control">
+    <input type="text" class="{{inputClass}}" id="{{id}}"
+           value="{{value}}" inputmode="numeric" maxlength="10"
+           placeholder="YYYY-MM-DD" autocomplete="off" aria-haspopup="dialog" aria-expanded="false" />
+    <button type="button" class="btn btn-outline-secondary app-date-toggle"
+            id="{{id}}-toggle" aria-label="{{toggleLabel}}" aria-controls="{{id}}-panel" aria-expanded="false">
+      <svg class="app-icon" aria-hidden="true" focusable="false"><use href="#icon-calendar"></use></svg>
+    </button>
+  </div>
+  <div class="app-date-panel" id="{{id}}-panel" role="dialog" aria-label="{{panelLabel}}" hidden>
+    <div class="app-date-panel-head">
+      <button type="button" class="btn btn-sm btn-outline-secondary app-date-nav" id="{{id}}-prev" aria-label="Previous month">&lsaquo;</button>
+      <select class="form-select app-date-select" id="{{id}}-month" aria-label="Month"></select>
+      <select class="form-select app-date-select" id="{{id}}-year" aria-label="Year"></select>
+      <button type="button" class="btn btn-sm btn-outline-secondary app-date-nav" id="{{id}}-next" aria-label="Next month">&rsaquo;</button>
+    </div>
+    <div class="app-date-weekdays" aria-hidden="true"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+    <div class="app-date-grid" id="{{id}}-grid"></div>
+    <div class="app-date-panel-foot">
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="{{id}}-today">Today</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="{{id}}-clear">Clear</button>
+    </div>
+  </div>
+</div>

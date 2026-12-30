@@ -57,8 +57,11 @@ variables reliably).
 
 **Colour roles:** decorative/interactive orange uses `--buu-accent-strong` when
 text sits on it (use `--buu-on-accent` for primary button/link text); `--buu-accent`
-is for charts, dots, and non-text marks. Expenses use default ink (not red);
-income uses `text-success`; red is reserved for destructive actions and errors.
+is for charts, dots, and non-text marks. Expenses use red (`text-danger`,
+`--buu-danger`/`--buu-danger-soft`) and income uses green (`text-success`,
+`--buu-success`/`--buu-success-soft`), including the overview totals-card
+arrows `.stat-icon--expense` (red) / `.stat-icon--income` (green); red is also
+used for destructive actions and errors (`050`).
 
 **Dark theme (`017`):** light tokens stay on `:root`; dark tokens override the
 same `--buu-*` and `--bs-*` mappings under `[data-bs-theme="dark"]` (set on
@@ -108,9 +111,20 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   `#storage-retry` pattern inside the card.
 - **List-page actions** belong in the table card's `.app-card-head` on the
   right (title left, actions right), never in an orphan toolbar above the card.
+  The Transactions All transactions header toolbar order is
+  `[Tag selected] [Delete selected] [Export CSV] [New transaction]`:
+  `#export-csv-button` (`btn btn-sm btn-outline-secondary`) sits left of the
+  rightmost primary `#add-transaction-button` (`New transaction`,
+  `btn btn-sm btn-primary`) (`050`).
 - **Filters** get their own compact card `.app-card.app-filter-card` above the
   content they filter (e.g. report filters), with the controls inside
-  `.app-toolbar`.
+  `.app-toolbar`. The Transactions filter card (`#transactions-tools-card`)
+  has the `Filters` context line and holds only `#transactions-search`,
+  Year/Month selects (Year defaults to current year; `All years` available),
+  labelled From/To `.app-date-field` date pickers, tags/untagged dropdown,
+  `#transactions-clear-filters` and `.app-count-pill` (`050`); no export button.
+  Search/date inputs use `--buu-control-height`, stack full-width at
+  `≤ 1000px`, and picker panels fit inside the viewport.
 - **Cards:** `.app-card` (padding `1.25rem 1.5rem`) or Bootstrap `.card` +
   `.card-body`. Card header: `.app-card-head` with `.app-card-title` left and
   optional `.app-toolbar` right.
@@ -181,6 +195,11 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   `table table-sm table-hover align-middle` (or `table table-hover align-middle`).
 - Header via Bootstrap `thead`, styled globally as muted uppercase labels on
   `--buu-surface-subtle`, rounded ends.
+- **Amount signs (`050`):** transaction amount cells and report totals/month
+  table cells use positive green (`text-success`), negative red
+  (`text-danger`), zero neutral; Expenses totals/month cells are red, Income
+  green, Net sign-coloured, and empty month cells stay `text-body-tertiary`
+  only. Never colour tag legend values, chart palettes or inputs this way.
 - **Row actions live in one Actions cell**, in a single
   `.btn-group.btn-group-sm`; non-destructive actions
   `btn btn-sm btn-outline-secondary`, destructive
@@ -427,7 +446,11 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
 - Filters sit in `.app-filter-card > .app-toolbar`; pill controls
   (`.app-pill`, `.app-filter-select`), result count in `.app-count-pill` pushed
   right with `ms-auto`. Report filter cards add `#report-context` above the
-  toolbar and `#report-month` among the controls.
+  toolbar and `#report-month` among the controls. Transactions filters add
+  `#transactions-search` (`input[type=search]`, aria-label/placeholder
+  `Search transactions`), year/month selects, From/To text inputs and an inline
+  `#transactions-filter-error`; typing anywhere on the Transactions page (no
+  modal open, focus not editable) focuses the search input (`050`).
 - Validation errors appear next to the form/field; never use browser alerts.
 
 ### Admonition cards (info / warning / danger)

@@ -1675,6 +1675,56 @@ code {
   line-height: 1.2;
 }
 
+.app-search-field {
+  flex: 1 1 14rem;
+  min-width: 0;
+  max-width: 20rem;
+}
+
+.app-filter-input {
+  width: 9.5rem;
+  height: var(--buu-control-height);
+  box-sizing: border-box;
+  border-radius: var(--buu-radius-control);
+  padding: 0 0.95rem;
+  line-height: 1.2;
+}
+
+.app-search-field .app-filter-input {
+  width: 100%;
+}
+
+.app-filter-label {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--buu-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.app-filter-date-field {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 12rem;
+  min-width: 0;
+}
+
+.app-filter-date-field .app-filter-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.app-filter-date-field .app-date-toggle {
+  height: var(--buu-control-height);
+  min-height: var(--buu-control-height);
+  border-radius: var(--buu-radius-control);
+}
+
+.app-filter-card .app-date-panel {
+  width: min(20rem, calc(100vw - 2rem));
+}
+
 .app-pill {
   border-radius: var(--buu-radius-control);
 }
@@ -1748,6 +1798,11 @@ code {
   background-color: var(--buu-accent-soft);
   color: var(--buu-accent-strong);
   flex: 0 0 auto;
+}
+
+.stat-icon--expense {
+  background-color: var(--buu-danger-soft);
+  color: var(--buu-danger);
 }
 
 .stat-icon--income {
@@ -3083,6 +3138,21 @@ ul.app-stepper .nav-link.done .badge {
   }
 
   .app-filter-card .app-filter-select {
+    width: 100%;
+  }
+
+  .app-filter-card .app-search-field {
+    flex: none;
+    width: 100%;
+    max-width: none;
+  }
+
+  .app-filter-card .app-filter-input {
+    width: 100%;
+  }
+
+  .app-filter-card .app-filter-date-field {
+    flex: 1 1 auto;
     width: 100%;
   }
 

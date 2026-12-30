@@ -231,22 +231,28 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     await waitRow(env, b);
 
     const exportButton = env.$('#export-csv-button');
+    const addButton = env.$('#add-transaction-button');
     const tagButton = env.$('#bulk-tag-button');
     const deleteButton = env.$('#bulk-delete-button');
     const toolbar = tagButton.closest('.app-toolbar');
-    expect(toolbar.contains(deleteButton)).toBe(true);
-    expect(toolbar.contains(exportButton)).toBe(false);
-    const toolsCard = exportButton.closest('#transactions-tools-card');
+    expect(Array.from(toolbar.querySelectorAll('button')).map((b) => b.id)).toEqual([
+      'bulk-tag-button',
+      'bulk-delete-button',
+      'export-csv-button',
+      'add-transaction-button',
+    ]);
+    expect(toolbar.contains(addButton)).toBe(true);
+    const toolsCard = env.$('#transactions-tools-card');
     expect(toolsCard).toBeTruthy();
     expect(toolsCard.classList.contains('app-filter-card')).toBe(true);
-    expect(toolsCard.querySelector('.app-filter-context').textContent.trim()).toBe(
-      'Transactions tools'
-    );
-    expect(toolsCard.querySelector('.app-toolbar')).toBe(exportButton.closest('.app-toolbar'));
-    expect(toolsCard.querySelector('.app-filter-context').compareDocumentPosition(exportButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toolsCard.querySelector('.app-filter-context').textContent.trim()).toBe('Filters');
+    expect(toolsCard.contains(exportButton)).toBe(false);
     expect(toolsCard.textContent).not.toContain('Export all transactions as CSV');
     expect(exportButton.textContent.trim()).toBe('Export CSV');
-    expect(exportButton.className).toBe('btn btn-outline-secondary app-pill');
+    expect(exportButton.className).toBe('btn btn-sm btn-outline-secondary');
+    expect(addButton.textContent.trim()).toBe('New transaction');
+    expect(addButton.compareDocumentPosition(exportButton) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(exportButton.compareDocumentPosition(addButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(tagButton.compareDocumentPosition(deleteButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(tagButton.classList.contains('btn-sm')).toBe(true);
     expect(deleteButton.classList.contains('btn-sm')).toBe(true);

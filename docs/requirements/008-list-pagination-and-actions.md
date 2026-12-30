@@ -12,6 +12,13 @@
 > where contradicted below.
 > Related: `007-report-overview-refinements.md` (monthly template structure,
 > `#monthly-transactions-card`, empty-month behaviour).
+> Revised by `050-transactions-page-enhancements.md` — transactions-page
+> filters/search UI is now in scope (search, Year/Month, From/To, tags,
+> untagged, clear, count pill in `#transactions-tools-card`); hash keys add
+> `from`/`to`; the list renders in place so typing keeps focus; Shift-click
+> range selection selects rows on the current page; add transaction lives in
+> the All transactions header. Server-side filter/search non-goals and no
+> search-box non-goal are replaced for this client-side feature.
 
 ## Summary & motivation
 

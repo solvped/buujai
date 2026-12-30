@@ -10,7 +10,7 @@
             </svg>
           </span>
         </div>
-        <div class="display-6">{{totals.expenseDisplay}}</div>
+        <div class="display-6 text-danger">{{totals.expenseDisplay}}</div>
       </div>
     </div>
   </div>
@@ -40,7 +40,7 @@
             </svg>
           </span>
         </div>
-        <div class="display-6">{{totals.netDisplay}}</div>
+        <div class="display-6{{#if totals.netClass}} {{totals.netClass}}{{/if}}">{{totals.netDisplay}}</div>
       </div>
     </div>
   </div>

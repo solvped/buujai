@@ -1,7 +1,7 @@
 /**
  * Pure client-side transaction queries and mutations (ports 005/009 semantics).
  */
-define(['./import'], function (importUtil) {
+define(['./import', './upgrades'], function (importUtil, upgrades) {
   'use strict';
 
   var ALLOWED_EDIT_KEYS = { occurredOn: true, title: true, amountMinor: true, comment: true };
@@ -186,14 +186,37 @@ define(['./import'], function (importUtil) {
   }
 
   /**
-   * Local transaction list with 005/008 filters, sorting and pagination.
+   * Validate an optional ISO date bound for `list`.
+   * @param {unknown} value
+   * @param {string} label `from` or `to`
+   * @returns {string|null}
+   */
+  function validateListDate(value, label) {
+    if (value === undefined || value === null || value === '') return null;
+    if (typeof value !== 'string' || !ISO_DATE_RE.test(value)) {
+      throw txError('INVALID_DATE', label + ' must be a valid ISO date (YYYY-MM-DD)', 422);
+    }
+    var parsed = importUtil.parseDate(value, 'YYYY-MM-DD');
+    if (parsed.error || parsed.iso !== value) {
+      throw txError('INVALID_DATE', label + ' must be a valid ISO date (YYYY-MM-DD)', 422);
+    }
+    return value;
+  }
+
+  /**
+   * Local transaction list with 005/008/050 filters, sorting and pagination.
    * @param {Array<object>} transactions
    * @param {Array<object>} tags
-   * @param {{year?: any, month?: any, tagIds?: any, untagged?: any, q?: string, limit?: any, offset?: any}} [params]
+   * @param {{year?: any, month?: any, from?: string, to?: string, tagIds?: any, untagged?: any, q?: string, limit?: any, offset?: any}} [params]
    * @returns {{items: Array<object>, total: number, limit: number, offset: number}}
    */
   function list(transactions, tags, params) {
     var source = params || {};
+    var from = validateListDate(source.from, 'from');
+    var to = validateListDate(source.to, 'to');
+    if (from !== null && to !== null && from > to) {
+      throw txError('INVALID_DATE_RANGE', 'from must be on or before to', 422);
+    }
     var year = source.year === undefined || source.year === null || source.year === '' ? null : Number(source.year);
     if (year !== null && (!Number.isInteger(year) || year < 1000 || year > 9999)) {
       throw txError('INVALID_YEAR', 'year must be a four-digit integer', 422);
@@ -254,7 +277,14 @@ define(['./import'], function (importUtil) {
         if (!has) return false;
       }
       if (untagged && tagIdsOf(tx).length !== 0) return false;
-      if (qLower !== '' && String(tx.title).toLowerCase().indexOf(qLower) === -1) return false;
+      if (from !== null && String(tx.occurredOn) < from) return false;
+      if (to !== null && String(tx.occurredOn) > to) return false;
+      if (qLower !== '') {
+        var titleMatches = String(tx.title == null ? '' : tx.title).toLowerCase().indexOf(qLower) !== -1;
+        var commentMatches =
+          String(tx.comment || '').toLowerCase().indexOf(qLower) !== -1;
+        if (!titleMatches && !commentMatches) return false;
+      }
       return true;
     });
     filtered.sort(compareTransactionsDesc);
@@ -318,6 +348,53 @@ define(['./import'], function (importUtil) {
           fingerprint: nextFingerprint,
           tags: nextTags,
         });
+      });
+  }
+
+  /**
+   * Build a new manual transaction payload (validated like an edit, current
+   * record version, computed fingerprint, no tags and no rule evaluation).
+   * @param {object} input `{ occurredOn, title, amountMinor, comment? }`
+   * @param {{currency: string, now?: string}} options
+   * @returns {Promise<object>}
+   */
+  function createTransaction(input, options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var validated;
+    try {
+      validated = validateTransactionEdit(input);
+      if (typeof opts.currency !== 'string' || !/^[A-Z]{3}$/.test(opts.currency)) {
+        throw txError('INVALID_CURRENCY', 'currency must be a 3-letter uppercase code', 422);
+      }
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    var now =
+      opts.now === undefined || opts.now === null ? new Date().toISOString() : opts.now;
+    var comment = Object.prototype.hasOwnProperty.call(validated, 'comment')
+      ? validated.comment
+      : '';
+    return importUtil
+      .fingerprint({
+        occurredOn: validated.occurredOn,
+        title: validated.title,
+        amountMinor: validated.amountMinor,
+        currency: opts.currency,
+      })
+      .then(function (fingerprint) {
+        return {
+          v: upgrades.CURRENT_RECORD_VERSION,
+          kind: 'transaction',
+          occurredOn: validated.occurredOn,
+          title: validated.title,
+          amountMinor: validated.amountMinor,
+          currency: opts.currency,
+          comment: comment,
+          fingerprint: fingerprint,
+          source: 'manual',
+          tags: [],
+          createdAt: now,
+        };
       });
   }
 
@@ -618,6 +695,7 @@ define(['./import'], function (importUtil) {
     validateTitleUpdates: validateTitleUpdates,
     validateTagChanges: validateTagChanges,
     updateTransaction: updateTransaction,
+    createTransaction: createTransaction,
     applySetTags: applySetTags,
     setTags: applySetTags,
     bulkTagStates: bulkTagStates,

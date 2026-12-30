@@ -1534,7 +1534,7 @@ describe('042 phone inner-scroll shell', () => {
 });
 
 describe('043 mobile toolbar, import mapping and backup modal', () => {
-  test('phone transactions toolbar wraps export with bulk actions and backup modal is full-screen scrollable', async () => {
+  test('phone transactions toolbar wraps headers and backup modal is full-screen scrollable', async () => {
     const db = openDatabase(':memory:');
     await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Phone export', amountMinor: -4210 });
     const env = await createEnv({ width: 390, hash: '#/transactions', db });
@@ -1542,20 +1542,22 @@ describe('043 mobile toolbar, import mapping and backup modal', () => {
     const toolsCard = env.$('#transactions-tools-card');
     expect(toolsCard).toBeTruthy();
     expect(toolsCard.classList.contains('app-filter-card')).toBe(true);
-    expect(toolsCard.querySelector('.app-filter-context').textContent.trim()).toBe(
-      'Transactions tools'
-    );
+    expect(toolsCard.querySelector('.app-filter-context').textContent.trim()).toBe('Filters');
     expect(toolsCard.textContent).not.toContain('Export all transactions as CSV');
     const toolsToolbar = toolsCard.querySelector('.app-toolbar');
     expect(toolsToolbar).toBeTruthy();
-    expect(toolsToolbar.querySelector('#export-csv-button')).toBeTruthy();
-    expect(toolsToolbar.querySelector('#export-csv-button').className).toBe(
-      'btn btn-outline-secondary app-pill'
-    );
+    expect(toolsToolbar.querySelector('#export-csv-button')).toBeNull();
     const allToolbar = env.$('#bulk-tag-button').closest('.app-toolbar');
-    expect(allToolbar.querySelector('#bulk-delete-button')).toBeTruthy();
-    expect(allToolbar.querySelector('#export-csv-button')).toBeNull();
-    env.click(toolsToolbar.querySelector('#export-csv-button'));
+    expect(Array.from(allToolbar.querySelectorAll('button')).map((b) => b.id)).toEqual([
+      'bulk-tag-button',
+      'bulk-delete-button',
+      'export-csv-button',
+      'add-transaction-button',
+    ]);
+    expect(allToolbar.querySelector('#export-csv-button').className).toBe(
+      'btn btn-sm btn-outline-secondary'
+    );
+    env.click(allToolbar.querySelector('#export-csv-button'));
     const confirmModal = await env.waitFor(() => env.$('#export-confirm-modal'), {
       label: 'phone export confirm modal',
     });

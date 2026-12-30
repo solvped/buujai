@@ -245,7 +245,7 @@ describe('006 UI refresh — reports styling & charts', () => {
       expect(figure.closest('.stat-card[data-stat]')).toBeTruthy();
     }
     const expense = env.$('.stat-card[data-stat="expense"] .display-6');
-    expect(expense.classList.contains('text-danger')).toBe(false);
+    expect(expense.classList.contains('text-danger')).toBe(true);
     expect(env.$('.stat-card[data-stat="income"] .display-6').classList.contains('text-success')).toBe(true);
 
     expect(env.$('#monthly-bar').closest('.app-card')).toBeTruthy();
@@ -440,7 +440,7 @@ describe('006 UI refresh — transactions, tags, rules', () => {
     await env.waitFor(() => env.$('#transaction-tags-save'), { label: 'tag editor' });
     const modalEl = env.$('#transaction-tags-save').closest('.modal');
     expect(modalEl.querySelector('.modal-dialog').classList.contains('modal-dialog-centered')).toBe(true);
-    env.check(env.$('input[data-tag-id="' + tagB + '"]'), true);
+    env.check(modalEl.querySelector('input[data-tag-id="' + tagB + '"]'), true);
     env.click(env.$('#transaction-tags-save'));
 
     await env.waitFor(

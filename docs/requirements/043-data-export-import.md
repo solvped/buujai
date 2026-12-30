@@ -32,6 +32,17 @@
 >   above the All transactions card with `#export-csv-button`; exports require
 >   password/passkey confirmation; the `#/import` mapping gains Comment/Tags
 >   columns.
+> Revised by `050-transactions-page-enhancements.md` —
+> `#transactions-tools-card`'s context line is `Filters` and it holds only the
+> search/filter controls (search, Year/Month defaulting to current year,
+> labelled From/To date pickers, tags/untagged, clear, count pill);
+> `#export-csv-button` moves out of the filter card into the All transactions
+> header toolbar with class `btn btn-sm btn-outline-secondary`, left of the
+> primary `#add-transaction-button` (header order `#bulk-tag-button`,
+> `#bulk-delete-button`, `#export-csv-button`, `#add-transaction-button`).
+> Export CSV still snapshots all transactions ignoring filters/search. This
+> supersedes the 043 flow/test clauses placing Export CSV in
+> `#transactions-tools-card`.
 > Decisions confirmed with the user:
 > - **CSV export** lives on the **Transactions page** (`#/transactions`) and
 >   always exports **all transactions**, ignoring the current filters and

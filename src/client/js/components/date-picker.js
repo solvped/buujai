@@ -1,9 +1,10 @@
 /**
- * Custom themed date picker component (018).
+ * Custom themed date picker component (018 / 050).
  *
- * Attaches to the `.app-date-field` markup inside `transaction-edit-modal.hbs`.
- * `#edit-occurred-on` remains the source of truth (`YYYY-MM-DD`); day/Today/Clear
- * choices write the input and dispatch bubbling `input` and `change` events.
+ * Attaches to `.app-date-field` markup using an id prefix (default
+ * `edit-occurred-on`). The prefixed input remains the source of truth
+ * (`YYYY-MM-DD`); day/Today/Clear choices write the input and dispatch
+ * bubbling `input` and `change` events.
  */
 define(['../util/calendar', '../util/money'], function (calendar, money) {
   'use strict';
@@ -42,24 +43,29 @@ define(['../util/calendar', '../util/money'], function (calendar, money) {
   /**
    * Attach the date picker to a container holding the date field markup.
    * @param {HTMLElement} root modal root or `.app-date-field`
-   * @returns {{open: Function, close: Function, destroy: Function}|null}
+   * @param {string} [idPrefix] id prefix for the input/toggle/panel elements
+   * @returns {{open: Function, close: Function, destroy: Function, sync: Function}|null}
    */
-  function attach(root) {
+  function attach(root, idPrefix) {
     if (!root) return null;
+    var prefix = idPrefix === undefined || idPrefix === null ? 'edit-occurred-on' : String(idPrefix);
     var field = root.classList && root.classList.contains('app-date-field')
       ? root
       : root.querySelector('.app-date-field') || root;
-    var input = field.querySelector('#edit-occurred-on');
-    var toggle = field.querySelector('#edit-occurred-on-toggle');
-    var panel = field.querySelector('#edit-occurred-on-panel');
+    function bySuffix(suffix) {
+      return field.querySelector('#' + prefix + suffix);
+    }
+    var input = bySuffix('');
+    var toggle = bySuffix('-toggle');
+    var panel = bySuffix('-panel');
     if (!input || !toggle || !panel) return null;
-    var prev = field.querySelector('#edit-occurred-on-prev');
-    var next = field.querySelector('#edit-occurred-on-next');
-    var monthSelect = field.querySelector('#edit-occurred-on-month');
-    var yearSelect = field.querySelector('#edit-occurred-on-year');
-    var grid = field.querySelector('#edit-occurred-on-grid');
-    var todayButton = field.querySelector('#edit-occurred-on-today');
-    var clearButton = field.querySelector('#edit-occurred-on-clear');
+    var prev = bySuffix('-prev');
+    var next = bySuffix('-next');
+    var monthSelect = bySuffix('-month');
+    var yearSelect = bySuffix('-year');
+    var grid = bySuffix('-grid');
+    var todayButton = bySuffix('-today');
+    var clearButton = bySuffix('-clear');
 
     var isOpen = false;
     var viewYear = 2000;
@@ -81,7 +87,44 @@ define(['../util/calendar', '../util/money'], function (calendar, money) {
       isOpen = false;
       panel.hidden = true;
       panel.setAttribute('hidden', 'hidden');
+      panel.style.left = '';
+      panel.style.top = '';
+      panel.style.bottom = '';
       syncExpanded();
+    }
+
+    function clampPanelPosition() {
+      if (typeof document === 'undefined' || !document.documentElement) return;
+      if (typeof panel.getBoundingClientRect !== 'function') return;
+      var viewportWidth = document.documentElement.clientWidth || 0;
+      var viewportHeight = document.documentElement.clientHeight || 0;
+      if (!viewportWidth || !viewportHeight) return;
+      var margin = 8;
+      var rect = panel.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
+      var fieldRect =
+        typeof field.getBoundingClientRect === 'function'
+          ? field.getBoundingClientRect()
+          : { left: 0, top: 0, bottom: 0 };
+      var desiredLeft = rect.left;
+      if (desiredLeft + rect.width > viewportWidth - margin) {
+        desiredLeft = viewportWidth - margin - rect.width;
+      }
+      if (desiredLeft < margin) desiredLeft = margin;
+      if (Math.abs(desiredLeft - rect.left) > 0.5) {
+        panel.style.left = desiredLeft - fieldRect.left + 'px';
+      }
+      if (rect.bottom > viewportHeight - margin) {
+        var aboveBottom = fieldRect.top - rect.height - 6;
+        if (aboveBottom >= margin) {
+          panel.style.top = 'auto';
+          panel.style.bottom = 'calc(100% + 0.35rem)';
+        } else {
+          var desiredTop = Math.max(margin, viewportHeight - margin - rect.height);
+          panel.style.top = desiredTop - fieldRect.top + 'px';
+          panel.style.bottom = 'auto';
+        }
+      }
     }
 
     function chooseDate(date) {
@@ -179,7 +222,11 @@ define(['../util/calendar', '../util/money'], function (calendar, money) {
       isOpen = true;
       panel.hidden = false;
       panel.removeAttribute('hidden');
+      panel.style.left = '';
+      panel.style.top = '';
+      panel.style.bottom = '';
       render();
+      clampPanelPosition();
     }
 
     function toggleOpen() {
@@ -297,7 +344,11 @@ define(['../util/calendar', '../util/money'], function (calendar, money) {
       }
     }
 
-    return { open: open, close: close, destroy: destroy };
+    function sync() {
+      if (isOpen) render();
+    }
+
+    return { open: open, close: close, destroy: destroy, sync: sync };
   }
 
   return { attach: attach };

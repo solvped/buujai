@@ -13,15 +13,15 @@
     <tbody>
       <tr data-metric="expense">
         <th scope="row">Expenses</th>
-        {{#each months}}<td class="text-end text-nowrap {{#if this.empty}}text-body-tertiary{{/if}}" data-month="{{this.month}}">{{this.expenseDisplay}}</td>{{/each}}
+        {{#each months}}<td class="text-end text-nowrap{{#if this.empty}} text-body-tertiary{{/if}}{{#if this.expenseClass}} {{this.expenseClass}}{{/if}}" data-month="{{this.month}}">{{this.expenseDisplay}}</td>{{/each}}
       </tr>
       <tr data-metric="income">
         <th scope="row">Income</th>
-        {{#each months}}<td class="text-end text-nowrap {{#if this.empty}}text-body-tertiary{{/if}}" data-month="{{this.month}}">{{this.incomeDisplay}}</td>{{/each}}
+        {{#each months}}<td class="text-end text-nowrap{{#if this.empty}} text-body-tertiary{{/if}}{{#if this.incomeClass}} {{this.incomeClass}}{{/if}}" data-month="{{this.month}}">{{this.incomeDisplay}}</td>{{/each}}
       </tr>
       <tr data-metric="net">
         <th scope="row">Net</th>
-        {{#each months}}<td class="text-end text-nowrap {{#if this.empty}}text-body-tertiary{{/if}}" data-month="{{this.month}}">{{this.netDisplay}}</td>{{/each}}
+        {{#each months}}<td class="text-end text-nowrap{{#if this.empty}} text-body-tertiary{{/if}}{{#if this.netClass}} {{this.netClass}}{{/if}}" data-month="{{this.month}}">{{this.netDisplay}}</td>{{/each}}
       </tr>
     </tbody>
   </table>

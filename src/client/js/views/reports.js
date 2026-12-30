@@ -386,6 +386,12 @@ define([
     return type + '|' + (empty ? 'empty' : 'full');
   }
 
+  function signClass(minor) {
+    if (minor > 0) return 'text-success';
+    if (minor < 0) return 'text-danger';
+    return '';
+  }
+
   function totalsView(totals, currency) {
     return {
       expenseMinor: totals.expenseMinor,
@@ -395,6 +401,7 @@ define([
       expenseDisplay: money.formatMinor(totals.expenseMinor, currency),
       incomeDisplay: money.formatMinor(totals.incomeMinor, currency),
       netDisplay: money.formatSignedMinor(totals.netMinor, currency),
+      netClass: signClass(totals.netMinor),
     };
   }
 
@@ -582,6 +589,7 @@ define([
   function monthsView(data) {
     var currency = data.currency;
     return data.months.map(function (m) {
+      var empty = m.transactionCount === 0;
       return {
         month: m.month,
         label: money.formatMonthLabel(m.month),
@@ -592,7 +600,10 @@ define([
         expenseDisplay: money.formatMinor(m.expenseMinor, currency),
         incomeDisplay: money.formatMinor(m.incomeMinor, currency),
         netDisplay: money.formatSignedMinor(m.netMinor, currency),
-        empty: m.transactionCount === 0,
+        expenseClass: empty ? '' : 'text-danger',
+        incomeClass: empty ? '' : 'text-success',
+        netClass: empty ? '' : signClass(m.netMinor),
+        empty: empty,
       };
     });
   }
@@ -624,6 +635,7 @@ define([
         comment: tx.comment || '',
         amountDisplay: money.formatMinor(tx.amountMinor, data.currency),
         income: tx.amountMinor > 0,
+        expense: tx.amountMinor < 0,
         tags: tx.tags,
       };
     });
@@ -936,6 +948,12 @@ define([
         pulse(node);
       }
     });
+    var netNode = el.querySelector('.stat-card[data-stat="net"] .display-6');
+    if (netNode) {
+      var netClass = signClass(totals.netMinor);
+      netNode.classList.toggle('text-success', netClass === 'text-success');
+      netNode.classList.toggle('text-danger', netClass === 'text-danger');
+    }
   }
 
   function syncEmptyState(data) {

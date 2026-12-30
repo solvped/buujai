@@ -14,7 +14,7 @@
         <tr data-transaction-id="{{this.id}}">
           <td class="text-nowrap app-cell-date" data-label="Date">{{this.occurredOn}}</td>
           <td class="app-cell-title" data-label="Title">{{this.title}}{{#if this.comment}}<div class="app-transaction-comment" data-comment-for="{{this.id}}" title="{{this.comment}}">{{this.comment}}</div>{{/if}}</td>
-          <td class="text-end text-nowrap app-cell-amount{{#if this.income}} text-success{{/if}}" data-label="Amount">{{this.amountDisplay}}</td>
+          <td class="text-end text-nowrap app-cell-amount{{#if this.income}} text-success{{/if}}{{#if this.expense}} text-danger{{/if}}" data-label="Amount">{{this.amountDisplay}}</td>
           <td class="app-cell-tags" data-label="Tags"><span data-tags-for="{{this.id}}">{{#each this.tags}}{{> tag-chip}}{{/each}}</span></td>
           <td class="text-end text-nowrap app-col-actions" data-label="">
             <div class="dropdown app-row-menu">

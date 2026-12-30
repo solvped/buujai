@@ -210,8 +210,9 @@ describe('048 undo last data action — UI acceptance', () => {
 
     env.click(env.$('button[data-action="edit-tags"][data-transaction-id="' + id + '"]'));
     await env.waitFor(() => env.$('#transaction-tags-save'), { label: 'tag editor' });
-    env.check(env.$('input[data-tag-id="' + tagA + '"]'), false);
-    env.check(env.$('input[data-tag-id="' + tagB + '"]'), true);
+    const tagModal = env.$('#transaction-tags-save').closest('.modal');
+    env.check(tagModal.querySelector('input[data-tag-id="' + tagA + '"]'), false);
+    env.check(tagModal.querySelector('input[data-tag-id="' + tagB + '"]'), true);
     env.click(env.$('#transaction-tags-save'));
     await waitToast(env, 'Transaction tags updated');
     expect(store.get(id).tags.map((a) => a.tagId)).toEqual([tagB]);

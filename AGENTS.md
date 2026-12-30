@@ -88,16 +88,27 @@ Plain prose, then resume:
   assignments alongside rule tags (manual wins on the same tag) and missing
   tags are created on commit.
 - The Transactions page `#transactions-tools-card` (`.app-filter-card` above
-  All transactions; title line then toolbar below, no description copy) holds
-  `#export-csv-button`, which confirms with password/passkey (`043`, password
-  form `#export-confirm-form` with hidden `#export-username` +
+  All transactions; `Filters` context line then toolbar below, no description
+  copy) holds search/filter controls (`#transactions-search`,
+  `#transactions-filter-year` defaulting to current year with `All years`,
+  `#transactions-filter-month`, labelled `#transactions-filter-from` /
+  `#transactions-filter-to` date fields with the shared custom date picker,
+  tags/untagged, `#transactions-clear-filters` and `#transactions-count-pill`).
+  The All transactions header toolbar order is `#bulk-tag-button`,
+  `#bulk-delete-button`, `#export-csv-button`, `#add-transaction-button`
+  (primary rightmost). `#export-csv-button` confirms with password/passkey
+  (`043`, password form `#export-confirm-form` with hidden `#export-username` +
   `#export-password`, label `Confirm your password`,
-  `autocomplete="current-password"`) and
-  downloads all transactions as `buujai-transactions-YYYY-MM-DD.csv`
-  (`date,title,amount,comment,tags`); Settings `#data-card` exports and imports
-  a full JSON backup of transactions, tags, tagging rules and redaction rules
-  (`043`), with the same export confirmation and a wide import modal
-  (`app-modal-wide`). Imports keep preview + confirm without re-auth.
+  `autocomplete="current-password"`) and downloads **all** transactions as
+  `buujai-transactions-YYYY-MM-DD.csv` (`date,title,amount,comment,tags`)
+  ignoring filters/search; Settings `#data-card` exports and imports a full
+  JSON backup of transactions, tags, tagging rules and redaction rules (`043`),
+  with the same export confirmation and a wide import modal
+  (`app-modal-wide`). Imports keep preview + confirm without re-auth. The
+  Transactions page also has `#add-transaction-button` (New transaction, manual
+  `source: 'manual'`, no rule tags, undoable), type-anywhere search matching
+  title/comment, and Shift-click range selection without text selection
+  (`050`).
 - Summaries (tables/charts) are grouped or filterable by tag.
 
 ## License
@@ -597,14 +608,15 @@ Rules:
   transaction regardless of `source` (no rule badge/lock in
   `transaction-tags-editor`; `applySetTags` replaces the whole tag set). The
   transactions page has `#transactions-tools-card` (`.app-filter-card` above
-  the All transactions card: title context line then `.app-toolbar` below, no
-  description copy) with `#export-csv-button` (`Export CSV`, `043`, exports all
-  transactions after password/passkey confirmation in `#export-confirm-modal`;
-  password form `#export-confirm-form` with hidden `#export-username` and
-  `#export-password`, label `Confirm your password`,
-  `autocomplete="current-password"`) in that toolbar; the All transactions
-  header keeps only `#bulk-tag-button`
-  (`Tag selected`) left of `#bulk-delete-button`; `#bulk-tags-modal` (in
+  the All transactions card: `Filters` context line then `.app-toolbar` below,
+  no description copy) holding only the search/filter controls; the All
+  transactions header `.app-toolbar` order is `#bulk-tag-button`
+  (`Tag selected`), `#bulk-delete-button`, `#export-csv-button` (`Export CSV`,
+  `043`, exports all transactions after password/passkey confirmation in
+  `#export-confirm-modal`; password form `#export-confirm-form` with hidden
+  `#export-username` and `#export-password`, label `Confirm your password`,
+  `autocomplete="current-password"`), then `#add-transaction-button`
+  (`New transaction`, primary rightmost); `#bulk-tags-modal` (in
   `#transactions-modals`,
   `modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down`,
   `036`) lists every tag with a
@@ -619,7 +631,7 @@ Rules:
   `util/undo.js` (`offer` with an inverse `store.applyBatch` write and
   refresh), replacing the single pending undo. Undo is a **single-level**
   10-second toast button (`Undo`, `app-toast-undo`); there is no stack or
-  Ctrl/Cmd+Z. Undoable actions are transaction edit/tags/delete, bulk
+  Ctrl/Cmd+Z. Undoable actions are transaction create/edit/tags/delete, bulk
   delete/tags, tag create/edit/delete/merge, tagging-rule
   create/edit/enable/disable/delete/reorder, redaction-rule
   create/edit/delete/reorder and title scrub. Irreversible or
@@ -655,7 +667,13 @@ Rules:
   empty year hides the Months card; report pill/segmented controls share
   `--buu-control-height`; monthly transaction rows reuse the same Edit / Edit
   tags / Delete row actions as the transactions list via
-  `js/components/transaction-actions.js`. **By tag card (`018`):** series is
+  `js/components/transaction-actions.js`. **Amount colours (`050`):**
+  transaction amount cells, report totals cards and monthly overview month
+  tables use positive green (`text-success`), negative red (`text-danger`),
+  zero neutral; Expenses total/month cells and the overview Expenses arrow
+  `.stat-icon--expense` are red, Income green (`.stat-icon--income`), Net
+  sign-coloured, and empty month cells stay muted (`text-body-tertiary`).
+  **By tag card (`018`):** series is
   **Expenses / Income only** (no Net); rows with a 0 selected-series value are
   hidden (except an active filter row); collapsed shows **top 4 tags + Others
   + Untagged** (6 max; Others expands/collapses the legend, expanded capped at
@@ -743,7 +761,15 @@ Rules:
   (`table.app-selectable-table` in `transactions-list`) toggles selection at
   **all** widths (`tr.app-row-selected`), while the checkbox stays visible at
   `≥ 1001px` and is hidden on stacked cards; interactive targets keep their
-  own behaviour. **Months (`≤ 1000px`):** `partials/month-rows.hbs`
+  own behaviour. Shift-click on a row or checkbox selects the inclusive range
+  from the last anchor row on the current page, replacing the selection
+  (`050`); Shift+mousedown on a row is prevented so text is not selected while
+  normal drag selection remains available. Typing anywhere on the Transactions
+  page (no modal open, focus not in an editable field) starts/focuses
+  `#transactions-search`; search matches title or comment case-insensitively
+  and filters persist in the `#/transactions` hash (`year`, `month`, `from`,
+  `to`, `tagIds`, `untagged`, `q`); Year defaults to the current year and
+  `year=all` selects All years. **Months (`≤ 1000px`):** `partials/month-rows.hbs`
   (`table.app-month-rows-table`, `tr[data-month-row]`,
   `th[scope="row"][data-month] > button.app-month-link`,
   `months[].shortLabel` on mobile) replaces `partials/month-table.hbs` inside

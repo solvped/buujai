@@ -28,6 +28,10 @@
 > v2 transaction record, edited in `#transaction-edit-modal` and shown as a
 > clamped excerpt under the title in transaction tables); copy paths and title
 > edits preserve it, and title edits still never re-evaluate tags.
+> Revised by `050-transactions-page-enhancements.md` — manual transaction
+> creation is now in scope via `#add-transaction-button` and the existing modal
+> in add mode: `source: 'manual'`, no rule auto-tagging, computed fingerprint,
+> and a 10-second undo that deletes the created record.
 
 ## Summary & motivation
 

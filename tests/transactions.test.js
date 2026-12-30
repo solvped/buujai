@@ -447,6 +447,138 @@ describe('deleteTransactions / updateTitles / list', () => {
     expectCode(() => txUtil.list(transactions, tags, { year: 2026, month: 13 }), 'INVALID_MONTH');
     expectCode(() => txUtil.list(transactions, tags, { untagged: 'maybe' }), 'INVALID_TAG_FILTER');
   });
+
+  test('list filters inclusive from/to bounds and matches q in title or comment with AND', () => {
+    const tags = [tag(TAG1, 'groceries')];
+    const transactions = [
+      tx({ id: 'before', occurredOn: '2026-02-28', title: 'Coffee', comment: 'market note' }),
+      tx({ id: 'start', occurredOn: '2026-03-01', title: 'Coffee', comment: '' }),
+      tx({ id: 'middle', occurredOn: '2026-03-15', title: 'Lunch', comment: 'SuperMarket run' }),
+      tx({ id: 'end', occurredOn: '2026-03-31', title: 'Market', comment: '' }),
+      tx({ id: 'after', occurredOn: '2026-04-01', title: 'Market', comment: '' }),
+    ];
+    let res = txUtil.list(transactions, tags, { from: '2026-03-01', to: '2026-03-31' });
+    expect(res.items.map((i) => i.id)).toEqual(['end', 'middle', 'start']);
+    res = txUtil.list(transactions, tags, { from: '2026-03-01' });
+    expect(res.items.map((i) => i.id)).toEqual(['after', 'end', 'middle', 'start']);
+    res = txUtil.list(transactions, tags, { to: '2026-03-15' });
+    expect(res.items.map((i) => i.id)).toEqual(['middle', 'start', 'before']);
+    res = txUtil.list(transactions, tags, { q: 'MARKET' });
+    expect(res.items.map((i) => i.id)).toEqual(['after', 'end', 'middle', 'before']);
+    res = txUtil.list(transactions, tags, { q: 'supermarket', from: '2026-03-10', to: '2026-03-20' });
+    expect(res.items.map((i) => i.id)).toEqual(['middle']);
+    res = txUtil.list(transactions, tags, { q: 'coffee', from: '2026-03-01', to: '2026-03-31' });
+    expect(res.items.map((i) => i.id)).toEqual(['start']);
+    expect(txUtil.list(transactions, tags, { q: '   ' }).total).toBe(0);
+
+    for (const bad of [
+      { from: '2026-02-30' },
+      { to: 'bad' },
+      { from: 20260301 },
+    ]) {
+      let err = null;
+      try {
+        txUtil.list(transactions, tags, bad);
+      } catch (caught) {
+        err = caught;
+      }
+      expect(err).toBeTruthy();
+      expect(err.code).toBe('INVALID_DATE');
+      expect(err.status).toBe(422);
+      expect(err.message).toBe(
+        (bad.from !== undefined ? 'from' : 'to') + ' must be a valid ISO date (YYYY-MM-DD)'
+      );
+    }
+    let rangeErr = null;
+    try {
+      txUtil.list(transactions, tags, { from: '2026-04-01', to: '2026-03-01' });
+    } catch (caught) {
+      rangeErr = caught;
+    }
+    expect(rangeErr).toBeTruthy();
+    expect(rangeErr.code).toBe('INVALID_DATE_RANGE');
+    expect(rangeErr.status).toBe(422);
+    expect(rangeErr.message).toBe('from must be on or before to');
+  });
+});
+
+describe('createTransaction', () => {
+  test('builds a v-current manual payload with fingerprint, empty tags and no batch/source row', async () => {
+    const result = await txUtil.createTransaction(
+      {
+        occurredOn: '2026-03-05',
+        title: '  Cash lunch  ',
+        amountMinor: -1250,
+        comment: '  line1\r\nline2  ',
+      },
+      { currency: 'CAD', now: NOW }
+    );
+    expect(result).toEqual({
+      v: 2,
+      kind: 'transaction',
+      occurredOn: '2026-03-05',
+      title: 'Cash lunch',
+      amountMinor: -1250,
+      currency: 'CAD',
+      comment: 'line1\nline2',
+      fingerprint: await importUtil.fingerprint({
+        occurredOn: '2026-03-05',
+        title: 'Cash lunch',
+        amountMinor: -1250,
+        currency: 'CAD',
+      }),
+      source: 'manual',
+      tags: [],
+      createdAt: NOW,
+    });
+    expect(Object.prototype.hasOwnProperty.call(result, 'importBatchId')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(result, 'sourceRow')).toBe(false);
+    expect(result.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test('defaults comment to empty, now to an ISO timestamp and rejects invalid input/currency', async () => {
+    const noComment = await txUtil.createTransaction(
+      { occurredOn: '2026-03-05', title: 'No note', amountMinor: 0 },
+      { currency: 'JPY' }
+    );
+    expect(noComment.comment).toBe('');
+    expect(typeof noComment.createdAt).toBe('string');
+    expect(Number.isNaN(Date.parse(noComment.createdAt))).toBe(false);
+
+    async function rejection(promise) {
+      try {
+        await promise;
+        throw new Error('expected rejection');
+      } catch (err) {
+        return err;
+      }
+    }
+    let err = await rejection(
+      txUtil.createTransaction({ occurredOn: '2026-03-05', title: '   ', amountMinor: 100 }, { currency: 'CAD' })
+    );
+    expect(err.code).toBe('MISSING_TITLE');
+    err = await rejection(
+      txUtil.createTransaction({ occurredOn: '2026-02-30', title: 'X', amountMinor: 100 }, { currency: 'CAD' })
+    );
+    expect(err.code).toBe('INVALID_DATE');
+    err = await rejection(
+      txUtil.createTransaction({ occurredOn: '2026-03-05', title: 'X', amountMinor: 12.5 }, { currency: 'CAD' })
+    );
+    expect(err.code).toBe('INVALID_AMOUNT');
+    err = await rejection(
+      txUtil.createTransaction(
+        { occurredOn: '2026-03-05', title: 'X', amountMinor: 100, comment: 'x'.repeat(2001) },
+        { currency: 'CAD' }
+      )
+    );
+    expect(err.code).toBe('COMMENT_TOO_LONG');
+    err = await rejection(
+      txUtil.createTransaction({ occurredOn: '2026-03-05', title: 'X', amountMinor: 100 }, { currency: 'cad' })
+    );
+    expect(err.code).toBe('INVALID_CURRENCY');
+    expect(err.status).toBe(422);
+    expect(err.message).toBe('currency must be a 3-letter uppercase code');
+  });
 });
 
 describe('comment-preserving copy paths and delete-data', () => {

@@ -88,14 +88,15 @@ export default {
     const toolbarLayout = await page.evaluate(() => {
       const toolsCard = document.querySelector('#transactions-tools-card');
       const context = toolsCard ? toolsCard.querySelector('.app-filter-context') : null;
+      const toolsToolbar = toolsCard ? toolsCard.querySelector('.app-toolbar') : null;
+      const search = document.querySelector('#transactions-search');
       const exportButton = document.querySelector('#export-csv-button');
       const tagButton = document.querySelector('#bulk-tag-button');
       const deleteButton = document.querySelector('#bulk-delete-button');
-      const toolsToolbar = exportButton ? exportButton.closest('.app-toolbar') : null;
       const allCard = tagButton ? tagButton.closest('.app-card') : null;
       const allToolbar = tagButton ? tagButton.closest('.app-toolbar') : null;
       const contextRect = context ? context.getBoundingClientRect() : null;
-      const exportRect = exportButton ? exportButton.getBoundingClientRect() : null;
+      const searchRect = search ? search.getBoundingClientRect() : null;
       return {
         toolsCardClasses: toolsCard ? toolsCard.className : '',
         toolsCardBeforeAll:
@@ -109,16 +110,12 @@ export default {
           !!toolsToolbar &&
           context.compareDocumentPosition(toolsToolbar) & Node.DOCUMENT_POSITION_FOLLOWING &&
           true,
-        titleAboveButton:
+        contextAboveSearch:
           !!contextRect &&
-          !!exportRect &&
+          !!searchRect &&
           contextRect.top >= 0 &&
-          contextRect.bottom <= exportRect.top + 1,
-        exportInTools:
-          !!toolsCard &&
-          !!toolsToolbar &&
-          toolsCard.contains(exportButton) &&
-          toolsToolbar.closest('.app-card') === toolsCard,
+          contextRect.bottom <= searchRect.top + 1,
+        exportInTools: !!toolsCard && toolsCard.contains(exportButton),
         exportClasses: exportButton ? exportButton.className : '',
         noDescription: !!toolsCard && !toolsCard.textContent.includes('Export all transactions as CSV'),
         allToolbarButtons:
@@ -138,18 +135,18 @@ export default {
       'tools card uses the report filter-card pattern'
     );
     assert.equal(toolbarLayout.toolsCardBeforeAll, true, 'tools card sits above All transactions');
-    assert.equal(toolbarLayout.contextText, 'Transactions tools', 'tools card context line');
+    assert.equal(toolbarLayout.contextText, 'Filters', 'filter card context line');
     assert.equal(toolbarLayout.contextBeforeToolbar, true, 'toolbar follows the title line');
-    assert.equal(toolbarLayout.titleAboveButton, true, 'export button renders below the title line');
-    assert.equal(toolbarLayout.exportInTools, true, 'Export CSV lives in the tools card toolbar');
-    assert.equal(toolbarLayout.exportClasses, 'btn btn-outline-secondary app-pill', 'export button classes');
+    assert.equal(toolbarLayout.contextAboveSearch, true, 'search control renders below the title line');
+    assert.equal(toolbarLayout.exportInTools, false, 'Export CSV is not in the filter card');
+    assert.equal(toolbarLayout.exportClasses, 'btn btn-sm btn-outline-secondary', 'export button classes');
     assert.equal(toolbarLayout.noDescription, true, 'tools card has no description copy');
     assert.deepEqual(
       toolbarLayout.allToolbarButtons,
-      ['bulk-tag-button', 'bulk-delete-button'],
-      'All transactions header keeps only the bulk actions'
+      ['bulk-tag-button', 'bulk-delete-button', 'export-csv-button', 'add-transaction-button'],
+      'All transactions header order is bulk tag, bulk delete, export, add'
     );
-    assert.equal(toolbarLayout.exportInAllToolbar, false, 'export is not in the bulk toolbar');
+    assert.equal(toolbarLayout.exportInAllToolbar, true, 'export lives in the All transactions header');
     assert.ok(toolbarLayout.tagBeforeDelete, 'Tag selected is left of Delete selected');
     await assertNoPageOverflow('desktop transactions');
 
@@ -658,23 +655,20 @@ export default {
     await assertNoPageOverflow('phone transactions');
     const phoneToolbar = await page.evaluate(() => {
       const toolsCard = document.querySelector('#transactions-tools-card');
+      const context = toolsCard ? toolsCard.querySelector('.app-filter-context') : null;
       const exportButton = document.querySelector('#export-csv-button');
       const tagButton = document.querySelector('#bulk-tag-button');
-      const deleteButton = document.querySelector('#bulk-delete-button');
       const allCard = tagButton ? tagButton.closest('.app-card') : null;
       const allToolbar = tagButton ? tagButton.closest('.app-toolbar') : null;
-      const ids = ['export-csv-button', 'bulk-tag-button', 'bulk-delete-button'];
+      const ids = ['bulk-tag-button', 'bulk-delete-button', 'export-csv-button', 'add-transaction-button'];
       return {
+        contextText: context ? context.textContent.trim() : '',
         toolsCardBeforeAll:
           !!toolsCard &&
           !!allCard &&
           toolsCard.compareDocumentPosition(allCard) & Node.DOCUMENT_POSITION_FOLLOWING &&
           true,
-        exportInTools:
-          !!toolsCard &&
-          !!exportButton &&
-          exportButton.closest('.app-card') === toolsCard &&
-          !!exportButton.closest('.app-toolbar'),
+        exportInTools: !!toolsCard && toolsCard.contains(exportButton),
         allToolbarButtons:
           allToolbar && Array.from(allToolbar.querySelectorAll('button')).map((b) => b.id),
         buttons: ids.map((id) => {
@@ -693,12 +687,13 @@ export default {
         }),
       };
     });
+    assert.equal(phoneToolbar.contextText, 'Filters', 'phone filter card context line');
     assert.equal(phoneToolbar.toolsCardBeforeAll, true, 'phone tools card sits above All transactions');
-    assert.equal(phoneToolbar.exportInTools, true, 'phone Export CSV lives in the tools card');
+    assert.equal(phoneToolbar.exportInTools, false, 'phone filter card holds no export button');
     assert.deepEqual(
       phoneToolbar.allToolbarButtons,
-      ['bulk-tag-button', 'bulk-delete-button'],
-      'phone All transactions header keeps only bulk actions'
+      ['bulk-tag-button', 'bulk-delete-button', 'export-csv-button', 'add-transaction-button'],
+      'phone All transactions header order is bulk tag, bulk delete, export, add'
     );
     for (const button of phoneToolbar.buttons) {
       assert.ok(button, 'phone transactions toolbar button exists');

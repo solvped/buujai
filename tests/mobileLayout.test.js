@@ -361,11 +361,11 @@ describe('038 shell templates and footer links', () => {
 
 describe('038 list templates — compact cards, cell classes and row action menus', () => {
   test('transactions list and monthly transactions partial carry cell classes and selectable table only on the list', () => {
-    for (const rel of ['templates/transactions-list.hbs', 'templates/partials/transactions-table.hbs']) {
+    for (const rel of ['templates/partials/transactions-table-card.hbs', 'templates/partials/transactions-table.hbs']) {
       const block = extractTableBlock(read(rel), null);
       const opening = /<table[^>]*>/.exec(block)[0];
       expect(classListOf(opening), rel + ' class').toContain('app-stack-table');
-      if (rel === 'templates/transactions-list.hbs') {
+      if (rel === 'templates/partials/transactions-table-card.hbs') {
         expect(classListOf(opening), rel + ' selectable').toContain('app-selectable-table');
       } else {
         expect(classListOf(opening), rel + ' selectable').not.toContain('app-selectable-table');
@@ -447,7 +447,7 @@ describe('038 list templates — compact cards, cell classes and row action menu
 
   test('empty-state rows have no data-label and import preview stays scrollable without app-stack-table', () => {
     for (const rel of [
-      'templates/transactions-list.hbs',
+      'templates/partials/transactions-table-card.hbs',
       'templates/tags-list.hbs',
       'templates/rules-list.hbs',
       'templates/privacy.hbs',
@@ -465,7 +465,7 @@ describe('038 list templates — compact cards, cell classes and row action menu
 
   test('every row menu toggle uses dropdown without data-bs-display=static', () => {
     const files = [
-      'templates/transactions-list.hbs',
+      'templates/partials/transactions-table-card.hbs',
       'templates/partials/transactions-table.hbs',
       'templates/tags-list.hbs',
       'templates/rules-list.hbs',
@@ -658,7 +658,7 @@ describe('039 breakpoints, popup mode, hover and compact labels', () => {
     const css = readFileSync(CSS_PATH, 'utf8');
     expectRule(narrowCss(), '\\.app-stack-responsive', /overflow\s*:\s*visible/, 'stack responsive');
     const wrappers = [
-      ['templates/transactions-list.hbs', 1],
+      ['templates/partials/transactions-table-card.hbs', 1],
       ['templates/partials/transactions-table.hbs', 1],
       ['templates/tags-list.hbs', 1],
       ['templates/rules-list.hbs', 1],

@@ -21,6 +21,9 @@
 >   last-action undo listed here (no multi-level history or server log).
 > - `AGENTS.md` — new policy rule: every new feature that mutates encrypted
 >   records must consider undo (see §Policy for new features).
+> Revised by `050-transactions-page-enhancements.md` — manually created
+> transactions are undoable: the success toast reads `Transaction added` with
+> a 10-second **Undo** that deletes the created record (`store.remove(id)`).
 > Decisions confirmed with the user:
 > - Undo covers **all reversible data actions** listed in
 >   §Undoable actions; CSV import, backup import, Delete data, account/session/

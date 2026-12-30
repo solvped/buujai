@@ -118,7 +118,7 @@ async function confirmExportWithPassword(env, password = FIXTURE_PASSWORD) {
 }
 
 describe('043 Transactions CSV export', () => {
-  test('transactions tools card sits above All transactions with export only in its toolbar', async () => {
+  test('filters card sits above All transactions and export lives in the All transactions header', async () => {
     const env = await createEnv({ hash: '#/transactions' });
     await env.waitFor(() => env.$('#transactions-tools-card'), { label: 'transactions tools card' });
     const toolsCard = env.$('#transactions-tools-card');
@@ -131,26 +131,28 @@ describe('043 Transactions CSV export', () => {
     expect(toolsCard.classList.contains('app-filter-card')).toBe(true);
     const context = toolsCard.querySelector('.app-filter-context');
     expect(context).toBeTruthy();
-    expect(context.textContent.trim()).toBe('Transactions tools');
+    expect(context.textContent.trim()).toBe('Filters');
     expect(toolsCard.querySelector('.app-card-title')).toBeNull();
     expect(toolsCard.textContent).not.toContain('Export all transactions as CSV');
     expect(toolsCard.querySelector('p')).toBeNull();
-    const exportButton = toolsCard.querySelector('#export-csv-button');
-    expect(exportButton).toBeTruthy();
-    expect(exportButton.textContent.trim()).toBe('Export CSV');
-    expect(exportButton.className).toBe('btn btn-outline-secondary app-pill');
-    const toolsToolbar = exportButton.closest('.app-toolbar');
+    const toolsToolbar = toolsCard.querySelector('.app-toolbar');
     expect(toolsToolbar).toBeTruthy();
-    expect(toolsToolbar.closest('.app-card')).toBe(toolsCard);
     expect(context.compareDocumentPosition(toolsToolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(context.compareDocumentPosition(exportButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toolsToolbar.querySelector('#transactions-search')).toBeTruthy();
+    expect(toolsToolbar.querySelector('#export-csv-button')).toBeNull();
+    expect(toolsCard.querySelector('#export-csv-button')).toBeNull();
 
     const allToolbar = allCard.querySelector('.app-card-head .app-toolbar');
     expect(Array.from(allToolbar.querySelectorAll('button')).map((b) => b.id)).toEqual([
       'bulk-tag-button',
       'bulk-delete-button',
+      'export-csv-button',
+      'add-transaction-button',
     ]);
-    expect(allToolbar.querySelector('#export-csv-button')).toBeNull();
+    const exportButton = allToolbar.querySelector('#export-csv-button');
+    expect(exportButton).toBeTruthy();
+    expect(exportButton.textContent.trim()).toBe('Export CSV');
+    expect(exportButton.className).toBe('btn btn-sm btn-outline-secondary');
   });
 
   test('CSV export confirms with password, supports cancel/X/Escape and wrong-password errors, and downloads all transactions', async () => {
@@ -811,8 +813,11 @@ describe('043 data transfer mobile layout', () => {
     const env = await createEnv({ width: 390, hash: '#/transactions', db });
     await env.waitFor(() => env.$('#transactions-tools-card'), { label: 'phone tools card' });
     const toolsCard = env.$('#transactions-tools-card');
-    expect(toolsCard.querySelector('#export-csv-button').closest('.app-toolbar')).toBeTruthy();
-    expect(toolsCard.querySelector('#export-csv-button').closest('.app-card')).toBe(toolsCard);
+    expect(toolsCard.querySelector('#export-csv-button')).toBeNull();
+    const exportButton = env.$('#export-csv-button');
+    expect(exportButton.closest('.app-card')).not.toBe(toolsCard);
+    expect(exportButton.closest('.app-card-head .app-toolbar')).toBeTruthy();
+    expect(exportButton.className).toBe('btn btn-sm btn-outline-secondary');
     const exportModal = await openExportConfirm(env);
     const exportDialog = exportModal.querySelector('.modal-dialog');
     expect(exportDialog.className).toContain('modal-fullscreen-sm-down');

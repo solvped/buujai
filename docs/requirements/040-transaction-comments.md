@@ -28,6 +28,10 @@
 > Revised by `043-data-export-import.md` — transactions CSV export and the
 > `#/import` wizard's optional Comment column carry comments; JSON backup
 > export/import preserves comments. Redaction still processes titles only.
+> Revised by `050-transactions-page-enhancements.md` — the Transactions page
+> search (`q`) matches `title` **or** `comment`, case-insensitively; the
+> "Searching/filtering by comment" non-goal is replaced for that search only.
+> The add-transaction modal also edits the same optional `comment` field.
 >
 > Decisions taken for this draft:
 > - One optional free-text comment per transaction (not a threaded list of
