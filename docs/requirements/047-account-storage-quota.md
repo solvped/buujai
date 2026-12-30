@@ -1,6 +1,6 @@
 # 047 — Account storage quota usage and per-account limits
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `010-zero-knowledge-encryption.md`, `017-account-settings-theme-and-session-security.md`,
 > `019-fly-io-deployment.md`, `021-security-hardening.md`, `028-multi-account.md`,

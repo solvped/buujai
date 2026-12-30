@@ -1,6 +1,6 @@
 # 048 — Undo the last data action
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `005-transaction-editing.md`, `008-list-pagination-and-actions.md`,
 > `009-pii-redaction.md`, `014-client-store-performance.md`,

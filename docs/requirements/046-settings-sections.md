@@ -1,6 +1,6 @@
 # 046 — Settings sections (Account / Security)
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `011-account-sessions-and-auth-refinements.md`,
 > `017-account-settings-theme-and-session-security.md`,

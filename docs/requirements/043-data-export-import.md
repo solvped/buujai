@@ -1,6 +1,6 @@
 # 043 — Data export and import (transactions CSV and full backup)
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `001-csv-import.md`, `003-reporting.md`, `010-zero-knowledge-encryption.md`,
 > `014-client-store-performance.md`, `017-account-settings-theme-and-session-security.md`,

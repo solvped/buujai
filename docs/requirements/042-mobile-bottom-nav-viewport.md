@@ -1,6 +1,6 @@
 # 042 — Stable phone bottom bar (inner-scroll shell)
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `036-mobile-and-small-screens.md`,
 > `038-mobile-layout-refinements.md`, `039-mobile-interactions-and-layout-fixes.md`,

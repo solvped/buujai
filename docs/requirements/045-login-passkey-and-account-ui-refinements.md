@@ -1,6 +1,6 @@
 # 045 — Login, passkey and account UI refinements
 
-> Status: ready
+> Status: implemented
 > Owner: javascript-architect
 > Depends on: `004-auth.md`, `006-ui-refresh.md`, `010-zero-knowledge-encryption.md`,
 > `017-account-settings-theme-and-session-security.md`, `023-passkeys.md`,
