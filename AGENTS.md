@@ -281,6 +281,7 @@ require(['api'], function (api) {
   api.records.put({ id, iv, ciphertext })
   api.records.batch({ puts: [{ id, iv, ciphertext }], deletes: [] })
   api.records.delete({ id })
+  api.records.quota()                                       // caller's usage + effective limits (047)
   api.migration.export()                                    // migration owner only (028)
   api.migration.finalize()
   api.session.activity()
@@ -370,9 +371,15 @@ Rules:
   limits stay active; production defaults stay on. Forwarded
   headers are trusted **only** when `BUUJAI_TRUST_PROXY=1` (set in `fly.toml`);
   `Origin` and `Sec-Fetch-Site` checks apply to state-changing methods.
-  Encrypted records have a total quota (`MAX_TOTAL_RECORDS = 250000`,
-  `MAX_TOTAL_CIPHERTEXT_CHARS = 268435456`, testable via
-  `createFetchHandler` options → `413 STORAGE_QUOTA_EXCEEDED`).
+  Encrypted records have a per-account quota with global defaults/ceilings
+  (`MAX_TOTAL_RECORDS = 250000`, `MAX_TOTAL_CIPHERTEXT_CHARS = 268435456`,
+  testable via `createFetchHandler` options → `413 STORAGE_QUOTA_EXCEEDED`).
+  Per-account lower overrides live in `users.quota_max_records` /
+  `users.quota_max_ciphertext_chars` (migration `account-quota`, `047`),
+  effective limit = `min(override, global/handler default)`;
+  `GET /api/records/quota` (`api.records.quota()`) returns owner-scoped
+  `used` and effective `limits`; writes that do not increase either total are
+  allowed while an account is already over a lowered limit.
   `GET /api/migration/export` requires a session created within the last 15
   minutes (`403 MIGRATION_EXPORT_EXPIRED`). `DELETE /api/vault` was replaced by
   the public password-confirmed `POST /api/vault/reset` (`api.vault.reset({
@@ -470,8 +477,12 @@ Rules:
   Docker image; `bun run accounts -- <command>` locally for contributors):
   `invite (<email>|--email <email>)`, `invites`, `revoke-invite (<email>|--email
   <email>|<id>)`, `list [--json] [--inactive-days N]`, `suspend`, `unsuspend`,
-  `delete ... --yes` — `invite` replaces an existing pending invite for the
-  same email, `list` includes pending invites, and invite links always print
+  `quota (<email>|--email <email>) [--records N] [--size-mb N] [--clear]
+  [--json]` (`047`), `delete ... --yes` — `invite` replaces an existing pending
+  invite for the same email, `quota` shows usage/effective limits or sets lower
+  overrides (`--records` 1..250000, `--size-mb` 1..256, `--clear` resets to
+  global defaults; never above them), `list` includes pending invites, and
+  invite links always print
   using `--base-url` → `BUUJAI_PUBLIC_URL` (set in `fly.toml`) →
   `http://localhost:${PORT || 3000}`. No `/api/invites`, `/api/accounts` or
   admin routes exist.
@@ -587,6 +598,24 @@ Rules:
   whose desired state differs from the initial state are applied on
   `#bulk-tags-save` (add = `source: 'manual'`, remove = any `source`), then
   selection clears and the toast reads `N transactions updated`. See `037`.
+- **Undo requirement for data mutations (`048`).** Every new feature that
+  mutates encrypted records must explicitly decide whether each action is
+  undoable. Undoable actions capture pre-action snapshots and use
+  `util/undo.js` (`offer` with an inverse `store.applyBatch` write and
+  refresh), replacing the single pending undo. Undo is a **single-level**
+  10-second toast button (`Undo`, `app-toast-undo`); there is no stack or
+  Ctrl/Cmd+Z. Undoable actions are transaction edit/tags/delete, bulk
+  delete/tags, tag create/edit/delete/merge, tagging-rule
+  create/edit/enable/disable/delete/reorder, redaction-rule
+  create/edit/delete/reorder and title scrub. Irreversible or
+  security/account/import actions are excluded and must document the
+  exclusion: CSV import, backup import, Delete data, Delete account, vault
+  reset, passwords/passkeys/sessions/trusted devices and preferences. Any
+  record mutation that does not offer undo must call `undo.clear()` before
+  mutating so a stale undo can never overwrite newer data. Undo snapshots
+  live in JS memory only, are cleared on `hashchange`/`store.clear()`,
+  use encrypted store batches only and never touch browser storage or logs.
+  See `048-undo-last-action.md`.
 - **Lists, pagination & report layout (see `007-report-overview-refinements.md`,
   `008-list-pagination-and-actions.md` and `016-report-live-updates.md`).**
   Paginated lists use
@@ -814,7 +843,11 @@ Rules:
   `#settings-section-security`, inactive one `hidden`) and `#settings-modals`
   last. Account cards in order: `#account-details-card` (`046`, read-only
   `#account-email` from the session email, `#account-email-help`),
-  `#account-settings-card`, `#appearance-card`, `#data-card` (`043`),
+  `#account-settings-card`, `#appearance-card`, `#storage-card` (`047`,
+  Storage card: `#storage-size-value`, `#storage-size-progress`/`#storage-size-bar`,
+  `#storage-records-value`, `#storage-records-progress`/`#storage-records-bar`,
+  warning at 80%, danger at 95%, `#storage-error`/`#storage-retry`),
+  `#data-card` (`043`),
   `#danger-zone-card` (always last in Account). Security cards in order:
   `#sessions-card`, `#trusted-devices-card` (`030` when it lands),
   `#passkeys-card` (`023`), `#password-card`. No `#recovery-kit-card` since
@@ -867,10 +900,11 @@ Rules:
   account's inactivity timeout (server-enforced from `last_seen_at`, mirrored
   in `users.idle_timeout_minutes`; `GET /api/session` is a non-touching status
   probe, `POST /api/session/activity` and user-driven API calls are activity)
-  with a 60-second client warning modal. Settings sections (`046`): Account has
-  `#account-details-card`, `#account-settings-card`, `#appearance-card`,
-  `#data-card`, `#danger-zone-card`; Security has `#sessions-card`,
-  `#passkeys-card`, `#password-card`. `#data-card` holds the full JSON backup of
+  with a 60-second client warning modal. Settings sections (`046`, order by
+  `047`): Account has `#account-details-card`, `#account-settings-card`,
+  `#appearance-card`, `#storage-card`, `#data-card`, `#danger-zone-card`;
+  Security has `#sessions-card`, `#passkeys-card`, `#password-card`.
+  `#data-card` holds the full JSON backup of
   transactions/tags/tag rules/redaction rules; confirmed export, wide JSON-only
   import modal, merge-only, always-add transactions and manual restored tags;
   no server route; `043`. `#danger-zone-card` deletes data by category or the
@@ -1463,10 +1497,11 @@ safe policy (last matching rule wins):
   writes the git-ignored `coverage/lcov.info`; routine local runs stay plain
   `bun test` (`015`).
 - `bun run test:browser` — happy-dom browser suite only.
-- `bun run accounts -- <command>` — **operator-only** account CLI (`028`/`029`):
+- `bun run accounts -- <command>` — **operator-only** account CLI (`028`/`029`, quota `047`):
   `invite (<email>|--email <email>) [--days N] [--note TEXT] [--base-url URL]`,
   `invites`, `revoke-invite (<email>|--email <email>|<id>)`,
   `list [--json] [--inactive-days N]`, `suspend`, `unsuspend`,
+  `quota (<email>|--email <email>) [--records N] [--size-mb N] [--clear] [--json]`,
   `delete (<email>|--email <email>) --yes`. `invite` replaces an existing
   pending invite for the same email (active accounts are still refused);
   `list` shows pending invites; invite links always print, with base URL

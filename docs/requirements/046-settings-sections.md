@@ -8,6 +8,8 @@
 > `037-import-only-tagging-and-bulk-tags.md`, `039-mobile-interactions-and-layout-fixes.md`,
 > `042-mobile-bottom-nav-viewport.md`, `043-data-export-import.md`,
 > `044-mobile-modal-back-month-cells-and-tag-colors.md`, `docs/style-guide.md`, `AGENTS.md`.
+> Revised by `047`: the Account section gains `#storage-card` between
+> `#appearance-card` and `#data-card` (see `047-account-storage-quota.md`).
 > Revises:
 > - `017` / `043` — the flat Settings card list becomes two sections
 >   (**Account**, **Security**) with a section sub-nav; one section is visible at

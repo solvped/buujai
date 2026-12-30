@@ -97,6 +97,15 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   and the sub-nav becomes horizontal scrollable pill tabs (44px min height)
   above the section. Read-only values use `.app-readonly-field`
   (`--buu-surface-subtle` background, `--buu-ink-soft` text).
+- **Storage card (`047`):** `#storage-card` in Settings Account between
+  Appearance and Backup. Two `.app-storage-metric` rows (`Encrypted storage`,
+  `Records`) show a label + value line and a `.progress.app-storage-progress`
+  with `.progress-bar.app-storage-bar`. Normal bar uses `--buu-accent`;
+  `--warning` uses `--buu-warning` at `>= 80%`; `--danger` uses `--buu-danger`
+  at `>= 95%`. Each progress has `role="progressbar"`, `aria-valuemin/max/now`
+  (clamped 0–100) and `aria-valuetext`; metrics wrap on phone without
+  horizontal scroll. Loading/error use the standard spinner/`.alert-danger` +
+  `#storage-retry` pattern inside the card.
 - **List-page actions** belong in the table card's `.app-card-head` on the
   right (title left, actions right), never in an orphan toolbar above the card.
 - **Filters** get their own compact card `.app-card.app-filter-card` above the
@@ -522,6 +531,12 @@ their existing `.alert`s until migrated.
   — see §Admonition cards. Page-level load errors use `.alert.alert-danger` in
   the nearest `#*-alert` region; warnings use `.alert-warning`. Never mix toast
   and alert for the same failure.
+- **Toast undo (`048`):** undoable actions use `util/undo.js#offer` with the
+  existing success toast message plus a single `.app-toast-action.app-toast-undo`
+  button (`data-action="undo"`, label `Undo`) before the close button. Only
+  one undo exists; a new action replaces it; it expires after 10 seconds and is
+  cleared by `hashchange`/`store.clear()`. Never stack toasts or add undo to
+  irreversible/security/account/import actions.
 
 ### Icons
 
