@@ -2171,6 +2171,51 @@ ul.app-stepper .nav-link.done .badge {
   cursor: default;
 }
 
+/* Storage card (047) */
+.app-storage-metric + .app-storage-metric {
+  margin-top: 1rem;
+}
+
+.app-storage-label {
+  color: var(--buu-ink-soft);
+  font-size: 0.925rem;
+}
+
+.app-storage-value {
+  color: var(--buu-ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.app-storage-progress {
+  height: 0.5rem;
+  margin-top: 0.35rem;
+  background-color: var(--buu-surface-subtle);
+  border: 1px solid var(--buu-border);
+  border-radius: var(--buu-radius-control);
+  overflow: hidden;
+}
+
+.app-storage-bar {
+  background-color: var(--buu-accent);
+}
+
+.app-storage-bar--warning {
+  background-color: var(--buu-warning);
+}
+
+.app-storage-bar--danger {
+  background-color: var(--buu-danger);
+}
+
+@media (max-width: 575.98px) {
+  .app-storage-metric > .d-flex {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+}
+
 /* ------------------------------------------------------------------------- */
 /* Responsive                                                                */
 /* ------------------------------------------------------------------------- */

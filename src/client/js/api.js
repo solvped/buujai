@@ -324,6 +324,9 @@ define(function () {
     list: function (payload) {
       return request('GET', '/api/records' + queryString(payload));
     },
+    quota: function () {
+      return request('GET', '/api/records/quota');
+    },
     /** @param {{id: string}} payload */
     get: function (payload) {
       return request('GET', '/api/records/' + encodeURIComponent(payload.id));

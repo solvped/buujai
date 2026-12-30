@@ -71,6 +71,7 @@ const ROUTES = [
 
   { method: 'GET', path: '/api/records', handler: records.list },
   { method: 'POST', path: '/api/records/batch', handler: records.batch },
+  { method: 'GET', path: '/api/records/quota', handler: records.quota },
   { method: 'GET', path: '/api/records/:id', handler: records.get },
   { method: 'PUT', path: '/api/records/:id', handler: records.put },
   { method: 'DELETE', path: '/api/records/:id', handler: records.remove },

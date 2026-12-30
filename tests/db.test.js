@@ -14,7 +14,7 @@ describe('openDatabase', () => {
       try {
         expect(fs.existsSync(file)).toBe(true);
         expect(db.query('SELECT 1 AS one').get().one).toBe(1);
-        expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(9);
+        expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(10);
         expect(db.query('PRAGMA busy_timeout').get().timeout).toBe(5000);
       } finally {
         db.close();
@@ -29,7 +29,7 @@ describe('openDatabase', () => {
     try {
       expect(db.query('SELECT 1 AS one').get().one).toBe(1);
       expect(db.query('PRAGMA busy_timeout').get().timeout).toBe(5000);
-      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(9);
+      expect(db.query('SELECT COUNT(*) AS c FROM schema_migrations').get().c).toBe(10);
     } finally {
       db.close();
     }

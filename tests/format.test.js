@@ -47,6 +47,28 @@ describe('017 deterministic currency formatting', () => {
     expect(money.minorToInput(42, 'JPY')).toBe('42');
     expect(money.minorToInput(-5, 'CAD')).toBe('-0.05');
   });
+
+  test('047 formatCount and formatStorageBytes format quota values', () => {
+    expect(format.formatCount(0)).toBe('0');
+    expect(format.formatCount(1234567)).toBe('1,234,567');
+    expect(format.formatCount(250000)).toBe('250,000');
+    expect(format.formatCount(1234.9)).toBe('1,234');
+    expect(format.formatCount(NaN)).toBe('0');
+    expect(format.formatCount(Infinity)).toBe('0');
+
+    expect(format.formatStorageBytes(0)).toBe('0 B');
+    expect(format.formatStorageBytes(1023)).toBe('1023 B');
+    expect(format.formatStorageBytes(1024)).toBe('1 KB');
+    expect(format.formatStorageBytes(1536)).toBe('1.5 KB');
+    expect(format.formatStorageBytes(1048576)).toBe('1 MB');
+    expect(format.formatStorageBytes(1572864)).toBe('1.5 MB');
+    expect(format.formatStorageBytes(268435456)).toBe('256 MB');
+    expect(format.formatStorageBytes(33554432)).toBe('32 MB');
+    expect(format.formatStorageBytes(1024 ** 4)).toBe('1 TB');
+    expect(format.formatStorageBytes(-5)).toBe('0 B');
+    expect(format.formatStorageBytes(Infinity)).toBe('0 B');
+    expect(format.formatStorageBytes(NaN)).toBe('0 B');
+  });
 });
 
 describe('017 idle pure math', () => {

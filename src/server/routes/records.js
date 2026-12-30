@@ -1,5 +1,14 @@
 import { ApiError } from '../lib/errors.js';
 import { ok, noContent, readJson } from '../lib/http.js';
+import {
+  MAX_TOTAL_RECORDS,
+  MAX_TOTAL_CIPHERTEXT_CHARS,
+  getAccountQuota,
+  getQuotaSnapshot,
+  getQuotaUsage,
+} from '../services/quota.js';
+
+export { MAX_TOTAL_RECORDS, MAX_TOTAL_CIPHERTEXT_CHARS };
 
 const RECORD_ID_RE = /^[0-9a-f]{32}$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -8,55 +17,26 @@ export const MAX_BATCH_PUTS = 200;
 export const MAX_BATCH_DELETES = 500;
 export const MAX_RECORD_BODY_BYTES = 1_572_864;
 export const MAX_BATCH_BODY_BYTES = 10_485_760;
-export const MAX_TOTAL_RECORDS = 250000;
-export const MAX_TOTAL_CIPHERTEXT_CHARS = 268435456;
 
 /**
- * Resolve the effective encrypted-storage quota (handler `recordQuota`
- * override or the production defaults).
- * @param {{maxRecords?: number, maxCiphertextChars?: number}|undefined} recordQuota
- * @returns {{maxRecords: number, maxCiphertextChars: number}}
+ * Reject a write that exceeds an effective limit when it also increases either
+ * total; writes that do not grow usage are allowed so an account over a
+ * lowered limit can recover by deleting or shrinking records.
+ * @param {{records: number, ciphertextChars: number}} totals
+ * @param {{records: number, ciphertextChars: number}} after
+ * @param {{records: number, ciphertextChars: number}} limits
+ * @throws {ApiError} STORAGE_QUOTA_EXCEEDED
  */
-function quotaOf(recordQuota) {
-  return {
-    maxRecords:
-      recordQuota && Number.isFinite(recordQuota.maxRecords)
-        ? recordQuota.maxRecords
-        : MAX_TOTAL_RECORDS,
-    maxCiphertextChars:
-      recordQuota && Number.isFinite(recordQuota.maxCiphertextChars)
-        ? recordQuota.maxCiphertextChars
-        : MAX_TOTAL_CIPHERTEXT_CHARS,
-  };
-}
-
-/**
- * @param {number} records
- * @param {number} chars
- * @param {{maxRecords: number, maxCiphertextChars: number}} quota
- */
-function assertQuota(records, chars, quota) {
-  if (records > quota.maxRecords || chars > quota.maxCiphertextChars) {
+function assertQuota(totals, after, limits) {
+  const exceeds = after.records > limits.records || after.ciphertextChars > limits.ciphertextChars;
+  const grows = after.records > totals.records || after.ciphertextChars > totals.ciphertextChars;
+  if (exceeds && grows) {
     throw new ApiError(
       'STORAGE_QUOTA_EXCEEDED',
       'Encrypted storage quota exceeded.',
       413
     );
   }
-}
-
-/**
- * @param {import('bun:sqlite').Database} db
- * @param {number} userId
- * @returns {{records: number, chars: number}}
- */
-function currentTotals(db, userId) {
-  const row = db
-    .query(
-      'SELECT COUNT(*) AS c, COALESCE(SUM(LENGTH(ciphertext)), 0) AS chars FROM encrypted_records WHERE user_id = ?'
-    )
-    .get(userId);
-  return { records: Number(row.c) || 0, chars: Number(row.chars) || 0 };
 }
 
 /**
@@ -181,6 +161,17 @@ export async function list(req, { query, db, user }) {
 }
 
 /**
+ * `GET /api/records/quota`
+ * @param {Request} req
+ * @param {{db: import('bun:sqlite').Database, recordQuota?: object, user: object}} ctx
+ * @returns {Promise<Response>}
+ */
+export async function quota(req, { db, recordQuota, user }) {
+  const snapshot = getQuotaSnapshot(db, user.id, recordQuota);
+  return ok({ used: snapshot.used, limits: snapshot.limits });
+}
+
+/**
  * `GET /api/records/:id`
  * @param {Request} req
  * @param {{params: Record<string,string>, db: import('bun:sqlite').Database}} ctx
@@ -215,22 +206,25 @@ export async function put(req, { params, db, recordQuota, user }) {
     throw new ApiError('INVALID_RECORD', 'Record payload must contain exactly iv and ciphertext', 422);
   }
   assertCipherFields(body.iv, body.ciphertext);
-  const quota = quotaOf(recordQuota);
+  const limits = getAccountQuota(db, user.id, recordQuota).limits;
   const now = new Date().toISOString();
   const row = db.transaction(() => {
-    const totals = currentTotals(db, user.id);
+    const totals = getQuotaUsage(db, user.id);
     const existing = db
       .query('SELECT LENGTH(ciphertext) AS len FROM encrypted_records WHERE user_id = ? AND id = ?')
       .get(user.id, params.id);
-    let recordsAfter = totals.records;
-    let charsAfter = totals.chars;
+    const after = {
+      records: totals.records,
+      ciphertextChars: totals.ciphertextChars,
+    };
     if (existing) {
-      charsAfter = charsAfter - (Number(existing.len) || 0) + body.ciphertext.length;
+      after.ciphertextChars =
+        after.ciphertextChars - (Number(existing.len) || 0) + body.ciphertext.length;
     } else {
-      recordsAfter += 1;
-      charsAfter += body.ciphertext.length;
+      after.records += 1;
+      after.ciphertextChars += body.ciphertext.length;
     }
-    assertQuota(recordsAfter, charsAfter, quota);
+    assertQuota(totals, after, limits);
     db.query(
       `INSERT INTO encrypted_records (user_id, id, iv, ciphertext, updated_at)
        VALUES (?, ?, ?, ?, ?)
@@ -326,29 +320,32 @@ export async function batch(req, { db, recordQuota, user }) {
     deletes.push(id);
   }
 
-  const quota = quotaOf(recordQuota);
+  const limits = getAccountQuota(db, user.id, recordQuota).limits;
   const now = new Date().toISOString();
   let deleted = 0;
   db.transaction(() => {
-    const totals = currentTotals(db, user.id);
+    const totals = getQuotaUsage(db, user.id);
     const existing = existingCipherLengths(db, user.id, [...deletes, ...puts.map((p) => p.id)]);
-    let recordsAfter = totals.records;
-    let charsAfter = totals.chars;
+    const after = {
+      records: totals.records,
+      ciphertextChars: totals.ciphertextChars,
+    };
     for (const id of deletes) {
       if (existing.has(id)) {
-        recordsAfter -= 1;
-        charsAfter -= existing.get(id);
+        after.records -= 1;
+        after.ciphertextChars -= existing.get(id);
       }
     }
     for (const put of puts) {
       if (existing.has(put.id)) {
-        charsAfter = charsAfter - existing.get(put.id) + put.ciphertext.length;
+        after.ciphertextChars =
+          after.ciphertextChars - existing.get(put.id) + put.ciphertext.length;
       } else {
-        recordsAfter += 1;
-        charsAfter += put.ciphertext.length;
+        after.records += 1;
+        after.ciphertextChars += put.ciphertext.length;
       }
     }
-    assertQuota(recordsAfter, charsAfter, quota);
+    assertQuota(totals, after, limits);
 
     const del = db.query('DELETE FROM encrypted_records WHERE user_id = ? AND id = ?');
     for (const id of deletes) {

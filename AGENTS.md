@@ -371,12 +371,16 @@ Rules:
   limits stay active; production defaults stay on. Forwarded
   headers are trusted **only** when `BUUJAI_TRUST_PROXY=1` (set in `fly.toml`);
   `Origin` and `Sec-Fetch-Site` checks apply to state-changing methods.
-  Encrypted records have a per-account quota with global defaults/ceilings
+  Encrypted records have a per-account quota with global hard ceilings
   (`MAX_TOTAL_RECORDS = 250000`, `MAX_TOTAL_CIPHERTEXT_CHARS = 268435456`,
   testable via `createFetchHandler` options → `413 STORAGE_QUOTA_EXCEEDED`).
-  Per-account lower overrides live in `users.quota_max_records` /
-  `users.quota_max_ciphertext_chars` (migration `account-quota`, `047`),
-  effective limit = `min(override, global/handler default)`;
+  New accounts default to `DEFAULT_QUOTA_RECORDS = 25000` and
+  `DEFAULT_QUOTA_CIPHERTEXT_CHARS = 33554432` (32 MiB); migration
+  `account-quota` (`047`) adds `users.quota_max_records` /
+  `users.quota_max_ciphertext_chars` and backfills existing users with the
+  legacy ceiling values so existing accounts keep 250,000 / 256 MiB. New
+  accounts keep both columns `NULL`. Effective limit =
+  `override ?? min(default, ceiling)`, capped by the global/handler ceiling;
   `GET /api/records/quota` (`api.records.quota()`) returns owner-scoped
   `used` and effective `limits`; writes that do not increase either total are
   allowed while an account is already over a lowered limit.
@@ -479,10 +483,10 @@ Rules:
   <email>|<id>)`, `list [--json] [--inactive-days N]`, `suspend`, `unsuspend`,
   `quota (<email>|--email <email>) [--records N] [--size-mb N] [--clear]
   [--json]` (`047`), `delete ... --yes` — `invite` replaces an existing pending
-  invite for the same email, `quota` shows usage/effective limits or sets lower
-  overrides (`--records` 1..250000, `--size-mb` 1..256, `--clear` resets to
-  global defaults; never above them), `list` includes pending invites, and
-  invite links always print
+  invite for the same email, `quota` shows usage/effective limits or sets
+  overrides (`--records` 1..250000, `--size-mb` 1..256, `--clear` resets to the
+  new-account defaults 25,000 / 32 MiB; never above the ceilings), `list`
+  includes pending invites, and invite links always print
   using `--base-url` → `BUUJAI_PUBLIC_URL` (set in `fly.toml`) →
   `http://localhost:${PORT || 3000}`. No `/api/invites`, `/api/accounts` or
   admin routes exist.

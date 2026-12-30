@@ -759,6 +759,7 @@ describe('023 password account login and Settings passkey opt-in', () => {
       'account-details-card',
       'account-settings-card',
       'appearance-card',
+      'storage-card',
       'data-card',
       'danger-zone-card',
     ]);

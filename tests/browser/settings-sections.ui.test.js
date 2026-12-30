@@ -78,6 +78,7 @@ describe('046 Settings sections — structure and routing', () => {
       'account-details-card',
       'account-settings-card',
       'appearance-card',
+      'storage-card',
       'data-card',
       'danger-zone-card',
     ]);

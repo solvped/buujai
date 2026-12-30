@@ -84,6 +84,51 @@
           </div>
         </section>
 
+        <section class="app-card" id="storage-card">
+          <div class="app-card-head">
+            <h2 class="app-card-title">Storage</h2>
+          </div>
+          {{#if storage.loading}}
+            <div id="storage-loading" class="text-center py-3">
+              <span class="spinner-border spinner-border-sm" role="status" aria-label="Loading storage usage"></span>
+            </div>
+          {{else}}
+            {{#if storage.error}}
+              <div id="storage-error" role="alert">
+                <div class="alert alert-danger py-2 mb-2">{{storage.error}}</div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="storage-retry">Retry</button>
+              </div>
+            {{else}}
+              <div id="storage-usage">
+                <div class="app-storage-metric" id="storage-size-metric">
+                  <div class="d-flex justify-content-between align-items-baseline">
+                    <span class="app-storage-label">Encrypted storage</span>
+                    <span class="app-storage-value" id="storage-size-value">{{storage.size.valueText}}</span>
+                  </div>
+                  <div class="progress app-storage-progress" id="storage-size-progress" role="progressbar"
+                       aria-label="Encrypted storage" aria-valuemin="0" aria-valuemax="100"
+                       aria-valuenow="{{storage.size.clampedPercent}}" aria-valuetext="{{storage.size.valueText}}">
+                    <div class="progress-bar app-storage-bar {{storage.size.toneClass}}" id="storage-size-bar"
+                         style="width: {{storage.size.clampedPercent}}%"></div>
+                  </div>
+                </div>
+                <div class="app-storage-metric" id="storage-records-metric">
+                  <div class="d-flex justify-content-between align-items-baseline">
+                    <span class="app-storage-label">Records</span>
+                    <span class="app-storage-value" id="storage-records-value">{{storage.records.valueText}}</span>
+                  </div>
+                  <div class="progress app-storage-progress" id="storage-records-progress" role="progressbar"
+                       aria-label="Records" aria-valuemin="0" aria-valuemax="100"
+                       aria-valuenow="{{storage.records.clampedPercent}}" aria-valuetext="{{storage.records.valueText}}">
+                    <div class="progress-bar app-storage-bar {{storage.records.toneClass}}" id="storage-records-bar"
+                         style="width: {{storage.records.clampedPercent}}%"></div>
+                  </div>
+                </div>
+              </div>
+            {{/if}}
+          {{/if}}
+        </section>
+
         <section class="app-card" id="data-card">
           <div class="app-card-head">
             <h2 class="app-card-title">Backup</h2>

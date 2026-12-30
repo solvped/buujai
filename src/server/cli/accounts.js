@@ -7,7 +7,7 @@
  * HTTP server and never exposes a web admin surface.
  */
 import { openDatabase } from '../db/index.js';
-import { validateEmail } from '../services/auth.js';
+import { findUserByEmail, validateEmail } from '../services/auth.js';
 import {
   AccountsError,
   createInvite,
@@ -21,6 +21,11 @@ import {
   unsuspendAccount,
   validateBaseUrl,
 } from '../services/accounts.js';
+import {
+  clearQuotaOverrides,
+  getQuotaSnapshot,
+  setQuotaOverrides,
+} from '../services/quota.js';
 
 export const USAGE = `Usage: bun run accounts -- <command> [options]
 
@@ -31,6 +36,7 @@ Commands:
   list [--json] [--inactive-days N]
   suspend (<email> | --email <email>)
   unsuspend (<email> | --email <email>)
+  quota (<email> | --email <email>) [--records N] [--size-mb N] [--clear] [--json]
   delete (<email> | --email <email>) --yes
   help
 
@@ -277,6 +283,36 @@ export function parseCli(argv) {
     return { command, positionals: [email], options: { email } };
   }
 
+  if (command === 'quota') {
+    const { positionals, options } = parseArgs(rest, {
+      valueOptions: ['email', 'records', 'size-mb'],
+      booleanOptions: ['clear', 'json'],
+    });
+    if (positionals.length > 1) {
+      throw usageError('Usage: quota (<email> | --email <email>) [--records N] [--size-mb N] [--clear] [--json]');
+    }
+    const email = resolveEmailArg(positionals, options);
+    const hasRecords = options.records !== undefined;
+    const hasSizeMb = options['size-mb'] !== undefined;
+    const clear = !!options.clear;
+    const json = !!options.json;
+    if (clear && (hasRecords || hasSizeMb)) {
+      throw usageError('--clear cannot be combined with --records or --size-mb');
+    }
+    if (json && (hasRecords || hasSizeMb || clear)) {
+      throw usageError('--json cannot be combined with --records, --size-mb or --clear');
+    }
+    const parsed = { email, clear, json };
+    if (hasRecords) {
+      parsed.records = parseIntOption(options.records, 'records', 1, 250000);
+    }
+    if (hasSizeMb) {
+      const sizeMb = parseIntOption(options['size-mb'], 'size-mb', 1, 256);
+      parsed.ciphertextChars = sizeMb * 1048576;
+    }
+    return { command: 'quota', positionals: [email], options: parsed };
+  }
+
   if (command === 'delete') {
     const { positionals, options } = parseArgs(rest, {
       booleanOptions: ['yes'],
@@ -410,6 +446,70 @@ function execute(db, parsed, io) {
       result.alreadyActive
         ? `Account ${result.email} is already active`
         : `Unsuspended account ${result.email}`
+    );
+    return 0;
+  }
+
+  if (parsed.command === 'quota') {
+    const email = parsed.options.email;
+    const user = findUserByEmail(db, email);
+    if (!user) {
+      throw new AccountsError(`Account not found for ${email}`, {
+        code: 'ACCOUNT_NOT_FOUND',
+        exitCode: 1,
+      });
+    }
+    if (parsed.options.clear) {
+      clearQuotaOverrides(db, user.id);
+      const snapshot = getQuotaSnapshot(db, user.id);
+      writeLine(
+        io.stdout,
+        `Quota reset to defaults for ${user.email}: records=${snapshot.defaults.records}, ciphertextChars=${snapshot.defaults.ciphertextChars}`
+      );
+      return 0;
+    }
+    if (
+      parsed.options.records !== undefined ||
+      parsed.options.ciphertextChars !== undefined
+    ) {
+      setQuotaOverrides(db, user.id, {
+        records: parsed.options.records,
+        ciphertextChars: parsed.options.ciphertextChars,
+      });
+      const snapshot = getQuotaSnapshot(db, user.id);
+      writeLine(
+        io.stdout,
+        `Quota updated for ${user.email}: records=${snapshot.limits.records}, ciphertextChars=${snapshot.limits.ciphertextChars}`
+      );
+      return 0;
+    }
+    const snapshot = getQuotaSnapshot(db, user.id);
+    if (parsed.options.json) {
+      writeLine(
+        io.stdout,
+        JSON.stringify(
+          {
+            email: user.email,
+            used: snapshot.used,
+            limits: snapshot.limits,
+            defaults: snapshot.defaults,
+            ceilings: snapshot.ceilings,
+            overrides: snapshot.overrides,
+          },
+          null,
+          2
+        )
+      );
+      return 0;
+    }
+    writeLine(io.stdout, `Email: ${user.email}`);
+    writeLine(
+      io.stdout,
+      `Records: ${snapshot.used.records} / ${snapshot.limits.records} (default ${snapshot.defaults.records}, max ${snapshot.ceilings.records})`
+    );
+    writeLine(
+      io.stdout,
+      `Ciphertext chars: ${snapshot.used.ciphertextChars} / ${snapshot.limits.ciphertextChars} (default ${snapshot.defaults.ciphertextChars}, max ${snapshot.ceilings.ciphertextChars})`
     );
     return 0;
   }

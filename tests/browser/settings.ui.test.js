@@ -58,6 +58,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
       'account-details-card',
       'account-settings-card',
       'appearance-card',
+      'storage-card',
       'data-card',
       'danger-zone-card',
     ]);
@@ -274,6 +275,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
       'account-details-card',
       'account-settings-card',
       'appearance-card',
+      'storage-card',
       'data-card',
       'danger-zone-card',
     ]);

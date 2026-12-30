@@ -98,6 +98,9 @@ define([
     email: '',
     passwordBusy: false,
     section: 'account',
+    quotaLoading: false,
+    quota: null,
+    quotaError: null,
   };
 
   /**
@@ -224,6 +227,45 @@ define([
       : '';
   }
 
+  function storageMetric(usedText, limitText, percent) {
+    var clamped = Math.max(0, Math.min(100, percent));
+    var toneClass =
+      percent >= 95
+        ? 'app-storage-bar--danger'
+        : percent >= 80
+          ? 'app-storage-bar--warning'
+          : '';
+    return {
+      valueText: usedText + ' of ' + limitText + ' used (' + percent + '%)',
+      clampedPercent: clamped,
+      toneClass: toneClass,
+    };
+  }
+
+  function buildStorageModel() {
+    if (state.quotaLoading) return { loading: true, error: null };
+    if (state.quotaError) return { loading: false, error: state.quotaError };
+    if (!state.quota) return { loading: true, error: null };
+    var used = state.quota.used || {};
+    var limits = state.quota.limits || {};
+    var sizeUsed = format.formatStorageBytes(used.ciphertextChars);
+    var sizeLimit = format.formatStorageBytes(limits.ciphertextChars);
+    var sizePercent =
+      limits.ciphertextChars > 0
+        ? Math.round((used.ciphertextChars / limits.ciphertextChars) * 100)
+        : 0;
+    var recordsUsed = format.formatCount(used.records);
+    var recordsLimit = format.formatCount(limits.records);
+    var recordsPercent =
+      limits.records > 0 ? Math.round((used.records / limits.records) * 100) : 0;
+    return {
+      loading: false,
+      error: null,
+      size: storageMetric(sizeUsed, sizeLimit, sizePercent),
+      records: storageMetric(recordsUsed, recordsLimit, recordsPercent),
+    };
+  }
+
   function render() {
     if (!el) return;
     // Keep an open backup import or export confirmation modal alive across re-renders.
@@ -272,6 +314,7 @@ define([
       currencyOptions: currencyOptions(settings.currency),
       idleTimeoutOptions: idleTimeoutOptions(settings.idleTimeoutMinutes),
       themeOptions: themeOptions(themePref),
+      storage: buildStorageModel(),
     });
     if (openBackupModal || openExportModal) {
       var modalsContainer = el.querySelector('#settings-modals');
@@ -283,12 +326,47 @@ define([
     wire();
   }
 
+  function requestQuota() {
+    if (!el) return Promise.resolve();
+    return api.records.quota().then(
+      function (data) {
+        if (!el) return;
+        state.quotaLoading = false;
+        if (data && data.used && data.limits) {
+          state.quota = { used: data.used, limits: data.limits };
+          state.quotaError = null;
+        } else {
+          state.quota = null;
+          state.quotaError = 'Could not load storage usage';
+        }
+        render();
+      },
+      function () {
+        if (!el) return;
+        state.quotaLoading = false;
+        state.quotaError = 'Could not load storage usage';
+        render();
+      }
+    );
+  }
+
+  function loadQuota() {
+    if (!el) return Promise.resolve();
+    state.quotaLoading = true;
+    state.quotaError = null;
+    render();
+    return requestQuota();
+  }
+
   function load() {
     if (!el) return Promise.resolve();
     state.loading = true;
     state.error = null;
+    state.quotaLoading = true;
+    state.quotaError = null;
     render();
-    return Promise.all([api.sessions.list(), api.passkeys.list(), session.refresh()])
+    var quotaPromise = requestQuota();
+    var corePromise = Promise.all([api.sessions.list(), api.passkeys.list(), session.refresh()])
       .then(function (results) {
         if (!el) return;
         state.loading = false;
@@ -312,6 +390,7 @@ define([
         state.error = normalizeError(err);
         render();
       });
+    return Promise.all([corePromise, quotaPromise]);
   }
 
   function refreshSessions() {
@@ -1290,6 +1369,12 @@ define([
     if (deleteAccountButton) {
       deleteAccountButton.addEventListener('click', openDeleteAccountModal);
     }
+    var storageRetry = el.querySelector('#storage-retry');
+    if (storageRetry) {
+      storageRetry.addEventListener('click', function () {
+        loadQuota();
+      });
+    }
     var addPasskeyButton = el.querySelector('#add-passkey-button');
     if (addPasskeyButton) {
       addPasskeyButton.addEventListener('click', openAddPasskeyModal);
@@ -1372,6 +1457,9 @@ define([
       email: '',
       passwordBusy: false,
       section: sectionFromHash(window.location.hash),
+      quotaLoading: false,
+      quota: null,
+      quotaError: null,
     };
     var current = session.getState();
     state.email = current && current.user && current.user.email ? String(current.user.email) : '';

@@ -789,6 +789,7 @@ describe('017 delete data & delete account — browser acceptance', () => {
       'account-details-card',
       'account-settings-card',
       'appearance-card',
+      'storage-card',
       'data-card',
       'danger-zone-card',
     ]);

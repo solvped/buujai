@@ -583,3 +583,167 @@ describe('operator accounts service & CLI', () => {
     }
   });
 });
+
+describe('047 operator quota CLI', () => {
+  test('quota show reports usage, effective limits, defaults and ceilings without mutating', () => {
+    const { db } = setup();
+    const user = seedUser(db, { email: 'alice@example.com' });
+    db.query(
+      'INSERT INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(user.id, 'a'.repeat(32), 'AAAAAAAAAAAAAAAA', 'AAAA', '2026-03-01T00:00:00.000Z');
+    db.query(
+      'INSERT INTO encrypted_records (user_id, id, iv, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(user.id, 'b'.repeat(32), 'AAAAAAAAAAAAAAAA', 'AAAAAAAA', '2026-03-01T00:00:00.000Z');
+
+    const io = capture();
+    const code = runCli(['quota', 'alice@example.com'], { db, ...io });
+    expect(code).toBe(0);
+    expect(io.err()).toBe('');
+    expect(io.out()).toBe(
+      'Email: alice@example.com\n' +
+        'Records: 2 / 25000 (default 25000, max 250000)\n' +
+        'Ciphertext chars: 12 / 33554432 (default 33554432, max 268435456)\n'
+    );
+    const row = db.query('SELECT quota_max_records, quota_max_ciphertext_chars FROM users WHERE id = ?').get(user.id);
+    expect(row).toEqual({ quota_max_records: null, quota_max_ciphertext_chars: null });
+
+    const jsonIo = capture();
+    expect(runCli(['quota', '--email', 'ALICE@example.com', '--json'], { db, ...jsonIo })).toBe(0);
+    expect(JSON.parse(jsonIo.out())).toEqual({
+      email: 'alice@example.com',
+      used: { records: 2, ciphertextChars: 12 },
+      limits: { records: 25000, ciphertextChars: 33554432 },
+      defaults: { records: 25000, ciphertextChars: 33554432 },
+      ceilings: { records: 250000, ciphertextChars: 268435456 },
+      overrides: { records: null, ciphertextChars: null },
+    });
+  });
+
+  test('quota set/clear updates overrides independently and prints exact status lines', () => {
+    const { db } = setup();
+    const user = seedUser(db, { email: 'alice@example.com' });
+
+    const setIo = capture();
+    expect(
+      runCli(['quota', 'alice@example.com', '--records', '50000', '--size-mb', '64'], {
+        db,
+        ...setIo,
+      })
+    ).toBe(0);
+    expect(setIo.out()).toBe(
+      'Quota updated for alice@example.com: records=50000, ciphertextChars=67108864\n'
+    );
+    expect(
+      db.query('SELECT quota_max_records, quota_max_ciphertext_chars FROM users WHERE id = ?').get(user.id)
+    ).toEqual({ quota_max_records: 50000, quota_max_ciphertext_chars: 67108864 });
+
+    // Setting only --records leaves the ciphertext override unchanged.
+    const recordsIo = capture();
+    expect(runCli(['quota', 'alice@example.com', '--records', '60000'], { db, ...recordsIo })).toBe(0);
+    expect(recordsIo.out()).toBe(
+      'Quota updated for alice@example.com: records=60000, ciphertextChars=67108864\n'
+    );
+    // Setting only --size-mb leaves the records override unchanged.
+    const sizeIo = capture();
+    expect(runCli(['quota', 'alice@example.com', '--size-mb', '128'], { db, ...sizeIo })).toBe(0);
+    expect(sizeIo.out()).toBe(
+      'Quota updated for alice@example.com: records=60000, ciphertextChars=134217728\n'
+    );
+
+    const jsonIo = capture();
+    expect(runCli(['quota', 'alice@example.com', '--json'], { db, ...jsonIo })).toBe(0);
+    expect(JSON.parse(jsonIo.out())).toEqual({
+      email: 'alice@example.com',
+      used: { records: 0, ciphertextChars: 0 },
+      limits: { records: 60000, ciphertextChars: 134217728 },
+      defaults: { records: 25000, ciphertextChars: 33554432 },
+      ceilings: { records: 250000, ciphertextChars: 268435456 },
+      overrides: { records: 60000, ciphertextChars: 134217728 },
+    });
+
+    // Boundaries up to the ceilings are accepted.
+    const maxIo = capture();
+    expect(
+      runCli(['quota', 'alice@example.com', '--records', '250000', '--size-mb', '256'], {
+        db,
+        ...maxIo,
+      })
+    ).toBe(0);
+    expect(maxIo.out()).toBe(
+      'Quota updated for alice@example.com: records=250000, ciphertextChars=268435456\n'
+    );
+
+    const clearIo = capture();
+    expect(runCli(['quota', 'alice@example.com', '--clear'], { db, ...clearIo })).toBe(0);
+    expect(clearIo.out()).toBe(
+      'Quota reset to defaults for alice@example.com: records=25000, ciphertextChars=33554432\n'
+    );
+    expect(
+      db.query('SELECT quota_max_records, quota_max_ciphertext_chars FROM users WHERE id = ?').get(user.id)
+    ).toEqual({ quota_max_records: null, quota_max_ciphertext_chars: null });
+    const clearedJson = capture();
+    expect(runCli(['quota', 'alice@example.com', '--json'], { db, ...clearedJson })).toBe(0);
+    expect(JSON.parse(clearedJson.out()).overrides).toEqual({ records: null, ciphertextChars: null });
+  });
+
+  test('migrated/backfilled existing account shows 250000/268435456 and --clear lowers it to new defaults', () => {
+    const { db } = setup();
+    const user = seedUser(db, { email: 'old@example.com' });
+    db.query(
+      'UPDATE users SET quota_max_records = 250000, quota_max_ciphertext_chars = 268435456 WHERE id = ?'
+    ).run(user.id);
+    const io = capture();
+    expect(runCli(['quota', 'old@example.com', '--json'], { db, ...io })).toBe(0);
+    const json = JSON.parse(io.out());
+    expect(json.limits).toEqual({ records: 250000, ciphertextChars: 268435456 });
+    expect(json.defaults).toEqual({ records: 25000, ciphertextChars: 33554432 });
+    expect(json.overrides).toEqual({ records: 250000, ciphertextChars: 268435456 });
+
+    const clearIo = capture();
+    expect(runCli(['quota', 'old@example.com', '--clear'], { db, ...clearIo })).toBe(0);
+    const after = JSON.parse(
+      (() => {
+        const jsonIo = capture();
+        runCli(['quota', 'old@example.com', '--json'], { db, ...jsonIo });
+        return jsonIo.out();
+      })()
+    );
+    expect(after.limits).toEqual({ records: 25000, ciphertextChars: 33554432 });
+    expect(after.overrides).toEqual({ records: null, ciphertextChars: null });
+  });
+
+  test('quota validation errors exit 2, unknown accounts exit 1 and output contains no secrets', () => {
+    const { db } = setup();
+    seedUser(db, { email: 'alice@example.com', passwordHash: 'super-secret-hash' });
+    const cases = [
+      [['quota', 'alice@example.com', '--records', '0'], '--records must be an integer between 1 and 250000'],
+      [['quota', 'alice@example.com', '--records', '250001'], '--records must be an integer between 1 and 250000'],
+      [['quota', 'alice@example.com', '--records', '1.5'], '--records must be an integer between 1 and 250000'],
+      [['quota', 'alice@example.com', '--records', 'abc'], '--records must be an integer between 1 and 250000'],
+      [['quota', 'alice@example.com', '--size-mb', '0'], '--size-mb must be an integer between 1 and 256'],
+      [['quota', 'alice@example.com', '--size-mb', '257'], '--size-mb must be an integer between 1 and 256'],
+      [['quota', 'alice@example.com', '--size-mb', '1.5'], '--size-mb must be an integer between 1 and 256'],
+      [['quota', 'alice@example.com', '--size-mb', 'abc'], '--size-mb must be an integer between 1 and 256'],
+      [['quota', 'alice@example.com', '--clear', '--records', '1'], '--clear cannot be combined with --records or --size-mb'],
+      [['quota', 'alice@example.com', '--clear', '--size-mb', '1'], '--clear cannot be combined with --records or --size-mb'],
+      [['quota', 'alice@example.com', '--json', '--records', '1'], '--json cannot be combined with --records, --size-mb or --clear'],
+      [['quota', 'alice@example.com', '--json', '--size-mb', '1'], '--json cannot be combined with --records, --size-mb or --clear'],
+      [['quota', 'alice@example.com', '--json', '--clear'], '--json cannot be combined with --records, --size-mb or --clear'],
+    ];
+    for (const [argv, message] of cases) {
+      const io = capture();
+      expect(runCli(argv, { db, ...io }), argv.join(' ')).toBe(2);
+      expect(io.err()).toContain(message);
+      expect(io.out()).toBe('');
+    }
+    const missing = capture();
+    expect(runCli(['quota', 'missing@example.com'], { db, ...missing })).toBe(1);
+    expect(missing.err()).toContain('Account not found for missing@example.com');
+    expect(missing.out()).toBe('');
+
+    const showIo = capture();
+    expect(runCli(['quota', 'alice@example.com'], { db, ...showIo })).toBe(0);
+    expect(showIo.out()).not.toContain('super-secret-hash');
+    expect(showIo.out()).not.toContain('seeded');
+  });
+});

@@ -71,6 +71,42 @@ define(function () {
   }
 
   /**
+   * Render a non-negative count with comma thousands separators, e.g.
+   * `1234567` -> `1,234,567`. Non-finite input falls back to 0.
+   * @param {unknown} value
+   * @returns {string}
+   */
+  function formatCount(value) {
+    var count = Number.isFinite(value) ? Math.trunc(value) : 0;
+    var negative = count < 0;
+    var grouped = String(Math.abs(count)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (negative ? '-' : '') + grouped;
+  }
+
+  /**
+   * Format a binary byte size, e.g. `1024` -> `1 KB`, `1572864` -> `1.5 MB`.
+   * Non-finite or negative input clamps to `0 B`.
+   * @param {unknown} value
+   * @returns {string}
+   */
+  function formatStorageBytes(value) {
+    var bytes = Number.isFinite(value) ? Math.trunc(value) : 0;
+    if (bytes < 0) bytes = 0;
+    if (bytes < 1024) return bytes + ' B';
+    var units = ['KB', 'MB', 'GB', 'TB'];
+    var scaled = bytes / 1024;
+    var unitIndex = 0;
+    while (scaled >= 1024 && unitIndex < units.length - 1) {
+      scaled = scaled / 1024;
+      unitIndex += 1;
+    }
+    var rounded = Math.round(scaled * 10) / 10;
+    var text = String(rounded);
+    if (text.slice(-2) === '.0') text = text.slice(0, -2);
+    return text + ' ' + units[unitIndex];
+  }
+
+  /**
    * Human label for a warning/error code.
    * @param {string} code
    * @returns {string}
@@ -111,6 +147,8 @@ define(function () {
     isSupportedCurrency: isSupportedCurrency,
     getCurrency: getCurrency,
     formatMinor: formatMinor,
+    formatCount: formatCount,
+    formatStorageBytes: formatStorageBytes,
     codeLabel: codeLabel,
     formatDateTime: formatDateTime,
   };

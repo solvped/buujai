@@ -502,6 +502,25 @@ function multiAccountUp(db) {
   }
 }
 
+/**
+ * 047 account-quota: per-account encrypted-storage overrides. Existing users
+ * are backfilled with the legacy global ceilings so their limits are unchanged;
+ * accounts created after this migration keep NULL (new-account defaults).
+ * @param {import('bun:sqlite').Database} db
+ */
+function accountQuotaUp(db) {
+  const columns = columnsOf(db, 'users');
+  if (!columns.includes('quota_max_records')) {
+    db.run('ALTER TABLE users ADD COLUMN quota_max_records INTEGER');
+  }
+  if (!columns.includes('quota_max_ciphertext_chars')) {
+    db.run('ALTER TABLE users ADD COLUMN quota_max_ciphertext_chars INTEGER');
+  }
+  db.query(
+    'UPDATE users SET quota_max_records = 250000, quota_max_ciphertext_chars = 268435456'
+  ).run();
+}
+
 /** @type {Array<{version: number, name: string, up: (db: import('bun:sqlite').Database) => ({vacuum?: boolean}|void)}>} */
 export const MIGRATIONS = [
   { version: 1, name: 'baseline', up: baselineUp },
@@ -513,6 +532,7 @@ export const MIGRATIONS = [
   { version: 7, name: 'auth-lockout', up: authLockoutUp },
   { version: 8, name: 'passkeys', up: passkeysUp },
   { version: 9, name: 'multi-account', up: multiAccountUp },
+  { version: 10, name: 'account-quota', up: accountQuotaUp },
 ];
 
 /** Latest migration version known to this app. */
