@@ -207,7 +207,7 @@ describe('023 setup stays password-based', () => {
     env.click(env.$('#recovery-kit-download'));
     await env.waitFor(() => env.$('#recovery-kit-confirm').disabled === false, { label: 'Continue enabled' });
     env.click(env.$('#recovery-kit-confirm'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'signed in', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'signed in', timeout: 15000 });
     await env.waitFor(() => env.$('#report-year'), { label: 'setup lands on report', timeout: 15000 });
     expect(createCalls).toBe(0);
     const setupCall = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/session/setup');
@@ -252,7 +252,7 @@ describe('023 setup stays password-based', () => {
     fillSetup(unsupported, EMAIL, PASSWORD, PASSWORD);
     unsupported.click(unsupported.$('#setup-submit'));
     await confirmRecoveryKit(unsupported);
-    await unsupported.waitFor(() => unsupported.$('#nav-user-email'), {
+    await unsupported.waitFor(() => unsupported.$('#nav-user-menu'), {
       label: 'setup succeeds without WebAuthn',
       timeout: 15000,
     });
@@ -273,7 +273,9 @@ describe('023 passkey login and vault states', () => {
     expect(env.$('#login-passkey-panel').contains(env.$('#login-passkey-button'))).toBe(true);
     expect(env.$('#login-passkey-panel').contains(env.$('#login-recovery-link'))).toBe(true);
     expect(env.$('#login-passkey-button').textContent.trim()).toBe('Sign in with passkey');
-    expect(env.$('#login-recovery-link').textContent.trim()).toBe('Use a recovery code');
+    expect(env.$('#login-passkey-button').className).toBe('btn btn-outline-primary w-100');
+    expect(env.$('#login-recovery-link').textContent.trim()).toBe('Try another way');
+    expect(env.$('#login-recovery-link').className).toBe('btn btn-link btn-sm p-0 mt-2');
     expect(env.$('#login-recovery-form')).toBeTruthy();
     expect(env.$('#login-recovery-form').classList.contains('d-none')).toBe(true);
     expect(env.$('#login-recovery-hint').textContent.trim()).toBe(
@@ -301,10 +303,19 @@ describe('023 passkey login and vault states', () => {
     await waitWaitingVisible(env);
     await env.waitFor(() => hold.isEntered(), { label: 'login ceremony held' });
     expect(env.$('#login-passkey-button').disabled).toBe(true);
+    expect(env.$('#login-passkey-button').getAttribute('aria-busy')).toBe('true');
+    expect(env.$('#login-passkey-button').querySelectorAll('.spinner-border').length).toBe(1);
+    expect(env.$('#login-passkey-button').className).toBe('btn btn-outline-primary w-100');
+    expect(env.$('#login-submit').disabled).toBe(true);
+    expect(env.$('#login-submit').querySelector('.spinner-border')).toBeNull();
+    expect(env.$('#login-submit').textContent.trim()).toBe('Sign in');
+    expect(env.$('#login-recovery-link').disabled).toBe(true);
     hold.resolve();
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'signed in via passkey', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'signed in via passkey', timeout: 15000 });
     await env.waitFor(() => env.$('#report-year'), { label: 'report after passkey login', timeout: 15000 });
     await waitWaitingHidden(env);
+    expect(env.$('#nav-user-email')).toBeNull();
+    expect(env.$('#nav-user-menu .app-avatar').textContent.trim()).toBe('T');
     expect(env.$('#vault-unlock-form')).toBeNull();
     expect(env.$('#login-form')).toBeNull();
     expect(env.$('#vault-create-form')).toBeNull();
@@ -355,7 +366,7 @@ describe('023 passkey login and vault states', () => {
     env.type(env.$('#vault-unlock-secret-key'), SECRET_FORMATTED);
     env.check(env.$('#vault-unlock-remember-device'), true);
     env.click(env.$('#vault-unlock-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'unlocked', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'unlocked', timeout: 15000 });
     await env.waitFor(() => env.$('#report-year'), { label: 'app report after unlock', timeout: 15000 });
     expect(env.deviceStore.hasKey()).toBe(true);
     const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
@@ -418,7 +429,7 @@ describe('023 passkey login and vault states', () => {
     env.type(env.$('#vault-create-password-confirm'), newPassword);
     env.click(env.$('#vault-create-submit'));
     await confirmRecoveryKit(env);
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'signed in after vault create', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'signed in after vault create', timeout: 15000 });
     await env.waitFor(() => env.$('#report-year'), { label: 'report after vault create', timeout: 15000 });
     expect(env.db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
     expect(env.deviceStore.hasKey()).toBe(true);
@@ -488,7 +499,7 @@ describe('023 passkey login and vault states', () => {
     const code = seeded.recoveryCodes[0];
     env.type(env.$('#login-recovery-code'), code);
     env.click(env.$('#login-recovery-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'recovery sign-in', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'recovery sign-in', timeout: 15000 });
     await env.waitFor(
       () => toastTexts(env).includes('Recovery code used. Add a new passkey in Settings.'),
       { label: 'recovery code toast' }
@@ -591,6 +602,12 @@ describe('023 passkey login and vault states', () => {
     );
     await waitWaitingHidden(env);
     expect(env.$('#login-passkey-button')).toBeTruthy();
+    expect(env.$('#login-passkey-button').disabled).toBe(false);
+    expect(env.$('#login-passkey-button').getAttribute('aria-busy')).toBeNull();
+    expect(env.$('#login-passkey-button').querySelector('.spinner-border')).toBeNull();
+    expect(env.$('#login-submit').disabled).toBe(false);
+    expect(env.$('#login-submit').querySelector('.spinner-border')).toBeNull();
+    expect(env.$('#login-recovery-link').disabled).toBe(false);
 
     hold = env.authenticator.holdNext('get');
     await passkeyLoginFromLogin(env);
@@ -605,6 +622,9 @@ describe('023 passkey login and vault states', () => {
       { label: 'passkey verification error' }
     );
     await waitWaitingHidden(env);
+    expect(env.$('#login-passkey-button').disabled).toBe(false);
+    expect(env.$('#login-passkey-button').querySelector('.spinner-border')).toBeNull();
+    expect(env.$('#login-submit').disabled).toBe(false);
     env.authenticator.set({ missingUV: false });
 
     const unsupported = await createEnv({ hash: '#/login', db, auth: false, webauthn: false });
@@ -621,6 +641,87 @@ describe('023 passkey login and vault states', () => {
     await waitWaitingHidden(unsupported);
     expect(unsupported.$('#login-passkey-button')).toBeTruthy();
   });
+
+  test('held passkey sign-in preserves typed login fields and cancel restores busy state', async () => {
+    const { db } = await seededPasskeyDb();
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    await seedVault(env, { trustedDevice: false });
+    await env.waitFor(() => env.$('#login-passkey-button'), { label: 'passkey panel' });
+    env.type(env.$('#login-email'), EMAIL);
+    env.type(env.$('#login-password'), PASSWORD);
+    env.type(env.$('#login-secret-key'), SECRET_FORMATTED);
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
+
+    const hold = env.authenticator.holdNext('get');
+    env.click(env.$('#login-passkey-button'));
+    await waitWaitingVisible(env);
+    await env.waitFor(() => hold.isEntered(), { label: 'held passkey sign-in ceremony' });
+    const passkeyButton = env.$('#login-passkey-button');
+    expect(passkeyButton.disabled).toBe(true);
+    expect(passkeyButton.getAttribute('aria-busy')).toBe('true');
+    expect(passkeyButton.querySelectorAll('.spinner-border').length).toBe(1);
+    expect(passkeyButton.className).toBe('btn btn-outline-primary w-100');
+    expect(passkeyButton.textContent.trim()).toBe('Sign in with passkey');
+    expect(passkeyButton.classList.contains('btn-primary')).toBe(false);
+    expect(env.$('#login-submit').disabled).toBe(true);
+    expect(env.$('#login-submit').querySelector('.spinner-border')).toBeNull();
+    expect(env.$('#login-submit').textContent.trim()).toBe('Sign in');
+    expect(env.$('#login-recovery-link').disabled).toBe(true);
+    expect(env.$('#login-email').value).toBe(EMAIL);
+    expect(env.$('#login-password').value).toBe(PASSWORD);
+    expect(env.$('#login-secret-key').value).toBe(SECRET_FORMATTED);
+
+    hold.reject(Object.assign(new Error('cancelled'), { name: 'NotAllowedError' }));
+    await env.waitFor(
+      () =>
+        env.$('#auth-error') &&
+        env.$('#auth-error').textContent.includes('Passkey request was cancelled.'),
+      { label: 'cancel error' }
+    );
+    await waitWaitingHidden(env);
+    expect(env.$('#login-passkey-button').disabled).toBe(false);
+    expect(env.$('#login-passkey-button').getAttribute('aria-busy')).toBeNull();
+    expect(env.$('#login-passkey-button').querySelector('.spinner-border')).toBeNull();
+    expect(env.$('#login-passkey-button').className).toBe('btn btn-outline-primary w-100');
+    expect(env.$('#login-submit').disabled).toBe(false);
+    expect(env.$('#login-submit').querySelector('.spinner-border')).toBeNull();
+    expect(env.$('#login-recovery-link').disabled).toBe(false);
+    expect(env.$('#login-email').value).toBe(EMAIL);
+    expect(env.$('#login-password').value).toBe(PASSWORD);
+    expect(env.$('#login-secret-key').value).toBe(SECRET_FORMATTED);
+  }, 30000);
+
+  test('unknown and password-only passkey attempts show generic Passkey sign-in failed copy', async () => {
+    const { db } = await seededPasskeyDb();
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    await env.waitFor(() => env.$('#login-passkey-button'), { label: 'passkey panel' });
+    env.type(env.$('#login-email'), 'nobody@example.com');
+    env.click(env.$('#login-passkey-button'));
+    let error = await env.waitFor(
+      () =>
+        env.$('#auth-error') &&
+        env.$('#auth-error').textContent.includes('Passkey sign-in failed.') &&
+        env.$('#auth-error'),
+      { label: 'unknown email generic passkey error' }
+    );
+    expect(error.textContent).toBe('Passkey sign-in failed.');
+    expect(env.window.document.body.textContent).not.toContain('No passkey is configured');
+
+    const legacy = await legacyDb();
+    const legacyEnv = await createEnv({ hash: '#/login', db: legacy.db, auth: false });
+    await legacyEnv.waitFor(() => legacyEnv.$('#login-passkey-button'), { label: 'legacy passkey panel' });
+    legacyEnv.type(legacyEnv.$('#login-email'), EMAIL);
+    legacyEnv.click(legacyEnv.$('#login-passkey-button'));
+    error = await legacyEnv.waitFor(
+      () =>
+        legacyEnv.$('#auth-error') &&
+        legacyEnv.$('#auth-error').textContent.includes('Passkey sign-in failed.') &&
+        legacyEnv.$('#auth-error'),
+      { label: 'no-passkey generic error' }
+    );
+    expect(error.textContent).toBe('Passkey sign-in failed.');
+    expect(legacyEnv.$('#login-passkey-button').disabled).toBe(false);
+  }, 30000);
 });
 
 describe('023 password account login and Settings passkey opt-in', () => {
@@ -1150,7 +1251,7 @@ describe('023 passkey account Settings management', () => {
     env.type(env.$('#vault-unlock-secret-key'), SECRET_FORMATTED);
     env.check(env.$('#vault-unlock-remember-device'), false);
     env.click(env.$('#vault-unlock-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'unlocked in memory', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'unlocked in memory', timeout: 15000 });
     await env.waitFor(() => env.$('#report-year'), { label: 'report after unlock', timeout: 15000 });
     await env.goto('#/settings/security');
     await env.waitFor(() => env.$('#passkeys-table [data-action="remove-passkey"]'), {
@@ -1512,7 +1613,7 @@ describe('023 recovery-session step-up grant and zero-knowledge network invarian
     await env.waitFor(() => !env.$('#login-recovery-form').classList.contains('d-none'), { label: 'recovery form' });
     env.type(env.$('#login-recovery-code'), seeded.recoveryCodes[0]);
     env.click(env.$('#login-recovery-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'recovery session signed in', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'recovery session signed in', timeout: 15000 });
     await env.waitFor(() => env.$('#report-year'), { label: 'report after recovery login', timeout: 15000 });
     await env.goto('#/settings/security');
     await env.waitFor(() => env.$$('#passkeys-table tr[data-passkey-id]').length === 1, {

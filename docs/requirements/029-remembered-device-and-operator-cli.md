@@ -17,6 +17,10 @@
 >   accepted, the invite id is labelled in output, the invite link is always
 >   printed using a default base URL, and `fly.toml` provides
 >   `BUUJAI_PUBLIC_URL`.
+> **Revised by `045-login-passkey-and-account-ui-refinements.md`** — the topbar
+> account trigger is avatar-only (no `#nav-user-email`); passkey sign-in busy
+> state only spins the passkey button; recovery-code entry is behind a subtle
+> `Try another way` link; public login/reset credential failures are generic.
 > Related: `docs/style-guide.md`, `AGENTS.md`.
 
 ## Summary & motivation

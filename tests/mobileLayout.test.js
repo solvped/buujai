@@ -602,7 +602,7 @@ describe('039 breakpoints, popup mode, hover and compact labels', () => {
     // Layout-only narrow rules remain at <=1000px.
     const narrow = narrowFirst.map((block) => block.body).join('\n');
     expectRule(narrow, '\\.app-shell', /padding\s*:\s*8px/, 'narrow layout');
-    expectRule(narrow, '\\.app-user-email', /display\s*:\s*none/, 'narrow layout');
+    expect(css).not.toContain('.app-user-email');
 
     const topLevel = css.replace(/@media\b[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
     expectRule(topLevel, '\\.app-row-menu \\.app-action-icon', /display\s*:\s*none/, 'desktop base');

@@ -153,7 +153,7 @@ describe('010 auth zero-knowledge promotion & recovery kit', () => {
     expect(captured[0].result.text).toContain(formatted.replace(/-/g, ''));
     expect(captured[0].result.text).toContain(EMAIL);
     env.click(env.$('#recovery-kit-confirm'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'navigated to app', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'navigated to app', timeout: 12000 });
     expect(env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/vault')).toBe(true);
     const saved = env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
     expect(saved).toBeTruthy();
@@ -223,7 +223,7 @@ describe('010 auth zero-knowledge promotion & recovery kit', () => {
     env.click(env.$('#recovery-kit-download'));
     await env.waitFor(() => env.$('#recovery-kit-confirm').disabled === false, { label: 'Continue enabled' });
     env.click(env.$('#recovery-kit-confirm'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'setup complete', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'setup complete', timeout: 12000 });
     expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     expect(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY)).toBeNull();
 
@@ -334,7 +334,7 @@ describe('010 trusted device & vault lifecycle', () => {
     expect(await env.loader.load('components/encrypted-store').count()).toBe(0);
 
     fillLogin(env, email, PASSWORD);
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'logged in with password only', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'logged in with password only', timeout: 12000 });
     expect(env.loader.load('components/vault').getSecretKey()).toBeNull();
     await env.goto('#/transactions');
     await env.waitFor(() => env.$('tr[data-transaction-id="' + tx + '"]'), { label: 'data shown after re-login' });
@@ -796,7 +796,7 @@ describe('022 trusted-device key storage — browser acceptance', () => {
     setupEnv.click(setupEnv.$('#recovery-kit-download'));
     await setupEnv.waitFor(() => setupEnv.$('#recovery-kit-confirm').disabled === false, { label: 'continue enabled' });
     setupEnv.click(setupEnv.$('#recovery-kit-confirm'));
-    await setupEnv.waitFor(() => setupEnv.$('#nav-user-email'), { label: 'setup completes unsupported', timeout: 12000 });
+    await setupEnv.waitFor(() => setupEnv.$('#nav-user-menu'), { label: 'setup completes unsupported', timeout: 12000 });
     expect(setupEnv.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     expect(setupEnv.deviceStore.getRecord()).toBeNull();
     expect(setupEnv.loader.load('components/vault').getSecretKey()).toBeTruthy();
@@ -822,7 +822,7 @@ describe('022 trusted-device key storage — browser acceptance', () => {
     expect(loginHint.textContent.trim()).toBe('Remembering this device is not available in this browser.');
     const fixture = await fixtureForDb(loginDb);
     fillLogin(loginEnv, EMAIL, PASSWORD, clientCrypto.formatSecretKey(fixture.secretKey));
-    await loginEnv.waitFor(() => loginEnv.$('#nav-user-email'), { label: 'login works unsupported', timeout: 12000 });
+    await loginEnv.waitFor(() => loginEnv.$('#nav-user-menu'), { label: 'login works unsupported', timeout: 12000 });
     expect(loginEnv.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     expect(loginEnv.deviceStore.getRecord()).toBeNull();
     await loginEnv.goto('#/settings/security');

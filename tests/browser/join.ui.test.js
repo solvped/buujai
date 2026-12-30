@@ -54,6 +54,7 @@ describe('028 join page and multi-account browser flows', () => {
     expect(env3.$('#setup-email').value).toBe(EMAIL);
     expect(env3.$('#setup-password')).toBeTruthy();
     expect(env3.$('#setup-password-confirm')).toBeTruthy();
+    expect(env3.$('#setup-currency')).toBeNull();
     expect(env3.$('#setup-zk-note')).toBeNull();
     expect(env3.$('#auth-hero-zk')).toBeNull();
     expect(env3.$('.auth-card').textContent).toContain('Join Buujai');
@@ -74,7 +75,7 @@ describe('028 join page and multi-account browser flows', () => {
     env.click(env.$('#recovery-kit-download'));
     await env.waitFor(() => env.$('#recovery-kit-confirm').disabled === false, { label: 'Continue enabled' });
     env.click(env.$('#recovery-kit-confirm'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'nav user email', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'nav user email', timeout: 12000 });
     await env.waitFor(() => env.$('#report-year'), { label: 'report view rendered', timeout: 8000 });
 
     const setupCall = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/session/setup');
@@ -95,7 +96,13 @@ describe('028 join page and multi-account browser flows', () => {
     expect(inviteRow.used_by_user_id).toBe(user.id);
     expect(JSON.stringify(inviteRow)).not.toContain(invite.token);
     expect(env.db.query('SELECT COUNT(*) AS c FROM users').get().c).toBe(1);
-    expect(env.$('#nav-user-email').textContent.trim()).toBe(EMAIL);
+    expect(env.$('#nav-user-email')).toBeNull();
+    expect(env.$('#nav-user-menu .app-avatar').textContent.trim()).toBe('M');
+    expect(env.$('#app-topbar').textContent).not.toContain(EMAIL);
+    const settings = storeFor(env).getAll('account_settings');
+    expect(settings).toHaveLength(1);
+    expect(settings[0].currency).toBe('CAD');
+    expect(settings[0].idleTimeoutMinutes).toBe(30);
     const hash = env.window.location.hash;
     expect(hash === '#/' || hash.indexOf('#/reports/') === 0).toBe(true);
     const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
@@ -211,7 +218,7 @@ describe('028 join page and multi-account browser flows', () => {
     };
 
     login('a@example.com', FIXTURE_PASSWORD, FIXED_SECRET_KEY);
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'A logged in', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'A logged in', timeout: 15000 });
     await env.waitFor(() => storeFor(env).getAll('transaction').some((tx) => tx.title === 'A secret'), {
       label: 'A record in store',
     });
@@ -234,7 +241,7 @@ describe('028 join page and multi-account browser flows', () => {
 
     // Entering B's Secret Key succeeds and shows only B data.
     login('b@example.com', FIXTURE_PASSWORD, FIXED_SECRET_KEY);
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'B logged in', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'B logged in', timeout: 15000 });
     await env.waitFor(() => storeFor(env).getAll('transaction').some((tx) => tx.title === 'B secret'), {
       label: 'B record in store',
     });
@@ -251,7 +258,7 @@ describe('028 join page and multi-account browser flows', () => {
       label: 'back to login after B logout',
     });
     login('a@example.com', FIXTURE_PASSWORD, FIXED_SECRET_KEY);
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'A logged in again', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'A logged in again', timeout: 15000 });
     await env.waitFor(() => storeFor(env).getAll('transaction').some((tx) => tx.title === 'A secret'), {
       label: 'A record in store again',
     });

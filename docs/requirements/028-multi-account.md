@@ -31,6 +31,15 @@
 > pending invite and accepts `--email`, invite ids are labelled, invite links
 > always print with a default base URL, and `fly.toml` sets
 > `BUUJAI_PUBLIC_URL`. Read `029` as authoritative where it differs.
+>
+> **Revised by `045-login-passkey-and-account-ui-refinements.md`** — the
+> `#/join` setup form has no `#setup-currency` field and new accounts start in
+> CAD; public login/reset credential failures are always generic
+> `401 INVALID_CREDENTIALS` `Invalid email or password` (no
+> `SETUP_REQUIRED`/`PASSKEY_REQUIRED`); `PASSKEY_NOT_CONFIGURED` uses
+> `Passkey sign-in failed.`; the passkey panel uses a subtle `Try another way`
+> recovery link; the topbar account trigger is avatar-only (no
+> `#nav-user-email`).
 
 ## Summary & motivation
 

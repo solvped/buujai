@@ -25,6 +25,13 @@
 > `password-blocklist.js` reads it; client `util/password-policy.js` validates
 > passkey vault passphrases locally). Password accounts keep every 021
 > behaviour; read `023` as authoritative where it differs.
+>
+> **Revised by `045-login-passkey-and-account-ui-refinements.md`** — the public
+> `POST /api/vault/reset` endpoint returns the generic
+> `401 INVALID_CREDENTIALS` `Invalid email or password` for no-account,
+> unknown-email, wrong-password and passkey-only accounts (no visible
+> `SETUP_REQUIRED`/`PASSKEY_REQUIRED`); authenticated passkey reset keeps
+> `409 PASSKEY_REQUIRED`.
 
 ## Summary & motivation
 

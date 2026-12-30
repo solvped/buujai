@@ -441,7 +441,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     env.type(env.$('#login-secret-key'), clientCrypto.formatSecretKey(fixture.secretKey));
     env.check(env.$('#login-remember-device'), false);
     env.click(env.$('#login-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'logged in', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'logged in', timeout: 12000 });
     expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     await env.goto('#/settings/security');
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'current row' });
@@ -485,7 +485,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     env.click(env.$('#recovery-kit-download'));
     await env.waitFor(() => env.$('#recovery-kit-confirm').disabled === false, { label: 'Continue enabled' });
     env.click(env.$('#recovery-kit-confirm'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'logged in', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'logged in', timeout: 12000 });
     const loginCall = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/session/login');
     expect(JSON.parse(loginCall.body).userAgent).toBe(env.window.navigator.userAgent);
     await env.goto('#/settings/security');

@@ -122,7 +122,7 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   buttons; `≥ 1500px` **desktop**: 248px sidebar, text row buttons. Footer
   links `#nav-footer-links` live in the account dropdown
   (`.app-account-footer-item`) on **all** widths (sidebar/rail has none).
-  `.app-user-email` hidden `≤ 1000px`, content single column, no page-level
+  topbar account trigger is avatar-only (no `.app-user-email`; `045`), content single column, no page-level
   horizontal scroll at any width (only the import preview table scrolls inside
   `.table-responsive`).
 
@@ -398,8 +398,11 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
   `#delete-account-modal` password; confirm buttons in modals are
   `btn-danger`). `#settings-modals` stays last. The idle warning modal
   `#idle-warning-modal` is a static, non-dismissable centered modal with
-  `#idle-warning-countdown` and `#idle-stay-button`. Setup asks currency via
-  `#setup-currency` (CAD default).
+  `#idle-warning-countdown` and `#idle-stay-button`. Account setup has no
+  currency field; new accounts start in CAD (`045`). The topbar account
+  trigger `#nav-user-menu` shows only `.app-avatar` (no `#nav-user-email`),
+  and the login passkey panel uses a single passkey CTA with a subtle
+  `btn-link` `Try another way` recovery link below it (`045`).
 
 ### Forms & filters
 

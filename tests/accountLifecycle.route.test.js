@@ -161,7 +161,7 @@ describe('suspended accounts and passkey/recovery lifecycle', () => {
     const noPasskeyError = (await body(noPasskey)).error;
     expect(unknownError).toEqual({
       code: 'PASSKEY_NOT_CONFIGURED',
-      message: 'No passkey is configured for this account.',
+      message: 'Passkey sign-in failed.',
     });
     expect(noPasskeyError).toEqual(unknownError);
 

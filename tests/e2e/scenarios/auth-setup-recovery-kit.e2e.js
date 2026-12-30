@@ -30,6 +30,7 @@ export default {
     );
     await ctx.waitFor(page.locator('#setup-form'), 'join form from invite link', { timeout: 15000 });
     assert.equal(await page.inputValue('#setup-email'), SETUP_EMAIL, 'invite link prefills the email');
+    assert.equal(await page.locator('#setup-currency').count(), 0, 'join form has no currency field');
     await page.fill('#setup-password', SETUP_PASSWORD);
     await page.fill('#setup-password-confirm', SETUP_PASSWORD);
     await page.click('#setup-submit');
@@ -76,5 +77,16 @@ export default {
     );
     assert.equal(await page.locator('#setup-form').count(), 0, 'setup form is gone');
     assert.equal(await page.locator('#login-form').count(), 0, 'login form is gone');
+
+    await page.evaluate(() => {
+      window.location.hash = '#/settings';
+    });
+    await ctx.waitFor(page.locator('#account-settings-card'), 'account settings card', { timeout: 15000 });
+    await ctx.waitFor(page.locator('#currency-select'), 'currency selector', { timeout: 10000 });
+    assert.equal(
+      await page.locator('#currency-select').inputValue(),
+      'CAD',
+      'new account starts with CAD in Settings'
+    );
   },
 };

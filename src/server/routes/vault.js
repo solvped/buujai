@@ -3,7 +3,6 @@ import { ok, readJson } from '../lib/http.js';
 import {
   clearCookieHeader,
   isHttpsRequest,
-  userCount,
   validateEmail,
   verifyPassword,
   verifyUnknownPassword,
@@ -220,10 +219,6 @@ export async function reset(req, ctx) {
   }
   const password = body.password;
 
-  if (userCount(db) === 0) {
-    throw new ApiError('SETUP_REQUIRED', 'Setup is required before logging in', 409);
-  }
-
   const clientLimited = checkPasswordClientLimit(ctx);
   if (clientLimited) return clientLimited;
 
@@ -234,12 +229,15 @@ export async function reset(req, ctx) {
     recordFailedPasswordAttempt(ctx, null);
     throw invalid();
   }
-  if (isPasskeyAccount(db, account)) {
-    throw new ApiError('PASSKEY_REQUIRED', 'Sign in with your passkey or a recovery code.', 409);
-  }
 
   const locked = checkPasswordAccountLock(ctx, account.id);
   if (locked) return locked;
+
+  if (isPasskeyAccount(db, account)) {
+    await verifyUnknownPassword(password);
+    recordFailedPasswordAttempt(ctx, account.id);
+    throw invalid();
+  }
 
   let valid = false;
   try {

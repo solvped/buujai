@@ -19,6 +19,8 @@
 > scroll container (bottom clearance moves from `.app-shell` padding to
 > `.app-main` padding); the fixed bottom bar stays stable on mobile browsers
 > with dynamic toolbars.
+> Amended by: `045-login-passkey-and-account-ui-refinements.md` — the topbar
+> account trigger is avatar-only; `.app-user-email` rules are removed.
 
 ## Summary & motivation
 

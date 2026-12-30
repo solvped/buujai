@@ -33,9 +33,8 @@ function activeCharts(env) {
   return env.Chart.instances.filter((c) => !c.destroyed);
 }
 
-async function fillSetup(env, email, password, currency) {
+async function fillSetup(env, email, password) {
   env.type(env.$('#setup-email'), email);
-  if (currency) env.change(env.$('#setup-currency'), currency);
   env.type(env.$('#setup-password'), password);
   env.type(env.$('#setup-password-confirm'), password);
 }
@@ -65,12 +64,12 @@ async function joinEnv(opts = {}) {
   return { env, db, invite };
 }
 
-async function submitSetupAndConfirm(env, email, password, currency) {
+async function submitSetupAndConfirm(env, email, password) {
   await env.waitFor(() => env.$('#setup-form'), { label: 'setup form' });
-  fillSetup(env, email, password, currency);
+  fillSetup(env, email, password);
   env.click(env.$('#setup-submit'));
   await confirmRecoveryKit(env);
-  await env.waitFor(() => env.$('#nav-user-email'), { label: 'logged in after setup', timeout: 12000 });
+  await env.waitFor(() => env.$('#nav-user-menu'), { label: 'logged in after setup', timeout: 12000 });
 }
 
 function fillPasswordForm(env, current, next, confirm, secretKey) {
@@ -189,29 +188,22 @@ describe('017 theme — browser acceptance', () => {
 });
 
 describe('017 currency & account settings — browser acceptance', () => {
-  test('#/join currency select defaults CAD and persists chosen currency after recovery-kit Continue', async () => {
-    const { env } = await joinEnv({ email: 'eur@example.com' });
-    await env.waitFor(() => env.$('#setup-currency'), { label: 'currency select' });
-    expect(selectedOptionValue(env.$('#setup-currency'))).toBe('CAD');
-    expect(env.$$('#setup-currency option').map((o) => o.getAttribute('value'))).toEqual([
-      'CAD',
-      'USD',
-      'AUD',
-      'EUR',
-      'GBP',
-      'JPY',
-    ]);
-    await submitSetupAndConfirm(env, 'eur@example.com', 'test-passphrase-2026', 'EUR');
+  test('#/join has no currency field and setup persists CAD account settings', async () => {
+    const { env } = await joinEnv({ email: 'cad@example.com' });
+    await env.waitFor(() => env.$('#setup-form'), { label: 'setup form' });
+    expect(env.$('#setup-currency')).toBeNull();
+    await submitSetupAndConfirm(env, 'cad@example.com', 'test-passphrase-2026');
     const store = storeFor(env);
     const settings = store.getAll('account_settings');
     expect(settings).toHaveLength(1);
-    expect(settings[0].currency).toBe('EUR');
+    expect(settings[0].currency).toBe('CAD');
     expect(settings[0].idleTimeoutMinutes).toBe(30);
     const vaultRows = env.db.query('SELECT * FROM encrypted_records').all();
-    expect(JSON.stringify(vaultRows)).not.toContain('EUR');
+    expect(JSON.stringify(vaultRows)).not.toContain('cad@example.com');
     expect(JSON.stringify(vaultRows)).not.toContain('account_settings');
+    expect(JSON.stringify(vaultRows)).not.toContain('"currency"');
 
-    // New imports in the EUR account display and stamp EUR.
+    // New imports in the default CAD account display $ and stamp CAD.
     await env.goto('#/import');
     await env.waitFor(() => env.$('#file-input'), { label: 'import view' });
     await uploadCsv(env, 'Date;Description;Amount\n2026-03-01;Shop;-12.34\n');
@@ -220,13 +212,21 @@ describe('017 currency & account settings — browser acceptance', () => {
     await env.waitFor(() => env.$('#commit-button') && !env.$('#commit-button').disabled, {
       label: 'import preview',
     });
-    expect(env.$('#import-preview-table-card').textContent).toContain('€12.34');
+    expect(env.$('#import-preview-table-card').textContent).toContain('$12.34');
     env.click(env.$('#commit-button'));
     await env.waitFor(() => env.$('#start-over'), { label: 'import done', timeout: 5000 });
     const txs = storeFor(env).getAll('transaction');
     expect(txs).toHaveLength(1);
-    expect(txs[0].currency).toBe('EUR');
+    expect(txs[0].currency).toBe('CAD');
     expect(env.fetchLog.some((f) => f.url === '/api/account/idle-timeout')).toBe(false);
+
+    // Settings can still change the currency after setup.
+    await env.goto('#/settings');
+    await env.waitFor(() => env.$('#currency-select'), { label: 'settings currency select' });
+    expect(selectedOptionValue(env.$('#currency-select'))).toBe('CAD');
+    env.change(env.$('#currency-select'), 'EUR');
+    await env.waitFor(() => toastTexts(env).includes('Currency updated'), { label: 'currency toast' });
+    expect(storeFor(env).getAll('account_settings')[0].currency).toBe('EUR');
   }, 30000);
 
   test('default CAD setup record has CAD and displays $', async () => {
@@ -581,7 +581,8 @@ describe('017 password change — browser acceptance', () => {
     expect(env.$('#new-password').value).toBe('');
     expect(env.$('#confirm-password').value).toBe('');
     expect(env.$('#change-password-error').textContent.trim()).toBe('');
-    expect(env.$('#nav-user-email')).toBeTruthy();
+    expect(env.$('#nav-user-menu .app-avatar')).toBeTruthy();
+    expect(env.$('#nav-user-email')).toBeNull();
     expect(env.db.query('SELECT COUNT(*) AS c FROM sessions').get().c).toBe(1);
     expect(env.db.query('SELECT COUNT(*) AS c FROM sessions WHERE id = ?').get(other.id).c).toBe(0);
 
@@ -636,7 +637,7 @@ describe('017 password change — browser acceptance', () => {
       env2.type(env2.$('#login-secret-key'), clientCrypto.formatSecretKey(env.fixture.secretKey));
     }
     env2.click(env2.$('#login-submit'));
-    await env2.waitFor(() => env2.$('#nav-user-email'), { label: 'new password login', timeout: 12000 });
+    await env2.waitFor(() => env2.$('#nav-user-menu'), { label: 'new password login', timeout: 12000 });
     const env2Store = storeFor(env2);
     expect(env2Store.getAll('transaction').some((tx) => tx.title === 'Keep My Data')).toBe(true);
   }, 45000);
@@ -693,7 +694,7 @@ describe('017 password change — browser acceptance', () => {
     stale.type(stale.$('#login-password'), 'new-password-456');
     stale.type(stale.$('#login-secret-key'), clientCrypto.formatSecretKey(env.fixture.secretKey));
     stale.click(stale.$('#login-submit'));
-    await stale.waitFor(() => stale.$('#nav-user-email'), { label: 'stale browser unlocks with Secret Key', timeout: 12000 });
+    await stale.waitFor(() => stale.$('#nav-user-menu'), { label: 'stale browser unlocks with Secret Key', timeout: 12000 });
   }, 45000);
 
   test('wrong current password shows inline error and changes nothing', async () => {
@@ -712,7 +713,8 @@ describe('017 password change — browser acceptance', () => {
     expect(env.db.query('SELECT * FROM data_vault WHERE user_id = ?').get(env.db.query('SELECT id FROM users LIMIT 1').get().id)).toEqual(beforeVault);
     expect(env.db.query('SELECT password_hash FROM users').get().password_hash).toBe(beforeHash);
     expect(env.$('#login-form')).toBeNull();
-    expect(env.$('#nav-user-email')).toBeTruthy();
+    expect(env.$('#nav-user-menu .app-avatar')).toBeTruthy();
+    expect(env.$('#nav-user-email')).toBeNull();
     expect(env.$('#change-password-submit').disabled).toBe(false);
   });
 
@@ -1027,7 +1029,8 @@ describe('017 delete data & delete account — browser acceptance', () => {
       loginErr = err;
     }
     expect(loginErr).toBeTruthy();
-    expect(loginErr.message).toContain('SETUP_REQUIRED');
+    expect(loginErr.message).toContain('Invalid email or password');
+    expect(loginErr.message).not.toContain('SETUP_REQUIRED');
 
     await env.waitFor(() => toastTexts(env).includes('Account deleted'), { label: 'account deleted toast' });
     // A new invite can create another account and vault again.
@@ -1036,7 +1039,9 @@ describe('017 delete data & delete account — browser acceptance', () => {
       `#/join?code=${encodeURIComponent(newInvite.token)}&email=${encodeURIComponent('fresh@example.com')}`
     );
     await submitSetupAndConfirm(env, 'fresh@example.com', 'test-passphrase-2026');
-    expect(env.$('#nav-user-email').textContent.trim()).toBe('fresh@example.com');
+    expect(env.$('#nav-user-email')).toBeNull();
+    expect(env.$('#nav-user-menu .app-avatar').textContent.trim()).toBe('F');
+    expect(env.$('#app-topbar').textContent).not.toContain('fresh@example.com');
     expect(env.db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
   }, 40000);
 
@@ -1150,7 +1155,7 @@ describe('022 conditional password change — browser acceptance', () => {
     env.type(env.$('#login-secret-key'), clientCrypto.formatSecretKey(fixture.secretKey));
     env.check(env.$('#login-remember-device'), false);
     env.click(env.$('#login-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'logged in without remembering', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'logged in without remembering', timeout: 12000 });
     expect(env.localStorage.getItem(TRUSTED)).toBeNull();
     expect(env.deviceStore.getRecord()).toBeNull();
     await env.goto('#/settings/security');

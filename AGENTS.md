@@ -401,9 +401,13 @@ Rules:
   on a registered remembered browser (`030` non-extractable DEK key only, never the
   password/Secret Key) a passkey login unlocks directly, while on a new browser
   the login view shows `#vault-unlock-form` (password + Secret Key, local) or
-  `#vault-create-form` (after reset). Password login/verify refuse passkey
-  accounts (`409 PASSKEY_REQUIRED`); password accounts keep all `004`/`021`
-  flows until opt-in. Multiple named passkeys (`/api/passkeys`), 10 one-time
+  `#vault-create-form` (after reset). Public password login/reset credential
+  failures are generic (`401 INVALID_CREDENTIALS` `Invalid email or password`)
+  and never expose `SETUP_REQUIRED`/`PASSKEY_REQUIRED` or auth mode (`045`);
+  authenticated password login/verify refuse passkey accounts (`409
+  PASSKEY_REQUIRED`); password accounts keep all `004`/`021` flows until
+  opt-in. `PASSKEY_NOT_CONFIGURED` errors use generic copy `Passkey sign-in
+  failed.` (`045`). Multiple named passkeys (`/api/passkeys`), 10 one-time
   hashed recovery codes shown/downloaded once in the mandatory
   `#recovery-codes-modal` (regenerate invalidates old codes; last passkey
   cannot be removed), and step-up confirmation (5-minute single-use
@@ -480,13 +484,21 @@ Rules:
   stored via migration 9 `multi-account` (after migration 8 `passkeys`) and the
   existing single account's vault/records are assigned to it. UI: public
   `#/join?code=...&email=...` (invite join form, old `#/setup` redirects);
-  `#/login` is always the email/password form (no `authMode`-gated panel, no
-  invite-only note `#login-invite-only`) with `#login-secret-key-group` and
-  `#login-remember-device` shown **only when this browser does not remember the
-  account for the typed email** (`029`: a non-secret remembered-account hint
-  prefills the email and hides them; an optional `#login-secret-key` is still
-  accepted), the email-based passkey button uses the prefilled email, and
-  recovery login is code-only. Test helpers/fixtures/bench/e2e seeding carry
+  `#/join` has no `#setup-currency` field and new accounts start in CAD
+  (`045`). `#/login` is always the email/password form (no `authMode`-gated
+  panel, no invite-only note `#login-invite-only`) with
+  `#login-secret-key-group` and `#login-remember-device` shown **only when this
+  browser does not remember the account for the typed email** (`029`: a
+  non-secret remembered-account hint prefills the email and hides them; an
+  optional `#login-secret-key` is still accepted), the email-based passkey
+  button uses the prefilled email, and recovery login is code-only. The passkey
+  panel's only CTA is `#login-passkey-button`; below it a subtle
+  `btn-link` `#login-recovery-link` `Try another way` reveals
+  `#login-recovery-form` (`045`). Only the auth action in flight shows a
+  spinner (`#login-passkey-button` during passkey sign-in, `#login-submit`
+  during password sign-in) and busy updates preserve typed values (`045`). The
+  topbar account trigger is avatar-only (`#nav-user-menu .app-avatar`, no
+  `#nav-user-email`; `045`). Test helpers/fixtures/bench/e2e seeding carry
   the owner `user_id` and the remembered-account hint for remembered devices.
 - No new runtime dependency may be added without a one-line justification in the
   relevant requirements spec or PR/commit message.

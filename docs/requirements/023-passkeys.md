@@ -24,6 +24,15 @@
 > (passkey login on a new browser adds a local vault unlock/create step; the
 > vault key hierarchy is unchanged), `022` client login/password-change wiring.
 > Read `023` as authoritative where it differs.
+>
+> **Revised by `045-login-passkey-and-account-ui-refinements.md`** —
+> `PASSKEY_NOT_CONFIGURED` uses the generic message `Passkey sign-in failed.`
+> (no `No passkey is configured for this account.`); public password login and
+> reset return generic `401 INVALID_CREDENTIALS` instead of
+> `SETUP_REQUIRED`/`PASSKEY_REQUIRED`; passkey sign-in has scoped busy state
+> (only `#login-passkey-button` spins, password submit does not) and keeps the
+> passkey button outlined; `#login-recovery-link` is a subtle `btn-link`
+> `Try another way` under the passkey CTA, not a full-width button.
 
 ## Summary & motivation
 

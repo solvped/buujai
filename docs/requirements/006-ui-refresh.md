@@ -41,6 +41,11 @@
 > `--buu-motion-fast`; the destroy-before-create chart clause in §006.5 /
 > `docs/style-guide.md` is superseded for an in-place update of a matching
 > canvas/type.
+> Also revised by `045-login-passkey-and-account-ui-refinements.md` — the topbar
+> account trigger shows only `.app-avatar` (no `#nav-user-email`; `.app-user-email`
+> CSS removed); the login passkey panel uses a subtle `Try another way` link
+> for recovery codes; account setup has no `#setup-currency` field; only the
+> active auth button spins.
 
 ## Summary & motivation
 

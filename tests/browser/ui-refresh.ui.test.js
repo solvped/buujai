@@ -86,7 +86,11 @@ describe('006 UI refresh — shell, navigation & icons', () => {
     expect(env.$$('#app-nav a.app-nav-link.active').map((a) => a.getAttribute('data-nav'))).toEqual([
       'transactions',
     ]);
-    expect(env.$('#nav-user-email').textContent.trim()).toBe(env.auth.email);
+    expect(env.$('#nav-user-email')).toBeNull();
+    expect(env.$('#nav-user-menu .app-avatar').textContent.trim()).toBe(
+      env.auth.email.charAt(0).toUpperCase()
+    );
+    expect(env.$('#app-topbar').textContent).not.toContain(env.auth.email);
     expect(env.$('#app-topbar #logout-button')).toBeTruthy();
 
     const expected = [
@@ -138,6 +142,7 @@ describe('006 UI refresh — shell, navigation & icons', () => {
     expect(env.$('#app-shell').classList.contains('app-shell--auth')).toBe(true);
     expect(env.$('#app-nav').children.length).toBe(0);
     expect(env.$('#app-topbar').children.length).toBe(0);
+    expect(env.$('#nav-user-menu')).toBeNull();
     expect(env.$('#nav-user-email')).toBeNull();
     expect(env.$('#logout-button')).toBeNull();
   });
@@ -156,6 +161,7 @@ describe('006 UI refresh — shell, navigation & icons', () => {
     expect(env.$('#app-shell').classList.contains('app-shell--auth')).toBe(true);
     expect(env.$('#app-nav').children.length).toBe(0);
     expect(env.$('#app-topbar').children.length).toBe(0);
+    expect(env.$('#nav-user-menu')).toBeNull();
     expect(env.$('#nav-user-email')).toBeNull();
     expect(env.$('#logout-button')).toBeNull();
   });
@@ -214,9 +220,11 @@ describe('006 UI refresh — auth layout', () => {
     env.click(env.$('#recovery-kit-download'));
     await env.waitFor(() => env.$('#recovery-kit-confirm').disabled === false, { label: 'Continue enabled' });
     env.click(env.$('#recovery-kit-confirm'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'shell after login', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'shell after login', timeout: 12000 });
     expect(env.$('#app-nav')).toBeTruthy();
-    expect(env.$('#nav-user-email').textContent.trim()).toBe(EMAIL);
+    expect(env.$('#nav-user-email')).toBeNull();
+    expect(env.$('#nav-user-menu .app-avatar').textContent.trim()).toBe('M');
+    expect(env.$('#app-topbar').textContent).not.toContain(EMAIL);
     expect(env.$('#app-shell').classList.contains('app-shell--auth')).toBe(false);
   });
 });

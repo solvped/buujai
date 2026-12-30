@@ -11,6 +11,7 @@ define(
     '../util/session',
     '../util/toast',
     '../util/password-policy',
+    '../util/auth-busy',
     '../util/webauthn',
     '../components/vault',
     '../components/account-settings',
@@ -36,6 +37,7 @@ define(
     session,
     toast,
     passwordPolicy,
+    authBusy,
     webauthn,
     vault,
     accountSettings,
@@ -66,7 +68,7 @@ define(
     var loginEmail = '';
     var rememberedEmail = null;
     var secretKeyHidden = false;
-    var busy = false;
+    var busy = authBusy.create();
     var error = null;
     var resetLinkVisible = false;
     var recoveryOpen = false;
@@ -101,7 +103,7 @@ define(
           secretKeyHidden = true;
         }
       }
-      busy = false;
+      busy.clear();
       error = null;
       resetLinkVisible = false;
       recoveryOpen = false;
@@ -112,6 +114,7 @@ define(
 
     function unmount() {
       el = null;
+      busy.clear();
       recovery = null;
       pendingLogin = null;
     }
@@ -145,8 +148,8 @@ define(
       var unlockView = mode === 'login' && viewState === 'unlock';
       var createView = mode === 'login' && viewState === 'create';
       var loginView = mode === 'login' && viewState === 'login';
+      var busyFlags = busy.flags();
       var view = {
-        busy: busy,
         error: error,
         notice: mode === 'login' ? state.notice : null,
         rememberSupported: deviceKeyStore.isSupported(),
@@ -160,6 +163,14 @@ define(
         secretKeyHidden: mode === 'login' && secretKeyHidden,
         showUnlockSecretKey: unlockView ? !vault.hasTrustedDevice() : true,
         unlockRememberSupported: deviceKeyStore.isSupported(),
+        passwordBusy: busyFlags.passwordBusy,
+        passkeyBusy: busyFlags.passkeyBusy,
+        recoveryBusy: busyFlags.recoveryBusy,
+        setupBusy: busyFlags.setupBusy,
+        unlockBusy: busyFlags.unlockBusy,
+        createBusy: busyFlags.createBusy,
+        loginBusy:
+          busyFlags.passwordBusy || busyFlags.passkeyBusy || busyFlags.recoveryBusy,
       };
       el.innerHTML = (mode === 'join' ? setupTpl : loginTpl)(view);
       bind();
@@ -191,7 +202,7 @@ define(
       if (recoveryLink) {
         recoveryLink.addEventListener('click', function (event) {
           event.preventDefault();
-          if (busy) return;
+          if (busy.isBusy()) return;
           recoveryOpen = true;
           error = null;
           clearAuthError();
@@ -202,7 +213,7 @@ define(
       if (recoveryBack) {
         recoveryBack.addEventListener('click', function (event) {
           event.preventDefault();
-          if (busy) return;
+          if (busy.isBusy()) return;
           recoveryOpen = false;
           error = null;
           clearAuthError();
@@ -301,24 +312,91 @@ define(
         var anchor =
           el.querySelector('#login-form') ||
           el.querySelector('#login-recovery-form') ||
-          el.querySelector('#vault-unlock-form');
+          el.querySelector('#vault-unlock-form') ||
+          el.querySelector('#vault-create-form') ||
+          el.querySelector('#setup-form');
         if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
         else el.appendChild(box);
       }
       box.textContent = message;
     }
 
-    function setRecoveryBusy(isBusy) {
-      if (!el) return;
-      var submit = el.querySelector('#login-recovery-submit');
-      var back = el.querySelector('#login-recovery-back');
-      if (back) back.disabled = !!isBusy;
-      if (submit) {
-        submit.disabled = !!isBusy;
-        submit.innerHTML = isBusy
-          ? '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Sign in with recovery code'
-          : 'Sign in with recovery code';
+    var SPINNER_HTML =
+      '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>';
+
+    function setBusyButton(button, disabled, spinning, label) {
+      if (!button) return;
+      button.disabled = !!disabled;
+      if (spinning) button.setAttribute('aria-busy', 'true');
+      else button.removeAttribute('aria-busy');
+      var hasSpinner = !!button.querySelector('.spinner-border');
+      if (spinning && !hasSpinner) {
+        button.innerHTML = SPINNER_HTML + label;
+      } else if (!spinning && hasSpinner) {
+        button.textContent = label;
+      } else if (!spinning && button.textContent.trim() !== label) {
+        button.textContent = label;
       }
+    }
+
+    function updateBusyUi() {
+      if (!el) return;
+      var passwordBusy = busy.is('password');
+      var passkeyBusy = busy.is('passkey');
+      var recoveryBusy = busy.is('recovery');
+      var loginBusy = passwordBusy || passkeyBusy || recoveryBusy;
+      setBusyButton(el.querySelector('#login-submit'), loginBusy, passwordBusy, 'Sign in');
+      setBusyButton(
+        el.querySelector('#login-passkey-button'),
+        loginBusy,
+        passkeyBusy,
+        'Sign in with passkey'
+      );
+      var recoveryLink = el.querySelector('#login-recovery-link');
+      if (recoveryLink) recoveryLink.disabled = loginBusy;
+      setBusyButton(
+        el.querySelector('#login-recovery-submit'),
+        recoveryBusy,
+        recoveryBusy,
+        'Sign in with recovery code'
+      );
+      var recoveryBack = el.querySelector('#login-recovery-back');
+      if (recoveryBack) recoveryBack.disabled = recoveryBusy;
+      var setupBusy = busy.is('setup');
+      setBusyButton(el.querySelector('#setup-submit'), setupBusy, setupBusy, 'Create account');
+      var unlockBusy = busy.is('unlock');
+      setBusyButton(el.querySelector('#vault-unlock-submit'), unlockBusy, unlockBusy, 'Unlock');
+      var createBusy = busy.is('create');
+      setBusyButton(
+        el.querySelector('#vault-create-submit'),
+        createBusy,
+        createBusy,
+        'Create vault'
+      );
+    }
+
+    function ensureResetLink() {
+      if (!el || el.querySelector('#login-reset-data')) return;
+      var card = el.querySelector('.auth-card');
+      if (!card) return;
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.id = 'login-reset-data';
+      button.className = 'btn btn-link btn-sm p-0 mt-3';
+      button.textContent = 'Lost your Secret Key? Delete encrypted data';
+      button.addEventListener('click', openResetModal);
+      card.appendChild(button);
+    }
+
+    function hideResetLink() {
+      if (!el) return;
+      var existing = el.querySelector('#login-reset-data');
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    }
+
+    function clearBusy() {
+      busy.clear();
+      updateBusyUi();
     }
 
     function applyRememberedVisibility() {
@@ -339,13 +417,13 @@ define(
     }
 
     function fail(message) {
-      error = message;
-      busy = false;
-      render();
+      error = message || null;
+      clearBusy();
+      renderErrorInPlace(error);
     }
 
     function submit() {
-      if (busy || !el) return;
+      if (busy.isBusy() || !el) return;
       var emailInput = el.querySelector(mode === 'join' ? '#setup-email' : '#login-email');
       var passwordInput = el.querySelector(mode === 'join' ? '#setup-password' : '#login-password');
       var email = emailInput ? emailInput.value : '';
@@ -371,12 +449,7 @@ define(
           fail(policyResult.message);
           return;
         }
-        var currencyInput = el.querySelector('#setup-currency');
-        var currency =
-          currencyInput && format.isSupportedCurrency(currencyInput.value)
-            ? currencyInput.value
-            : format.DEFAULT_CURRENCY;
-        submitSetup(email, password, currency);
+        submitSetup(email, password);
         return;
       }
 
@@ -419,44 +492,51 @@ define(
       return '';
     }
 
-    function submitSetup(email, password, currency) {
-      busy = true;
+    function submitSetup(email, password) {
+      if (!busy.start('setup')) return;
       resetLinkVisible = false;
-      render();
+      error = null;
+      clearAuthError();
+      updateBusyUi();
       api.session
         .setup({ email: email, password: password, invite: inviteCode, userAgent: browserUserAgent() })
         .then(function (data) {
           var user = data && data.user ? data.user : null;
           var accountEmail = user && user.email ? user.email : email;
           return vault.prepareCreate(password, accountEmail).then(function (result) {
-            busy = false;
+            clearBusy();
             var idleTimeoutMinutes = data && data.idleTimeoutMinutes !== undefined ? data.idleTimeoutMinutes : 30;
+            var initialSettings = {
+              currency: format.DEFAULT_CURRENCY,
+              idleTimeoutMinutes: 30,
+            };
             openRecoveryKitModal(
               Object.assign({ status: 'create' }, result),
               function () {
-                accountSettings
-                  .ensure({ currency: currency || format.DEFAULT_CURRENCY, idleTimeoutMinutes: 30 })
-                  .catch(function () {});
+                accountSettings.ensure(initialSettings).catch(function () {});
                 whatsNew.markCurrentSeen(user && user.id);
                 session.setUser(user, data ? data.expiresAt : null, idleTimeoutMinutes, 'password');
                 session.clearNotice();
                 window.location.hash = readNext();
               },
-              { initialSettings: { currency: currency || format.DEFAULT_CURRENCY, idleTimeoutMinutes: 30 } }
+              { initialSettings: initialSettings }
             );
           });
         })
         .catch(function (err) {
-          busy = false;
+          clearBusy();
           error = err && err.message ? err.message : 'Something went wrong';
-          render();
+          renderErrorInPlace(error);
         });
     }
 
     function submitLogin(email, password, secretKey, rememberDevice) {
-      busy = true;
+      if (!busy.start('password')) return;
       resetLinkVisible = false;
-      render();
+      hideResetLink();
+      error = null;
+      clearAuthError();
+      updateBusyUi();
       var loginData = null;
       api.session
         .login({ email: email, password: password, userAgent: browserUserAgent() })
@@ -471,7 +551,7 @@ define(
           });
         })
         .then(function (result) {
-          busy = false;
+          clearBusy();
           var user = loginData && loginData.user ? loginData.user : null;
           var idleTimeoutMinutes =
             loginData && loginData.idleTimeoutMinutes !== undefined ? loginData.idleTimeoutMinutes : 30;
@@ -504,20 +584,15 @@ define(
             );
             return;
           }
-          busy = false;
           error = 'Something went wrong';
-          render();
+          renderErrorInPlace(error);
         })
         .catch(function (err) {
-          busy = false;
           var code = err && err.code;
           if (code === 'UNLOCK_FAILED' || code === 'INVALID_SECRET_KEY') {
-            busy = false;
-            error = 'Incorrect password or Secret Key.';
-            resetLinkVisible = true;
             loginEmail = email;
             rememberedEmail = null;
-            secretKeyHidden = false;
+            applyRememberedVisibility();
             return api.session
               .logout()
               .catch(function () {})
@@ -526,8 +601,11 @@ define(
               })
               .then(function () {
                 session.clear();
-                busy = false;
-                render();
+                clearBusy();
+                resetLinkVisible = true;
+                ensureResetLink();
+                error = 'Incorrect password or Secret Key.';
+                renderErrorInPlace(error);
               });
           }
           if (code === 'CRYPTO_UNAVAILABLE') {
@@ -538,13 +616,15 @@ define(
               .catch(function () {})
               .then(function () {
                 session.clear();
-                busy = false;
+                clearBusy();
                 error = cryptoMessage;
                 resetLinkVisible = false;
-                render();
+                hideResetLink();
+                renderErrorInPlace(error);
               });
           }
           if ((code === 'DATA_CORRUPT' || code === 'VAULT_CORRUPT') && loginData) {
+            clearBusy();
             session.setUser(
               loginData.user || null,
               loginData.expiresAt || null,
@@ -562,15 +642,18 @@ define(
               .catch(function () {})
               .then(function () {
                 session.clear();
-                busy = false;
+                clearBusy();
                 error = message;
                 resetLinkVisible = false;
-                render();
+                hideResetLink();
+                renderErrorInPlace(error);
               });
           }
-          busy = false;
+          clearBusy();
+          resetLinkVisible = false;
+          hideResetLink();
           error = message;
-          render();
+          renderErrorInPlace(error);
         });
     }
 
@@ -584,7 +667,7 @@ define(
       }
       session.clearNotice();
       pendingLogin = null;
-      busy = false;
+      clearBusy();
       window.location.hash = readNext();
     }
 
@@ -594,7 +677,7 @@ define(
       return vault
         .afterPasskeyLogin(loginData)
         .then(function (result) {
-          busy = false;
+          clearBusy();
           if (result && result.status === 'ready') {
             finishPasskeyLogin(loginData);
             return;
@@ -619,27 +702,27 @@ define(
           }
           if (result && result.status === 'migration') {
             error = 'Sign in to migrate existing data before using passkeys.';
-            render();
+            renderErrorInPlace(error);
             return;
           }
           error = 'Something went wrong';
-          render();
+          renderErrorInPlace(error);
         })
         .catch(function (err) {
-          busy = false;
+          clearBusy();
           error = err && err.message ? err.message : 'Something went wrong';
-          render();
+          renderErrorInPlace(error);
         });
     }
 
     function submitPasskeyLogin() {
-      if (busy || !el) return;
+      if (busy.isBusy() || !el) return;
       var emailInput = el.querySelector('#login-email');
       loginEmail = emailInput ? String(emailInput.value || '') : '';
       var email = emailInput ? String(emailInput.value || '').trim() : '';
       if (email === '') {
         error = 'Enter your email address first.';
-        render();
+        renderErrorInPlace(error);
         return;
       }
       if (!webauthn.isSupported()) {
@@ -649,8 +732,9 @@ define(
       error = null;
       recoveryOpen = false;
       stepUp.clearRecoveryGrant();
-      busy = true;
-      render();
+      if (!busy.start('passkey')) return;
+      clearAuthError();
+      updateBusyUi();
       passkeyWaiting
         .withWaiting(function () {
           var challengeId = null;
@@ -668,26 +752,25 @@ define(
           return handlePasskeyLoginData(loginData);
         })
         .catch(function (err) {
-          busy = false;
+          clearBusy();
           error = err && err.message ? err.message : 'Something went wrong';
-          render();
+          renderErrorInPlace(error);
         });
     }
 
     function submitRecovery() {
-      if (busy || !el) return;
+      if (busy.isBusy() || !el) return;
       var codeInput = el.querySelector('#login-recovery-code');
       var code = codeInput ? codeInput.value : '';
       if (String(code).trim() === '') {
-        busy = false;
-        setRecoveryBusy(false);
+        clearBusy();
         renderErrorInPlace('Recovery code is required');
         return;
       }
       error = null;
       clearAuthError();
-      busy = true;
-      setRecoveryBusy(true);
+      if (!busy.start('recovery')) return;
+      updateBusyUi();
       api.session
         .recoveryLogin({ code: code })
         .then(function (loginData) {
@@ -696,14 +779,13 @@ define(
           return handlePasskeyLoginData(loginData);
         })
         .catch(function (err) {
-          busy = false;
-          setRecoveryBusy(false);
+          clearBusy();
           renderErrorInPlace(err && err.message ? err.message : 'Something went wrong');
         });
     }
 
     function submitUnlock() {
-      if (busy || !el) return;
+      if (busy.isBusy() || !el) return;
       var passwordInput = el.querySelector('#vault-unlock-password');
       var secretInput = el.querySelector('#vault-unlock-secret-key');
       var rememberInput = el.querySelector('#vault-unlock-remember-device');
@@ -719,34 +801,36 @@ define(
         !rememberInput.disabled &&
         !!rememberInput.checked;
       error = null;
-      busy = true;
-      render();
+      clearAuthError();
+      if (!busy.start('unlock')) return;
+      updateBusyUi();
       vault
         .unlockWithSecrets(password, secretKey, { rememberDevice: rememberDevice })
         .then(function (result) {
-          busy = false;
+          clearBusy();
           if (result && result.status === 'ready') {
             finishPasskeyLogin(pendingLogin);
             return;
           }
           error = 'Something went wrong';
-          render();
+          renderErrorInPlace(error);
         })
         .catch(function (err) {
-          busy = false;
+          clearBusy();
           var code = err && err.code;
           if (code === 'UNLOCK_FAILED' || code === 'INVALID_SECRET_KEY') {
             error = 'Incorrect password or Secret Key.';
             resetLinkVisible = true;
+            ensureResetLink();
           } else {
             error = err && err.message ? err.message : 'Something went wrong';
           }
-          render();
+          renderErrorInPlace(error);
         });
     }
 
     function submitVaultCreate() {
-      if (busy || !el) return;
+      if (busy.isBusy() || !el) return;
       var passwordInput = el.querySelector('#vault-create-password');
       var confirmInput = el.querySelector('#vault-create-password-confirm');
       var password = passwordInput ? passwordInput.value : '';
@@ -763,12 +847,13 @@ define(
         return;
       }
       error = null;
-      busy = true;
-      render();
+      clearAuthError();
+      if (!busy.start('create')) return;
+      updateBusyUi();
       vault
         .prepareCreateForPasskey(password, email)
         .then(function (result) {
-          busy = false;
+          clearBusy();
           openRecoveryKitModal(
             result,
             function () {
@@ -778,9 +863,9 @@ define(
           );
         })
         .catch(function (err) {
-          busy = false;
+          clearBusy();
           error = err && err.message ? err.message : 'Something went wrong';
-          render();
+          renderErrorInPlace(error);
         });
     }
 
@@ -902,7 +987,7 @@ define(
                   .refresh()
                   .catch(function () {})
                   .then(function () {
-                    busy = false;
+                    busy.clear();
                     error = message;
                     resetLinkVisible = false;
                     render();
@@ -931,7 +1016,7 @@ define(
         onReset: function () {
           stepUp.clearRecoveryGrant();
           session.setNotice('Encrypted data was deleted. Sign in to create a new vault.');
-          busy = false;
+          busy.clear();
           error = null;
           resetLinkVisible = false;
           recoveryOpen = false;

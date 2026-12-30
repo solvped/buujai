@@ -288,20 +288,8 @@ export async function login(req, ctx) {
     throw new ApiError('INVALID_PASSWORD', 'Password is required', 422);
   }
 
-  if (userCount(db) === 0) {
-    throw new ApiError('SETUP_REQUIRED', 'Setup is required before logging in', 409);
-  }
-
   const email = normalizeEmail(emailRaw);
   const user = db.query('SELECT * FROM users WHERE email = ?').get(email);
-
-  if (user && isPasskeyAccount(db, user)) {
-    throw new ApiError(
-      'PASSKEY_REQUIRED',
-      'Sign in with your passkey or a recovery code.',
-      409
-    );
-  }
 
   const clientLimited = checkPasswordClientLimit(ctx);
   if (clientLimited) return clientLimited;
@@ -316,6 +304,12 @@ export async function login(req, ctx) {
 
   const locked = checkPasswordAccountLock(ctx, user.id);
   if (locked) return locked;
+
+  if (isPasskeyAccount(db, user)) {
+    await verifyUnknownPassword(passwordRaw);
+    recordFailedPasswordAttempt(ctx, user.id);
+    throw invalid();
+  }
 
   let okPassword = false;
   try {
@@ -448,22 +442,14 @@ export async function passkeyOptions(req, ctx) {
   const email = validateEmail(body.email);
   const account = findUserByEmail(db, email);
   if (!account) {
-    throw new ApiError(
-      'PASSKEY_NOT_CONFIGURED',
-      'No passkey is configured for this account.',
-      409
-    );
+    throw new ApiError('PASSKEY_NOT_CONFIGURED', 'Passkey sign-in failed.', 409);
   }
   if (account.status === 'suspended') {
     throw new ApiError('ACCOUNT_SUSPENDED', 'This account has been suspended.', 403);
   }
   const credentials = listCredentials(db, account.id);
   if (credentials.length === 0) {
-    throw new ApiError(
-      'PASSKEY_NOT_CONFIGURED',
-      'No passkey is configured for this account.',
-      409
-    );
+    throw new ApiError('PASSKEY_NOT_CONFIGURED', 'Passkey sign-in failed.', 409);
   }
   if (ctx.scopedLimits) {
     const subject = { clientKey: ctx.clientKey };
@@ -517,11 +503,7 @@ export async function passkeyVerify(req, ctx) {
     throw new ApiError('ACCOUNT_SUSPENDED', 'This account has been suspended.', 403);
   }
   if (listCredentials(db, account.id).length === 0) {
-    throw new ApiError(
-      'PASSKEY_NOT_CONFIGURED',
-      'No passkey is configured for this account.',
-      409
-    );
+    throw new ApiError('PASSKEY_NOT_CONFIGURED', 'Passkey sign-in failed.', 409);
   }
   const subject = { userId: account.id, clientKey: ctx.clientKey };
   if (ctx.scopedLimits) {
@@ -620,11 +602,7 @@ export async function recoveryLogin(req, ctx) {
     throw new ApiError('ACCOUNT_SUSPENDED', 'This account has been suspended.', 403);
   }
   if (listCredentials(db, account.id).length === 0) {
-    throw new ApiError(
-      'PASSKEY_NOT_CONFIGURED',
-      'No passkey is configured for this account.',
-      409
-    );
+    throw new ApiError('PASSKEY_NOT_CONFIGURED', 'Passkey sign-in failed.', 409);
   }
   const nowMs = nowOf(ctx);
   const nowIso = new Date(nowMs).toISOString();

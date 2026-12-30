@@ -111,7 +111,7 @@ describe('010 legacy migration — browser acceptance', () => {
     await env.waitFor(() => env.$('#recovery-kit-confirm').disabled === false, { label: 'Continue enabled' });
     expect(env.$('#recovery-kit-download-status').textContent.trim()).toBe('Recovery kit downloaded.');
     env.click(env.$('#recovery-kit-confirm'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'migration navigates to app', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'migration navigates to app', timeout: 12000 });
     await env.waitFor(() => env.$('#report-year'), { label: 'report rendered', timeout: 8000 });
     expect(env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/records/batch')).toBe(true);
     expect(env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/vault')).toBe(true);
@@ -249,7 +249,7 @@ describe('010 legacy migration — browser acceptance', () => {
     fillLogin(env, PASSWORD);
     await enableRecoveryKit(env);
     env.click(env.$('#recovery-kit-confirm'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'retry migrated successfully', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'retry migrated successfully', timeout: 12000 });
     expect(env.db.query("SELECT value FROM app_meta WHERE key = 'data_migration'").get().value).toBe('done');
     expect(env.db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
   }, 40000);
@@ -269,7 +269,7 @@ describe('010 legacy migration — browser acceptance', () => {
     env.click(env.$('#recovery-kit-download'));
     await env.waitFor(() => env.$('#recovery-kit-confirm').disabled === false, { label: 'Continue enabled' });
     env.click(env.$('#recovery-kit-confirm'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'migration completes', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'migration completes', timeout: 12000 });
     await env.waitFor(() => env.$('#report-year'), { label: 'report rendered', timeout: 8000 });
     expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     expect(env.window.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();

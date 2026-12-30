@@ -282,11 +282,14 @@ describe('POST /api/session/setup', () => {
 });
 
 describe('POST /api/session/login', () => {
-  test('requires setup when there is no account', async () => {
+  test('returns generic invalid credentials when there is no account', async () => {
     const { req } = setup();
     const res = await req('POST', '/api/session/login', { email: 'me@example.com', password: 'test-passphrase-2026' });
-    expect(res.status).toBe(409);
-    expect((await body(res)).error.code).toBe('SETUP_REQUIRED');
+    expect(res.status).toBe(401);
+    expect((await body(res)).error).toEqual({
+      code: 'INVALID_CREDENTIALS',
+      message: 'Invalid email or password',
+    });
   });
 
   test('logs in with the right password and keeps the previous session valid', async () => {
@@ -504,9 +507,12 @@ describe('effective origin behind a trusted proxy (019/021)', () => {
     const noOrigin = await forwarded(fetch, 'http://app.example/api/session/login', 'POST', creds, {
       'x-forwarded-host': 'app.example',
     });
-    // No Origin => passes the origin check (409 SETUP_REQUIRED on a fresh db).
-    expect(noOrigin.status).toBe(409);
-    expect((await body(noOrigin)).error.code).toBe('SETUP_REQUIRED');
+    // No Origin => passes the origin check (generic 401 on a fresh db).
+    expect(noOrigin.status).toBe(401);
+    expect((await body(noOrigin)).error).toEqual({
+      code: 'INVALID_CREDENTIALS',
+      message: 'Invalid email or password',
+    });
 
     const { db: directDb, req } = setup({ trustProxy: true });
     const direct = await req(

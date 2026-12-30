@@ -246,15 +246,16 @@ describe('passkey opt-in from password account', () => {
     expect((await req('GET', '/api/records', undefined, { cookie: setupRes.cookie })).status).toBe(200);
     expect((await req('GET', '/api/records', undefined, { cookie: otherCookie })).status).toBe(401);
 
-    // Password login/verify/reset refuse passkey accounts before Argon2.
+    // Public password login/reset are generic for passkey accounts; authenticated verify refuses them.
     const pwLogin = await req('POST', '/api/session/login', {
       email: 'me@example.com',
       password: 'test-passphrase-2026',
     });
-    expect(pwLogin.status).toBe(409);
-    const pwLoginError = (await body(pwLogin)).error;
-    expect(pwLoginError.code).toBe('PASSKEY_REQUIRED');
-    expect(pwLoginError.message).toBe('Sign in with your passkey or a recovery code.');
+    expect(pwLogin.status).toBe(401);
+    expect((await body(pwLogin)).error).toEqual({
+      code: 'INVALID_CREDENTIALS',
+      message: 'Invalid email or password',
+    });
     const verifyRes = await req(
       'POST',
       '/api/session/verify',
@@ -267,8 +268,11 @@ describe('passkey opt-in from password account', () => {
       email: 'me@example.com',
       password: 'test-passphrase-2026',
     });
-    expect(resetRes.status).toBe(409);
-    expect((await body(resetRes)).error.code).toBe('PASSKEY_REQUIRED');
+    expect(resetRes.status).toBe(401);
+    expect((await body(resetRes)).error).toEqual({
+      code: 'INVALID_CREDENTIALS',
+      message: 'Invalid email or password',
+    });
     sessionRes = await body(
       await req('GET', '/api/session', undefined, { cookie: setupRes.cookie })
     );
@@ -374,7 +378,37 @@ describe('passkey opt-in from password account', () => {
       code: passwordOnlyCodes[0],
     });
     expect(noPasskey.status).toBe(409);
-    expect((await body(noPasskey)).error.code).toBe('PASSKEY_NOT_CONFIGURED');
+    expect((await body(noPasskey)).error).toEqual({
+      code: 'PASSKEY_NOT_CONFIGURED',
+      message: 'Passkey sign-in failed.',
+    });
+  });
+
+  test('passkey verify reports generic PASSKEY_NOT_CONFIGURED when the account has no credentials', async () => {
+    const { db, req } = setup();
+    const auth = newAuthenticator();
+    const seeded = seedPasskeyAccount(db, auth);
+    const optionsRes = await req('POST', '/api/session/passkey/options', {
+      email: seeded.user.email,
+    });
+    expect(optionsRes.status).toBe(200);
+    const optionsData = (await body(optionsRes)).data;
+    db.query('DELETE FROM webauthn_credentials WHERE user_id = ?').run(seeded.user.id);
+    const assertion = auth.assert({
+      credentialId: seeded.credentialId,
+      challenge: optionsData.publicKey.challenge,
+      rpId: RP_ID,
+      origin: ORIGIN,
+    });
+    const verifyRes = await req('POST', '/api/session/passkey/verify', {
+      challengeId: optionsData.challengeId,
+      response: serializeAssertion(assertion),
+    });
+    expect(verifyRes.status).toBe(409);
+    expect((await verifyRes.json()).error).toEqual({
+      code: 'PASSKEY_NOT_CONFIGURED',
+      message: 'Passkey sign-in failed.',
+    });
   });
 
   test('rate limits: recovery-login 5 failures, passkey-login 10 failures and challenge-issue 30', async () => {
@@ -1072,8 +1106,11 @@ describe('passkey management, step-up and sensitive actions', () => {
       email: 'pk@example.com',
       password: 'test-passphrase-2026',
     });
-    expect(publicReset.status).toBe(409);
-    expect((await body(publicReset)).error.code).toBe('PASSKEY_REQUIRED');
+    expect(publicReset.status).toBe(401);
+    expect((await body(publicReset)).error).toEqual({
+      code: 'INVALID_CREDENTIALS',
+      message: 'Invalid email or password',
+    });
 
     const unauthenticated = await req('POST', '/api/vault/reset/passkey', {});
     expect(unauthenticated.status).toBe(401);

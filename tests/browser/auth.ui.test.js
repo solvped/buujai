@@ -68,7 +68,12 @@ describe('004/010/028 auth — UI acceptance', () => {
     expect(env.$('#login-remember-device')).toBeTruthy();
     expect(env.$('#login-passkey-panel')).toBeTruthy();
     expect(env.$('#login-passkey-button')).toBeTruthy();
+    expect(env.$('#login-passkey-button').className).toBe('btn btn-outline-primary w-100');
+    expect(env.$('#login-passkey-button').classList.contains('btn-primary')).toBe(false);
+    expect(env.$('#login-passkey-button').textContent.trim()).toBe('Sign in with passkey');
     expect(env.$('#login-recovery-link')).toBeTruthy();
+    expect(env.$('#login-recovery-link').className).toBe('btn btn-link btn-sm p-0 mt-2');
+    expect(env.$('#login-recovery-link').textContent.trim()).toBe('Try another way');
     expect(env.$('#login-invite-only')).toBeNull();
     expect(env.$('#login-email').value).toBe('');
     expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
@@ -89,6 +94,7 @@ describe('004/010/028 auth — UI acceptance', () => {
     });
     expect(env.$('#setup-form')).toBeTruthy();
     expect(env.$('#setup-email').value).toBe(EMAIL);
+    expect(env.$('#setup-currency')).toBeNull();
     expect(env.$('#setup-zk-note')).toBeNull();
     expect(env.$('#auth-hero-zk')).toBeNull();
 
@@ -119,13 +125,15 @@ describe('004/010/028 auth — UI acceptance', () => {
     env.click(env.$('#recovery-kit-download'));
     await env.waitFor(() => env.$('#recovery-kit-confirm').disabled === false, { label: 'Continue enabled' });
     env.click(env.$('#recovery-kit-confirm'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'nav user email', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'account menu', timeout: 12000 });
     const setupCall = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/session/setup');
     expect(setupCall).toBeTruthy();
     expect(JSON.parse(setupCall.body).userAgent).toBe(env.window.navigator.userAgent);
     expect(JSON.parse(setupCall.body).invite).toBe(invite.token);
     expect(env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/vault')).toBe(true);
-    expect(env.$('#nav-user-email').textContent.trim()).toBe(EMAIL);
+    expect(env.$('#nav-user-email')).toBeNull();
+    expect(env.$('#nav-user-menu .app-avatar').textContent.trim()).toBe('M');
+    expect(env.$('#app-topbar').textContent).not.toContain(EMAIL);
     await env.waitFor(() => env.$('#report-year'), { label: 'app shell / report view rendered', timeout: 8000 });
     const hash = env.window.location.hash;
     expect(hash === '#/' || hash.indexOf('#/reports/') === 0).toBe(true);
@@ -188,10 +196,42 @@ describe('004/010/028 auth — UI acceptance', () => {
     env.click(env.$('#login-submit'));
     const error = await env.waitFor(() => env.$('#auth-error'), { label: 'auth error', timeout: 3000 });
     expect(error.textContent).toContain('Invalid email or password');
+    expect(env.$('#login-password').value).toBe('wrong-password');
     expect(env.window.location.hash.indexOf('#/login')).toBe(0);
     expect(env.$('#login-form')).toBeTruthy();
     expect(env.$('#recovery-kit-modal')).toBeNull();
   });
+
+  test('empty database login shows generic invalid credentials, not a setup message', async () => {
+    const env = await createEnv({ hash: '#/login', auth: false });
+    fillLogin(env, EMAIL, PASSWORD);
+    env.click(env.$('#login-submit'));
+    const error = await env.waitFor(() => env.$('#auth-error'), { label: 'auth error', timeout: 3000 });
+    expect(error.textContent).toBe('Invalid email or password');
+    expect(env.window.document.body.textContent).not.toContain('Setup is required');
+    expect(env.window.location.hash.indexOf('#/login')).toBe(0);
+    expect(env.$('#setup-form')).toBeNull();
+    expect(env.$('#login-form')).toBeTruthy();
+    expect(env.$('#login-email').value).toBe(EMAIL);
+    expect(env.$('#login-password').value).toBe(PASSWORD);
+  });
+
+  test('a passkey-only account using the password form shows the same generic error', async () => {
+    const db = openDatabase(':memory:');
+    const seeded = await seedPasskeyUser(db, { email: EMAIL });
+    await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD, userId: seeded.userId });
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    fillLogin(env, EMAIL, PASSWORD);
+    env.click(env.$('#login-submit'));
+    const error = await env.waitFor(() => env.$('#auth-error'), { label: 'generic passkey-account error', timeout: 5000 });
+    expect(error.textContent).toBe('Invalid email or password');
+    expect(env.window.location.hash.indexOf('#/login')).toBe(0);
+    expect(env.$('#login-form')).toBeTruthy();
+    expect(env.$('#login-passkey-button')).toBeTruthy();
+    expect(env.$('#login-recovery-link')).toBeTruthy();
+    expect(env.$('#login-email').value).toBe(EMAIL);
+    expect(env.$('#login-password').value).toBe(PASSWORD);
+  }, 15000);
 
   test('a suspended account shows the server error and stays on #/login', async () => {
     const db = await accountDb({ status: 'suspended' });
@@ -216,7 +256,7 @@ describe('004/010/028 auth — UI acceptance', () => {
 
     fillLogin(env, EMAIL, PASSWORD, FIXED_SECRET_KEY);
     env.click(env.$('#login-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'login with secret key', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'login with secret key', timeout: 15000 });
     const body = env.fetchLog
       .filter((f) => f.method === 'GET' && f.url.indexOf('/api/records') === 0)
       .map((f) => f.body || '')
@@ -232,7 +272,7 @@ describe('004/010/028 auth — UI acceptance', () => {
     await seedVault(env, { email: EMAIL, userId: user.id, password: PASSWORD });
     fillLogin(env, EMAIL, PASSWORD, '');
     env.click(env.$('#login-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'remembered device login', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'remembered device login', timeout: 15000 });
     expect(storeFor(env).isReady()).toBe(true);
   }, 30000);
 
@@ -247,9 +287,16 @@ describe('004/010/028 auth — UI acceptance', () => {
     expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(true);
     expect(env.$('#login-remember-device').classList.contains('d-none')).toBe(true);
     expect(env.$('#login-remember-device-group').classList.contains('d-none')).toBe(true);
-    expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(false);
-    expect(env.$('#login-remembered-note').textContent.trim()).toBe(
+    const rememberedNote = env.$('#login-remembered-note');
+    expect(rememberedNote.classList.contains('d-none')).toBe(false);
+    expect(rememberedNote.textContent.trim()).toBe(
       'Secret Key not needed on this remembered device.'
+    );
+    expect(rememberedNote.classList.contains('mb-3')).toBe(true);
+    const loginFormChildren = Array.from(env.$('#login-form').children);
+    expect(loginFormChildren.indexOf(rememberedNote)).toBeGreaterThan(-1);
+    expect(loginFormChildren.indexOf(rememberedNote)).toBeLessThan(
+      loginFormChildren.indexOf(env.$('#login-submit'))
     );
     expect(env.$('#login-invite-only')).toBeNull();
     const sessionState = env.loader.load('util/session').getState();
@@ -258,7 +305,7 @@ describe('004/010/028 auth — UI acceptance', () => {
 
     env.type(env.$('#login-password'), env.password);
     env.click(env.$('#login-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'remembered password login', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'remembered password login', timeout: 15000 });
     expect(env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/session/login')).toBe(true);
     expect(env.$('#auth-error')).toBeNull();
     expect(env.$('#login-form')).toBeNull();
@@ -326,7 +373,7 @@ describe('004/010/028 auth — UI acceptance', () => {
     env.check(env.$('#login-remember-device'), true);
     env.type(env.$('#login-password'), env.password);
     env.click(env.$('#login-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'retry login with Secret Key', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'retry login with Secret Key', timeout: 15000 });
     const hint = JSON.parse(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY));
     expect(hint).toEqual({
       version: 1,
@@ -354,7 +401,7 @@ describe('004/010/028 auth — UI acceptance', () => {
     env.type(env.$('#login-email'), env.email);
     env.type(env.$('#login-password'), env.password);
     env.click(env.$('#login-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'device-key login upgrades hint', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'device-key login upgrades hint', timeout: 15000 });
     const hint = JSON.parse(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY));
     expect(hint).toEqual({
       version: 1,
@@ -402,7 +449,7 @@ describe('004/010/028 auth — UI acceptance', () => {
     expect(env.$('#login-remembered-note').classList.contains('d-none')).toBe(false);
 
     env.click(env.$('#login-passkey-button'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'remembered passkey login', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'remembered passkey login', timeout: 15000 });
     const optCall = env.fetchLog.find((f) => f.url === '/api/session/passkey/options');
     expect(optCall).toBeTruthy();
     expect(JSON.parse(optCall.body)).toEqual({ email: EMAIL });
@@ -423,7 +470,7 @@ describe('004/010/028 auth — UI acceptance', () => {
 
     env.type(env.$('#login-email'), EMAIL);
     env.click(env.$('#login-passkey-button'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'passkey login completes', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'passkey login completes', timeout: 15000 });
     const optCall = env.fetchLog.find((f) => f.url === '/api/session/passkey/options');
     expect(optCall).toBeTruthy();
     expect(JSON.parse(optCall.body)).toEqual({ email: EMAIL });
@@ -444,7 +491,7 @@ describe('004/010/028 auth — UI acceptance', () => {
     expect(env.$('#login-form').classList.contains('d-none')).toBe(true);
     env.type(env.$('#login-recovery-code'), seeded.recoveryCodes[0]);
     env.click(env.$('#login-recovery-submit'));
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'recovery login completes', timeout: 15000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'recovery login completes', timeout: 15000 });
     const call = env.fetchLog.find((f) => f.url === '/api/session/recovery/login');
     expect(call).toBeTruthy();
     expect(JSON.parse(call.body)).toEqual({ code: seeded.recoveryCodes[0] });
@@ -497,7 +544,7 @@ describe('004/010/028 auth — UI acceptance', () => {
     expect(env.$('#login-form')).toBeNull();
   });
 
-  test('while a login submit is in flight the button is disabled with a spinner', async () => {
+  test('while a login submit is in flight only the password button spins', async () => {
     const db = await accountDb();
     const env = await createEnv({ hash: '#/login', db, auth: false });
     fillLogin(env, EMAIL, PASSWORD);
@@ -505,8 +552,20 @@ describe('004/010/028 auth — UI acceptance', () => {
     form.dispatchEvent(new env.window.Event('submit', { bubbles: true, cancelable: true }));
     const submit = env.$('#login-submit');
     expect(submit.disabled).toBe(true);
-    expect(submit.querySelector('.spinner-border')).toBeTruthy();
+    expect(submit.getAttribute('aria-busy')).toBe('true');
+    expect(submit.querySelectorAll('.spinner-border').length).toBe(1);
+    const passkeyButton = env.$('#login-passkey-button');
+    expect(passkeyButton.disabled).toBe(true);
+    expect(passkeyButton.querySelector('.spinner-border')).toBeNull();
+    expect(passkeyButton.textContent.trim()).toBe('Sign in with passkey');
+    expect(passkeyButton.className).toBe('btn btn-outline-primary w-100');
+    expect(env.$('#login-recovery-link').disabled).toBe(true);
+    expect(env.$('#login-email').value).toBe(EMAIL);
+    expect(env.$('#login-password').value).toBe(PASSWORD);
     await confirmRecoveryKit(env);
-    await env.waitFor(() => env.$('#nav-user-email'), { label: 'login completes', timeout: 12000 });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'login completes', timeout: 12000 });
+    expect(env.$('#nav-user-email')).toBeNull();
+    expect(env.$('#nav-user-menu .app-avatar').textContent.trim()).toBe('M');
+    expect(env.$('#app-topbar').textContent).not.toContain(EMAIL);
   }, 30000);
 });

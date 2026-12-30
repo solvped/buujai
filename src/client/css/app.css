@@ -185,6 +185,16 @@ code {
   --bs-btn-active-border-color: var(--buu-accent-hover);
 }
 
+.btn-outline-primary:disabled,
+.btn-outline-primary:disabled:hover,
+.btn-outline-primary:disabled:focus,
+.btn-outline-primary:disabled:active {
+  background-color: transparent;
+  color: var(--buu-accent-strong);
+  border-color: var(--buu-accent-strong);
+  opacity: 0.65;
+}
+
 .btn-secondary,
 .btn-light {
   --bs-btn-color: var(--buu-ink-soft);
@@ -1332,11 +1342,14 @@ code {
 .app-user-button {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  justify-content: center;
+  gap: 0.5rem;
   background-color: var(--buu-surface);
   border: 1px solid var(--buu-border);
   border-radius: var(--buu-radius-control);
-  padding: 0.3rem 0.75rem 0.3rem 0.35rem;
+  padding: 0.3rem;
+  min-width: 44px;
+  min-height: 44px;
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
   color: var(--buu-ink);
   font-weight: 600;
@@ -1354,14 +1367,6 @@ code {
   color: var(--buu-accent-strong);
   font-weight: 700;
   flex: 0 0 auto;
-}
-
-.app-user-email {
-  display: inline-block;
-  max-width: 14rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -2266,10 +2271,6 @@ ul.app-stepper .nav-link.done .badge {
 
   .app-page-title {
     font-size: 1.2rem;
-  }
-
-  .app-user-email {
-    display: none;
   }
 
   .app-user-button {

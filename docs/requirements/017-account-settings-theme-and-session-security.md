@@ -56,6 +56,11 @@
 > export/import; the danger-zone card itself is unchanged. CSV export lives on
 > the Transactions page and CSV import in the existing Import wizard.
 >
+> **Revised by `045-login-passkey-and-account-ui-refinements.md`** — account
+> setup no longer asks for currency (`#setup-currency` removed); new accounts
+> always initialise `account_settings.currency` to `CAD`. The Settings
+> `#currency-select` remains unchanged.
+>
 > **Revised by `046-settings-sections.md`** — Settings is split into two
 > sections (**Account**: `#account-details-card`, `#account-settings-card`,
 > `#appearance-card`, `#data-card`, `#danger-zone-card`; **Security**:

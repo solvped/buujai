@@ -40,6 +40,15 @@
 > `021` also adds persistent password lockout (5 failures → 5 min) for password
 > accounts (migration 7) and `023` adds passkeys as migration 8. Read `023` as
 > authoritative where it differs.
+>
+> **Revised by `045-login-passkey-and-account-ui-refinements.md`** — public
+> password login/reset failures are always the generic
+> `401 INVALID_CREDENTIALS` `Invalid email or password` (no visible
+> `SETUP_REQUIRED`/`PASSKEY_REQUIRED`); the topbar account trigger is
+> avatar-only (`#nav-user-menu .app-avatar`, no `#nav-user-email`); account
+> setup has no currency field and starts in CAD; only the auth action in flight
+> shows a spinner; recovery-code sign-in is behind a subtle `Try another way`
+> link.
 
 ## Summary & motivation
 

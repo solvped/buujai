@@ -210,7 +210,7 @@ describe('POST /api/vault/reset', () => {
     expect(db.query('SELECT COUNT(*) AS c FROM users').get().c).toBe(1);
   });
 
-  test('validates payloads, no-account SETUP_REQUIRED and extra keys', async () => {
+  test('validates payloads, no-account generic invalid credentials and extra keys', async () => {
     {
       const db = openDatabase(':memory:');
       const fetch = createFetchHandler(db);
@@ -221,8 +221,10 @@ describe('POST /api/vault/reset', () => {
           body: JSON.stringify({ email: 'me@example.com', password: PASSWORD }),
         })
       );
-      expect(res.status).toBe(409);
-      expect((await res.json()).error.code).toBe('SETUP_REQUIRED');
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({
+        error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' },
+      });
     }
     const { req } = await setup();
     const cases = [
