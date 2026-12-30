@@ -31,6 +31,10 @@
 > is the scroll container with the bottom-bar clearance as its padding
 > (replaces the phone `.app-shell` bottom padding); `.app-shell--auth` scrolls
 > auth pages; the fixed bottom bar stays flush to the visible viewport.
+> Amended by: `044-mobile-modal-back-month-cells-and-tag-colors.md` — month
+> navigation is triggered from any cell in a month's column/row (not only
+> `button.app-month-link`), and open modals are closed by browser Back without
+> leaving a backdrop.
 
 ## Summary & motivation
 

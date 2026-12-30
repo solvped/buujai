@@ -2936,3 +2936,335 @@ describe('034 empty report series states', () => {
     expect(env.$('.stat-card[data-stat="net"] .display-6').textContent).toContain('10.00');
   });
 });
+
+describe('044 clickable month cells and exact tag doughnut colours', () => {
+  async function seedFilteredYear() {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'groceries', '#198754');
+    const tx = await seedTransaction(db, {
+      occurredOn: YEAR + '-03-05',
+      title: 'REWE',
+      amountMinor: -4210,
+    });
+    await assignTag(db, tx, tag, 'manual');
+    return { db, tag };
+  }
+
+  test('desktop month metric cells navigate to the month while preserving filters', async () => {
+    const { db, tag } = await seedFilteredYear();
+    for (const metric of ['expense', 'income', 'net']) {
+      const env = await createEnv({
+        hash: '#/reports/' + YEAR + '?tags=' + tag + '&untagged=1',
+        db,
+      });
+      await env.waitFor(() => env.$$('th[data-month]').length === 12, {
+        label: 'yearly month table for ' + metric,
+      });
+      env.click(env.$('tr[data-metric="' + metric + '"] td[data-month="3"]'));
+      await env.waitFor(
+        () => env.window.location.hash === '#/reports/' + YEAR + '/03?tags=' + tag + '&untagged=1',
+        { label: 'month navigation from ' + metric + ' cell preserves filter' }
+      );
+      await env.waitFor(
+        () => contextText(env) === 'March ' + YEAR && env.$('#monthly-by-tag-card'),
+        { label: 'monthly view rendered from ' + metric + ' cell' }
+      );
+      expect(env.$('input[data-tag-id="' + tag + '"]').checked).toBe(true);
+      expect(env.$('#filter-untagged').checked).toBe(true);
+    }
+  });
+
+  test('desktop month header cells and empty month cells navigate with filters preserved', async () => {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'groceries', '#198754');
+    const tx = await seedTransaction(db, {
+      occurredOn: YEAR + '-10-05',
+      title: 'October',
+      amountMinor: -1000,
+    });
+    await assignTag(db, tx, tag, 'manual');
+
+    for (const selector of [
+      'th[data-month="2"]',
+      'tr[data-metric="expense"] td[data-month="2"]',
+    ]) {
+      const env = await createEnv({ hash: '#/reports/' + YEAR + '?tags=' + tag, db });
+      await env.waitFor(() => env.$$('th[data-month]').length === 12, {
+        label: 'yearly month table for ' + selector,
+      });
+      env.click(env.$(selector));
+      await env.waitFor(
+        () => env.window.location.hash === '#/reports/' + YEAR + '/02?tags=' + tag,
+        { label: 'empty February navigation from ' + selector }
+      );
+      await env.waitFor(() => contextText(env) === 'February ' + YEAR, {
+        label: 'February monthly context from ' + selector,
+      });
+      expect(env.$('.app-empty-state').textContent).toContain('No transactions in February ' + YEAR + '.');
+      expect(env.$('input[data-tag-id="' + tag + '"]').checked).toBe(true);
+    }
+  });
+
+  test('month table headers and invalid data-month targets do not navigate', async () => {
+    const { db } = await seedFilteredYear();
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$$('th[data-month]').length === 12, { label: 'yearly month table' });
+    const hashBefore = env.window.location.hash;
+
+    env.click(env.$('table.app-month-table thead th:not([data-month])'));
+    env.click(env.$('tr[data-metric="expense"] th[scope="row"]'));
+    const invalid = env.document.createElement('span');
+    invalid.setAttribute('data-month', '99');
+    invalid.textContent = 'invalid';
+    env.$('#months-table-host').appendChild(invalid);
+    env.click(invalid);
+    const missing = env.document.createElement('span');
+    missing.textContent = 'missing';
+    env.$('#months-table-host').appendChild(missing);
+    env.click(missing);
+
+    expect(env.window.location.hash).toBe(hashBefore);
+    expect(contextText(env)).toBe('Overview \u00b7 ' + YEAR);
+    expect(env.$('#months-card table.app-month-table')).toBeTruthy();
+  });
+
+  test('Enter and Space on the month label button navigate once', async () => {
+    const { db } = await seedFilteredYear();
+    for (const key of ['Enter', ' ']) {
+      const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+      await env.waitFor(() => env.$$('th[data-month]').length === 12, { label: 'yearly month table' });
+      const button = env.$('th[data-month="3"] button.app-month-link');
+      button.focus();
+      expect(env.document.activeElement).toBe(button);
+      const event = new env.window.KeyboardEvent('keydown', {
+        key: key,
+        bubbles: true,
+        cancelable: true,
+      });
+      button.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      await env.waitFor(() => env.window.location.hash === '#/reports/' + YEAR + '/03', {
+        label: 'month navigation via ' + (key === ' ' ? 'Space' : key),
+      });
+      await env.waitFor(() => contextText(env) === 'March ' + YEAR, {
+        label: 'March view via ' + (key === ' ' ? 'Space' : key),
+      });
+    }
+  });
+
+  test('desktop month cells highlight the whole month column on hover and clear when leaving', async () => {
+    const { db } = await seedFilteredYear();
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$$('th[data-month]').length === 12, {
+      label: 'yearly month table',
+    });
+    const table = env.$('table.app-month-table');
+    const monthCells = (month) =>
+      env.$$('th[data-month="' + month + '"], td[data-month="' + month + '"]', table);
+    const hover = (node) =>
+      node.dispatchEvent(new env.window.MouseEvent('mouseover', { bubbles: true }));
+    const out = (node, related) =>
+      node.dispatchEvent(
+        new env.window.MouseEvent('mouseout', { bubbles: true, relatedTarget: related || null })
+      );
+
+    expect(monthCells(3).length).toBe(4);
+    hover(env.$('tr[data-metric="expense"] td[data-month="3"]'));
+    for (const cell of monthCells(3)) {
+      expect(cell.classList.contains('app-month-hover')).toBe(true);
+    }
+    expect(env.$$('.app-month-hover').length).toBe(4);
+
+    hover(env.$('th[data-month="3"] button.app-month-link'));
+    expect(env.$$('.app-month-hover').length).toBe(4);
+
+    hover(env.$('tr[data-metric="income"] td[data-month="4"]'));
+    for (const cell of monthCells(3)) {
+      expect(cell.classList.contains('app-month-hover')).toBe(false);
+    }
+    for (const cell of monthCells(4)) {
+      expect(cell.classList.contains('app-month-hover')).toBe(true);
+    }
+    expect(env.$$('.app-month-hover').length).toBe(4);
+
+    hover(env.$('table.app-month-table thead th:not([data-month])'));
+    expect(env.$$('.app-month-hover').length).toBe(0);
+
+    const cell5 = env.$('tr[data-metric="net"] td[data-month="5"]');
+    hover(cell5);
+    expect(env.$$('.app-month-hover').length).toBe(4);
+    out(cell5, null);
+    expect(env.$$('.app-month-hover').length).toBe(0);
+  });
+
+  test('desktop month label focus highlights the column and blur clears it', async () => {
+    const { db } = await seedFilteredYear();
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$$('th[data-month]').length === 12, {
+      label: 'yearly month table',
+    });
+    const table = env.$('table.app-month-table');
+    const button = env.$('th[data-month="3"] button.app-month-link');
+    button.dispatchEvent(new env.window.FocusEvent('focusin', { bubbles: true }));
+    const cells = env.$$('th[data-month="3"], td[data-month="3"]', table);
+    expect(cells.length).toBe(4);
+    for (const cell of cells) {
+      expect(cell.classList.contains('app-month-hover')).toBe(true);
+    }
+    expect(env.$$('.app-month-hover').length).toBe(4);
+    button.dispatchEvent(
+      new env.window.FocusEvent('focusout', { bubbles: true, relatedTarget: null })
+    );
+    expect(env.$$('.app-month-hover').length).toBe(0);
+
+    env.$('table.app-month-table thead th:not([data-month])').dispatchEvent(
+      new env.window.MouseEvent('mouseover', { bubbles: true })
+    );
+    expect(env.$$('.app-month-hover').length).toBe(0);
+  });
+
+  async function seedColourReport(db) {
+    const defs = [
+      ['dup-a', '#f26422', -6000],
+      ['dup-b', '#f26422', -5000],
+      ['gray', '#9aa1ac', -4000],
+      ['ink', '#16181d', -3000],
+      ['mist', '#d1d5db', -2000],
+      ['blue', '#112233', -1000],
+    ];
+    const ids = {};
+    let day = 1;
+    for (const [name, color, amountMinor] of defs) {
+      const tagId = await seedTag(db, name, color);
+      ids[name] = tagId;
+      const tx = await seedTransaction(db, {
+        occurredOn: YEAR + '-03-' + String(day).padStart(2, '0'),
+        title: name + ' purchase',
+        amountMinor: amountMinor,
+      });
+      day += 1;
+      await assignTag(db, tx, tagId, 'manual');
+    }
+    await seedTransaction(db, {
+      occurredOn: YEAR + '-03-20',
+      title: 'Untagged purchase',
+      amountMinor: -500,
+    });
+    return ids;
+  }
+
+  test('yearly By tag doughnut uses exact stored tag colours in light and dark themes', async () => {
+    const db = openDatabase(':memory:');
+    await seedColourReport(db);
+    const env = await createEnv({ hash: '#/reports/' + YEAR, db });
+    await env.waitFor(
+      () => env.$('#by-tag-card #tag-legend button[data-filter-tag]') && activeCharts(env).some((c) => c.type === 'doughnut'),
+      { label: 'yearly By tag doughnut' }
+    );
+    const doughnut = activeCharts(env).find((c) => c.type === 'doughnut');
+    expect(doughnut.data.labels).toEqual(['dup-a', 'dup-b', 'gray', 'ink', 'Others', 'Untagged']);
+    expect(doughnut.data.datasets[0].backgroundColor).toEqual([
+      '#f26422',
+      '#f26422',
+      '#9aa1ac',
+      '#16181d',
+      '#d1d5db',
+      '#9aa1ac',
+    ]);
+    const legendButtons = env.$$('#by-tag-card #tag-legend button[data-filter-tag]');
+    expect(legendButtons.map((b) => b.querySelector('.app-tag-legend-name').textContent.trim())).toEqual([
+      'dup-a',
+      'dup-b',
+      'gray',
+      'ink',
+    ]);
+    const expectedTagColours = ['#f26422', '#f26422', '#9aa1ac', '#16181d'];
+    legendButtons.forEach((button, index) => {
+      expect(button.querySelector('.app-tag-legend-icon').style.backgroundColor).toBe(
+        expectedTagColours[index]
+      );
+    });
+
+    const theme = env.loader.load('util/theme');
+    const updatesBefore = doughnut.updateCount;
+    theme.setPreference('dark');
+    expect(doughnut.destroyed).toBe(false);
+    expect(activeCharts(env).filter((c) => c.type === 'doughnut')).toEqual([doughnut]);
+    expect(doughnut.updateCount).toBeGreaterThan(updatesBefore);
+    expect(doughnut.data.datasets[0].backgroundColor).toEqual([
+      '#f26422',
+      '#f26422',
+      '#9aa1ac',
+      '#16181d',
+      '#4b5260',
+      '#98a2b3',
+    ]);
+  });
+
+  test('monthly By tag doughnut keeps exact colours across Expenses and Income series', async () => {
+    const db = openDatabase(':memory:');
+    const defs = [
+      ['dup-a', '#f26422', -5000, 1000],
+      ['dup-b', '#f26422', -4000, 800],
+      ['gray', '#9aa1ac', -3000, 600],
+      ['blue', '#112233', -2000, 400],
+    ];
+    let day = 1;
+    for (const [name, color, expense, income] of defs) {
+      const tagId = await seedTag(db, name, color);
+      const expenseTx = await seedTransaction(db, {
+        occurredOn: YEAR + '-03-' + String(day++).padStart(2, '0'),
+        title: name + ' expense',
+        amountMinor: expense,
+      });
+      await assignTag(db, expenseTx, tagId, 'manual');
+      const incomeTx = await seedTransaction(db, {
+        occurredOn: YEAR + '-03-' + String(day++).padStart(2, '0'),
+        title: name + ' income',
+        amountMinor: income,
+      });
+      await assignTag(db, incomeTx, tagId, 'manual');
+    }
+    await seedTransaction(db, {
+      occurredOn: YEAR + '-03-20',
+      title: 'Untagged',
+      amountMinor: -500,
+    });
+
+    const env = await createEnv({ hash: '#/reports/' + YEAR + '/03', db });
+    await env.waitFor(
+      () => env.$('#monthly-by-tag-card #tag-legend button[data-filter-tag]') && activeCharts(env).some((c) => c.type === 'doughnut'),
+      { label: 'monthly By tag doughnut' }
+    );
+    const doughnut = activeCharts(env).find((c) => c.type === 'doughnut');
+    expect(doughnut.data.labels).toEqual(['dup-a', 'dup-b', 'gray', 'blue', 'Untagged']);
+    expect(doughnut.data.datasets[0].backgroundColor).toEqual([
+      '#f26422',
+      '#f26422',
+      '#9aa1ac',
+      '#112233',
+      '#9aa1ac',
+    ]);
+    let legendButtons = env.$$('#monthly-by-tag-card #tag-legend button[data-filter-tag]');
+    ['#f26422', '#f26422', '#9aa1ac', '#112233'].forEach((color, index) => {
+      expect(legendButtons[index].querySelector('.app-tag-legend-icon').style.backgroundColor).toBe(color);
+    });
+
+    env.click(env.$('#monthly-by-tag-card [data-tag-series="income"]'));
+    await env.waitFor(
+      () => doughnut.data.labels.length === 4 && doughnut.data.labels[0] === 'dup-a' && doughnut.data.datasets[0].data[0] === 1000,
+      { label: 'monthly income series doughnut' }
+    );
+    expect(doughnut.data.labels).toEqual(['dup-a', 'dup-b', 'gray', 'blue']);
+    expect(doughnut.data.datasets[0].backgroundColor).toEqual([
+      '#f26422',
+      '#f26422',
+      '#9aa1ac',
+      '#112233',
+    ]);
+    legendButtons = env.$$('#monthly-by-tag-card #tag-legend button[data-filter-tag]');
+    ['#f26422', '#f26422', '#9aa1ac', '#112233'].forEach((color, index) => {
+      expect(legendButtons[index].querySelector('.app-tag-legend-icon').style.backgroundColor).toBe(color);
+    });
+  });
+});

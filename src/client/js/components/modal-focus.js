@@ -6,7 +6,7 @@
  * text/select/textarea field in DOM order. Checkbox/radio-only and field-less
  * modals are a no-op.
  */
-define(function () {
+define(['./modal-history'], function (modalHistory) {
   'use strict';
 
   var AUTOFOCUS_ATTRIBUTE = 'data-autofocus';
@@ -130,6 +130,7 @@ define(function () {
    * @returns {{show: Function}|null}
    */
   function show(modal, modalEl) {
+    if (modal && modalEl) modalHistory.attach(modalEl, modal);
     if (modalEl && typeof modalEl.addEventListener === 'function') {
       var onShown = function () {
         if (typeof modalEl.removeEventListener === 'function') {

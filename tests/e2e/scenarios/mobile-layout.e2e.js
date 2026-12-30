@@ -1855,6 +1855,47 @@ export default {
       'phone yearly report has no page horizontal overflow'
     );
 
+    // Hovering a stacked month row highlights the whole row with --buu-surface-hover.
+    const phoneMonthTokens = await tokenColors();
+    await page.locator('#months-card tr[data-month-row="3"] td[data-month="3"]').first().hover();
+    await page.waitForTimeout(120);
+    const phoneMonthHover = await page.evaluate(() => {
+      const row = document.querySelector('#months-card tr[data-month-row="3"]');
+      const cells = row ? Array.from(row.querySelectorAll('th, td')) : [];
+      const read = (el) => (el ? getComputedStyle(el).backgroundColor : null);
+      return {
+        rowClass: row ? row.classList.contains('app-month-hover') : false,
+        rowBg: read(row),
+        cellClasses: cells.map((el) => el.classList.contains('app-month-hover')),
+        cellBgs: cells.map(read),
+        highlightedRows: document.querySelectorAll('#months-card tr.app-month-hover').length,
+      };
+    });
+    assert.ok(phoneMonthHover.rowClass, 'hovered stacked month row has app-month-hover');
+    assert.equal(phoneMonthHover.highlightedRows, 1, 'exactly one stacked month row is highlighted');
+    assert.equal(
+      phoneMonthHover.rowBg,
+      phoneMonthTokens.hover,
+      'hovered stacked month row uses --buu-surface-hover (got ' + phoneMonthHover.rowBg + ')'
+    );
+    assert.equal(phoneMonthHover.cellBgs.length, 4, 'stacked month row has four highlighted cells');
+    phoneMonthHover.cellClasses.forEach((marked, index) => {
+      assert.ok(marked, 'stacked month cell ' + index + ' has app-month-hover');
+    });
+    phoneMonthHover.cellBgs.forEach((bg, index) => {
+      assert.equal(
+        bg,
+        phoneMonthTokens.hover,
+        'stacked month cell ' +
+          index +
+          ' uses --buu-surface-hover on hover (got ' +
+          bg +
+          ')'
+      );
+    });
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(80);
+
     // --- Phase 4: transaction row selection on phone and desktop -----------
     await gotoHash('#/transactions', 'tr[data-transaction-id]');
     const phoneSelect = await page.evaluate(() => {
@@ -2468,6 +2509,46 @@ export default {
     await page.evaluate(() => {
       window.scrollTo(0, 0);
     });
+
+    // Hovering a desktop month column highlights every cell in that column.
+    await ctx.waitFor(page.locator('#months-card table.app-month-table'), 'desktop months table', {
+      timeout: 15000,
+    });
+    const desktopMonthTokens = await tokenColors();
+    await page
+      .locator('#months-card table.app-month-table tr[data-metric="net"] td[data-month="3"]')
+      .first()
+      .hover();
+    await page.waitForTimeout(120);
+    const desktopMonthHover = await page.evaluate(() => {
+      const table = document.querySelector('#months-card table.app-month-table');
+      const cells = table
+        ? Array.from(table.querySelectorAll('th[data-month="3"], td[data-month="3"]'))
+        : [];
+      return {
+        cellClasses: cells.map((el) => el.classList.contains('app-month-hover')),
+        cellBgs: cells.map((el) => getComputedStyle(el).backgroundColor),
+        highlighted: document.querySelectorAll('#months-card .app-month-hover').length,
+      };
+    });
+    assert.equal(desktopMonthHover.cellBgs.length, 4, 'desktop month column has four cells');
+    assert.equal(desktopMonthHover.highlighted, 4, 'all four desktop month cells are highlighted');
+    desktopMonthHover.cellClasses.forEach((marked, index) => {
+      assert.ok(marked, 'desktop month cell ' + index + ' has app-month-hover');
+    });
+    desktopMonthHover.cellBgs.forEach((bg, index) => {
+      assert.equal(
+        bg,
+        desktopMonthTokens.hover,
+        'desktop month cell ' +
+          index +
+          ' uses --buu-surface-hover on hover (got ' +
+          bg +
+          ')'
+      );
+    });
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(80);
 
     // Short phone auth viewport: .app-shell--auth scrolls and footer links remain reachable.
     await state.context.clearCookies();

@@ -182,7 +182,11 @@ function assertAllowedLocalStorage(env) {
     'buujai.activity.v1',
     'buujai.theme.v1',
   ];
-  for (const key of keys) expect(allowed).toContain(key);
+  for (const key of keys) {
+    // Per-account "seen release" marker written when the What's new modal closes.
+    if (/^buujai\.seenRelease\.v1\.\d+$/.test(key)) continue;
+    expect(allowed).toContain(key);
+  }
 }
 
 describe('023 setup stays password-based', () => {

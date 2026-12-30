@@ -577,6 +577,13 @@ code {
   white-space: nowrap;
 }
 
+.app-month-table th[data-month],
+.app-month-table td[data-month],
+.app-month-rows-table tr[data-month-row],
+.app-month-rows-table td {
+  cursor: pointer;
+}
+
 .app-month-table .app-month-link {
   padding: 0;
   font-size: 0.82rem;
@@ -877,6 +884,14 @@ code {
 
 .table-hover > tbody > tr:hover > * {
   --bs-table-bg-state: var(--buu-surface-hover);
+  background-color: var(--buu-surface-hover) !important;
+}
+
+.app-month-table th[data-month].app-month-hover,
+.app-month-table td[data-month].app-month-hover,
+.app-month-rows-table tr[data-month-row].app-month-hover,
+.app-month-rows-table tr[data-month-row].app-month-hover > th,
+.app-month-rows-table tr[data-month-row].app-month-hover > td {
   background-color: var(--buu-surface-hover) !important;
 }
 

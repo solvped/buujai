@@ -3,10 +3,11 @@
  * throttled `POST /api/session/activity` heartbeats, static warning modal with
  * countdown, expiry callback, and cross-tab storage synchronisation.
  */
-define(['../api', '../util/idle', 'bootstrap', 'hbs!templates/idle-warning-modal'], function (
+define(['../api', '../util/idle', 'bootstrap', './modal-history', 'hbs!templates/idle-warning-modal'], function (
   api,
   idleUtil,
   bootstrap,
+  modalHistory,
   warningTpl
 ) {
   'use strict';
@@ -124,6 +125,7 @@ define(['../api', '../util/idle', 'bootstrap', 'hbs!templates/idle-warning-modal
     });
     var stayButton = modalEl.querySelector('#idle-stay-button');
     if (stayButton) stayButton.addEventListener('click', stay);
+    modalHistory.attach(modalEl, modal);
     try {
       modal.show();
     } catch (err) {

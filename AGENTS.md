@@ -536,7 +536,17 @@ Rules:
   `#idle-stay-button` focus) — explicit `[data-autofocus]` wins, otherwise the
   first usable text/select/textarea field in DOM order; checkbox/radio-only
   modals (transaction tags editor, recovery kit, bulk tags modal) and field-less
-  modals are a no-op. **Import-only tag rules & bulk tagging (`037`):** tagging
+  modals are a no-op. **Modal Back button (`044`):** `modal-focus.js#show`
+  also calls `components/modal-history.js#attach(modalEl, modal)` before
+  `modal.show()` (and `components/idle.js` calls `attach` before its direct
+  `modal.show()`), pushing a same-URL `__buujaiModal` history sentinel;
+  browser/system Back closes a dismissible modal and keeps the current route,
+  closing a modal via its own controls pops the sentinel without navigating,
+  static-backdrop modals (`data-bs-backdrop="static"`) refuse Back, and any
+  `hashchange` cleanup hides open modals and removes leftover
+  `.modal-backdrop`/`body.modal-open`. No modal call site should bypass
+  `modal-focus.show` without calling `modalHistory.attach`. **Import-only tag
+  rules & bulk tagging (`037`):** tagging
   rules are evaluated **only during CSV import** — creating/editing/deleting/
   enabling/reordering rules and merging tags never touch existing transactions,
   and there is no re-apply button, reapply dialog, or rule re-evaluation on
@@ -596,7 +606,11 @@ Rules:
   the top 6 tags), the doughnut always stays grouped 4 + Others + Untagged, and
   clicking a doughnut slice
   performs the same tag/untagged filter toggle (or Others expand/collapse) as
-  the legend. **Report live updates (`016`):**
+  the legend. Tag doughnut slices use the stored tag colour **verbatim** in
+  both themes (including tags with identical or palette-matching colours —
+  `chart.js` must not `paletteRoleOf` tag slices; `044`); only the synthetic
+  `Others`/`Untagged` slices use the theme palette roles via an explicit slice
+  `role`. **Report live updates (`016`):**
   filter/year/month/tag/legend/series/range/pagination changes update in place
   — the filter card, open Tags dropdown (`data-bs-auto-close="outside"`),
   `#reports-modals` and scroll position persist; only `#reports-content` is
@@ -679,7 +693,11 @@ Rules:
   `months[].shortLabel` on mobile) replaces `partials/month-table.hbs` inside
   `#months-table-host`, swapped in place on breakpoint change, one orientation
   in the DOM at a time; both layouts show `Expenses`, `Income`, `Net` only
-  (`Count` removed by `038`). **Sessions** show a friendly browser label
+  (`Count` removed by `038`). Any cell in a month's column (`th[data-month]`/
+  `td[data-month]` in the transposed table) and any cell/row in a stacked month
+  row (`tr[data-month-row]`, cells carry `data-month`) opens that month via
+  the `wireMonths` delegated click handler, in addition to the label button
+  (`044`). **Sessions** show a friendly browser label
   (`util/browser-label.js#browserLabel`, e.g. `Chrome on Android`; full
   user-agent in `title` and modals). **Breakpoints in JS** use
   `js/util/viewport.js` (`matchMedia` only: `PHONE_QUERY = '(max-width:

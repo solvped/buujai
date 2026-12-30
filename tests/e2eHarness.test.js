@@ -37,6 +37,7 @@ const VALID_IDS = [
   'data-export-import',
   'layout-shell',
   'mobile-layout',
+  'mobile-modal-back',
   'modal-autofocus',
   'passkey-passwordless-login',
   'passkey-recovery-step-up',

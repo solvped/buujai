@@ -1576,3 +1576,167 @@ describe('043 mobile toolbar, import mapping and backup modal', () => {
     await env.waitFor(() => env.$('#backup-import-modal') === null, { label: 'phone modal closed' });
   });
 });
+
+describe('044 clickable stacked month rows and cells', () => {
+  async function seedMonthDb() {
+    const db = openDatabase(':memory:');
+    const tag = await seedTag(db, 'groceries', '#198754');
+    const tx = await seedTransaction(db, {
+      occurredOn: YEAR + '-03-05',
+      title: 'March groceries',
+      amountMinor: -4210,
+    });
+    await assignTag(db, tx, tag, 'manual');
+    return { db, tag };
+  }
+
+  test('clicking any stacked month cell or row header navigates to that month with filters preserved', async () => {
+    const { db, tag } = await seedMonthDb();
+    const targets = ['th', 'td-0', 'td-1', 'td-2', 'button'];
+    for (const target of targets) {
+      const env = await createEnv({ width: 390, hash: '#/reports/' + YEAR + '?tags=' + tag, db });
+      await env.waitFor(
+        () => env.$('#months-card table.app-month-rows-table') && env.$$('tr[data-month-row]').length === 12,
+        { label: 'stacked month rows for ' + target }
+      );
+      const row = env.$('tr[data-month-row="3"]');
+      let clickTarget;
+      if (target === 'th') clickTarget = row.querySelector('th[scope="row"]');
+      else if (target === 'button') clickTarget = row.querySelector('button.app-month-link');
+      else clickTarget = row.querySelectorAll('td')[Number(target.slice(3))];
+
+      env.click(clickTarget);
+      await env.waitFor(
+        () => env.window.location.hash === '#/reports/' + YEAR + '/03?tags=' + tag,
+        { label: 'stacked month navigation from ' + target }
+      );
+      await env.waitFor(() => env.$('#report-context').textContent.trim() === 'March ' + YEAR, {
+        label: 'March monthly view from ' + target,
+      });
+      expect(env.$('input[data-tag-id="' + tag + '"]').checked).toBe(true);
+    }
+  });
+
+  test('breakpoint swaps keep month clicks working in both orientations without duplicate navigation', async () => {
+    const { db, tag } = await seedMonthDb();
+    const phoneEnv = await createEnv({ width: 390, hash: '#/reports/' + YEAR + '?tags=' + tag, db });
+    await phoneEnv.waitFor(() => phoneEnv.$('#months-card table.app-month-rows-table'), {
+      label: 'stacked month rows',
+    });
+    const host = phoneEnv.$('#months-table-host');
+    phoneEnv.setViewportWidth(1024);
+    await phoneEnv.waitFor(() => phoneEnv.$('#months-card table.app-month-table'), {
+      label: 'transposed month table after resize',
+    });
+    expect(phoneEnv.$('#months-table-host')).toBe(host);
+    phoneEnv.setViewportWidth(390);
+    await phoneEnv.waitFor(() => phoneEnv.$('#months-table-host table.app-month-rows-table'), {
+      label: 'stacked month rows after resize back',
+    });
+    phoneEnv.click(phoneEnv.$('tr[data-month-row="3"] td[data-month="3"]'));
+    await phoneEnv.waitFor(
+      () => phoneEnv.window.location.hash === '#/reports/' + YEAR + '/03?tags=' + tag &&
+        phoneEnv.$('#report-context').textContent.trim() === 'March ' + YEAR,
+      { label: 'navigate from stacked cell after swaps' }
+    );
+
+    const desktopEnv = await createEnv({ width: 390, hash: '#/reports/' + YEAR + '?tags=' + tag, db });
+    await desktopEnv.waitFor(() => desktopEnv.$('#months-card table.app-month-rows-table'), {
+      label: 'stacked month rows before desktop swap',
+    });
+    desktopEnv.setViewportWidth(1024);
+    await desktopEnv.waitFor(() => desktopEnv.$('#months-card table.app-month-table'), {
+      label: 'transposed month table',
+    });
+    desktopEnv.click(desktopEnv.$('tr[data-metric="net"] td[data-month="3"]'));
+    await desktopEnv.waitFor(
+      () => desktopEnv.window.location.hash === '#/reports/' + YEAR + '/03?tags=' + tag &&
+        desktopEnv.$('#report-context').textContent.trim() === 'March ' + YEAR,
+      { label: 'navigate from transposed cell after swap' }
+    );
+  });
+
+  test('stacked month rows highlight the whole row on hover and clear on leave or swap', async () => {
+    const { db } = await seedMonthDb();
+    const env = await createEnv({ width: 390, hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$('#months-card table.app-month-rows-table'), {
+      label: 'stacked month rows',
+    });
+    const host = env.$('#months-table-host');
+    const row = env.$('tr[data-month-row="3"]');
+    const hover = (node) =>
+      node.dispatchEvent(new env.window.MouseEvent('mouseover', { bubbles: true }));
+    const out = (node, related) =>
+      node.dispatchEvent(
+        new env.window.MouseEvent('mouseout', { bubbles: true, relatedTarget: related || null })
+      );
+
+    hover(row.querySelector('td[data-month="3"]'));
+    expect(env.$$('tr.app-month-hover').length).toBe(1);
+    expect(row.classList.contains('app-month-hover')).toBe(true);
+    expect(row.querySelectorAll('.app-month-hover').length).toBe(4);
+    expect(row.querySelector('th[scope="row"]').classList.contains('app-month-hover')).toBe(true);
+    expect(row.querySelectorAll('td.app-month-hover').length).toBe(3);
+
+    hover(env.$('tr[data-month-row="4"] td'));
+    expect(env.$$('tr.app-month-hover').length).toBe(1);
+    expect(row.classList.contains('app-month-hover')).toBe(false);
+    expect(env.$('tr[data-month-row="4"]').classList.contains('app-month-hover')).toBe(true);
+
+    hover(env.$('#months-card table.app-month-rows-table thead th'));
+    expect(env.$$('.app-month-hover').length).toBe(0);
+
+    const cell3 = env.$('tr[data-month-row="3"] td[data-month="3"]');
+    hover(cell3);
+    expect(env.$$('tr.app-month-hover').length).toBe(1);
+    out(cell3, null);
+    expect(env.$$('.app-month-hover').length).toBe(0);
+
+    hover(cell3);
+    expect(env.$$('.app-month-hover').length).toBe(5);
+    expect(env.$$('tr.app-month-hover').length).toBe(1);
+    env.setViewportWidth(1024);
+    await env.waitFor(() => env.$('#months-card table.app-month-table'), {
+      label: 'transposed month table after swap',
+    });
+    expect(env.$$('.app-month-hover').length).toBe(0);
+    expect(host.querySelectorAll('.app-month-hover').length).toBe(0);
+  });
+
+  test('stacked month label focus highlights the row and blur clears it', async () => {
+    const { db } = await seedMonthDb();
+    const env = await createEnv({ width: 390, hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$('#months-card table.app-month-rows-table'), {
+      label: 'stacked month rows',
+    });
+    const row = env.$('tr[data-month-row="3"]');
+    const button = row.querySelector('button.app-month-link');
+    button.dispatchEvent(new env.window.FocusEvent('focusin', { bubbles: true }));
+    expect(row.classList.contains('app-month-hover')).toBe(true);
+    expect(row.querySelectorAll('.app-month-hover').length).toBe(4);
+    button.dispatchEvent(
+      new env.window.FocusEvent('focusout', { bubbles: true, relatedTarget: null })
+    );
+    expect(env.$$('.app-month-hover').length).toBe(0);
+  });
+
+  test('stacked month table headers and invalid data-month targets do not navigate', async () => {
+    const { db } = await seedMonthDb();
+    const env = await createEnv({ width: 390, hash: '#/reports/' + YEAR, db });
+    await env.waitFor(() => env.$('#months-card table.app-month-rows-table'), {
+      label: 'stacked month rows',
+    });
+    const hashBefore = env.window.location.hash;
+    for (const th of env.$$('#months-card table.app-month-rows-table thead th')) {
+      env.click(th);
+      expect(env.window.location.hash).toBe(hashBefore);
+    }
+    const invalid = env.document.createElement('span');
+    invalid.setAttribute('data-month', '0');
+    invalid.textContent = 'invalid';
+    env.$('tr[data-month-row="3"] td').appendChild(invalid);
+    env.click(invalid);
+    expect(env.window.location.hash).toBe(hashBefore);
+    expect(env.$('#report-context').textContent.trim()).toBe('Overview \u00b7 ' + YEAR);
+  });
+});

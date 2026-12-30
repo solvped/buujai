@@ -113,17 +113,40 @@ function installGlobals(win) {
  * @param {Window} win
  */
 function createBootstrapStub(win) {
+  /** @type {Set<object>} */
+  const shownModals = new Set();
   function Modal(el) {
     this.el = el;
     this.shown = false;
+    this.backdrop = null;
   }
   Modal.prototype.show = function () {
     this.shown = true;
     this.el.classList.add('show');
+    if (!this.backdrop) {
+      const doc = win.document;
+      if (doc && doc.body) {
+        const backdrop = doc.createElement('div');
+        backdrop.className = 'modal-backdrop fade show';
+        doc.body.appendChild(backdrop);
+        this.backdrop = backdrop;
+        doc.body.classList.add('modal-open');
+      }
+    }
+    shownModals.add(this);
   };
   Modal.prototype.hide = function () {
     this.shown = false;
     this.el.classList.remove('show');
+    if (this.backdrop && this.backdrop.parentNode) {
+      this.backdrop.parentNode.removeChild(this.backdrop);
+    }
+    this.backdrop = null;
+    shownModals.delete(this);
+    const doc = win.document;
+    if (shownModals.size === 0 && doc && doc.body) {
+      doc.body.classList.remove('modal-open');
+    }
     this.el.dispatchEvent(new win.Event('hidden.bs.modal'));
   };
 
@@ -510,6 +533,20 @@ function disposeEnv(env) {
     /* ignore */
   }
   try {
+    // Each env owns a fresh Window/history; clear any modal sentinel state
+    // before aborting deferred tasks (hashchange/popstate) on the old window.
+    if (
+      env.window &&
+      env.window.history &&
+      typeof env.window.history.replaceState === 'function' &&
+      env.window.location
+    ) {
+      env.window.history.replaceState(null, '', env.window.location.href);
+    }
+  } catch {
+    /* ignore */
+  }
+  try {
     if (env.window && env.window.happyDOM) env.window.happyDOM.abort();
   } catch {
     /* ignore */
@@ -879,6 +916,16 @@ export async function createEnv(opts) {
   }
 
   /**
+   * Simulate browser Back through happy-dom's history (same `popstate` path a
+   * real browser fires), then let deferred `hashchange` events run.
+   * @param {number} [waitMs]
+   */
+  async function back(waitMs) {
+    win.history.back();
+    await sleep(waitMs === undefined ? 30 : waitMs);
+  }
+
+  /**
    * Poll until `predicate()` is truthy, throwing on timeout.
    * @template T
    * @param {() => T} predicate
@@ -961,6 +1008,7 @@ export async function createEnv(opts) {
     type: type,
     check: check,
     goto: goto,
+    back: back,
     waitFor: waitFor,
     settle: settle,
     setViewportWidth: setViewportWidth,

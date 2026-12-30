@@ -14,6 +14,15 @@ define(['./money'], function (money) {
   var OTHER_COLOR = '#d1d5db';
   var UNTAGGED_COLOR = '#9aa1ac';
 
+  /**
+   * Resolve a tag row's exact stored colour with a fallback for legacy rows.
+   * @param {object} row
+   * @returns {string}
+   */
+  function tagColor(row) {
+    return (row && row.color) || UNTAGGED_COLOR;
+  }
+
   /** @param {unknown} series @returns {'expense'|'income'} */
   function normalizeSeries(series) {
     return series === 'income' ? 'income' : 'expense';
@@ -69,7 +78,8 @@ define(['./money'], function (money) {
    * @returns {{tags: Array<object>, showOthers: boolean, showCollapse: boolean,
    *   others: {valueDisplay: string},
    *   untagged: {show: boolean, transactionCount: number, valueDisplay: string, active: boolean},
-   *   total: number, slices: Array<{label: string, value: number, color: string, meta: object}>}}
+   *   total: number, slices: Array<{label: string, value: number, color: string,
+   *   role?: string, meta: object}>}}
    */
   function buildLegend(rows, untagged, opts) {
     var options = opts || {};
@@ -137,7 +147,7 @@ define(['./money'], function (money) {
       slices.push({
         label: row.name,
         value: value,
-        color: row.color || UNTAGGED_COLOR,
+        color: tagColor(row),
         meta: { kind: 'tag', tagId: row.tagId },
       });
     });
@@ -146,6 +156,7 @@ define(['./money'], function (money) {
         label: 'Others',
         value: hiddenSum,
         color: OTHER_COLOR,
+        role: 'other',
         meta: { kind: 'others' },
       });
     }
@@ -154,6 +165,7 @@ define(['./money'], function (money) {
         label: 'Untagged',
         value: untaggedValue,
         color: UNTAGGED_COLOR,
+        role: 'untagged',
         meta: { kind: 'untagged' },
       });
     }
@@ -163,7 +175,7 @@ define(['./money'], function (money) {
         return {
           tagId: row.tagId,
           name: row.name,
-          color: row.color,
+          color: tagColor(row),
           valueDisplay: formatValue(seriesValue(row, series), series, currency),
           active: activeTags.length === 1 && activeTags[0] === row.tagId && !filter.untagged,
         };

@@ -95,12 +95,14 @@ describe('007.1/018 tag legend view-model helpers', () => {
       label: 'Others',
       value: 2000,
       color: '#d1d5db',
+      role: 'other',
       meta: { kind: 'others' },
     });
     expect(expense.slices[5]).toEqual({
       label: 'Untagged',
       value: 500,
       color: '#9aa1ac',
+      role: 'untagged',
       meta: { kind: 'untagged' },
     });
     expect(expense.slices[0].meta).toEqual({ kind: 'tag', tagId: 6 });

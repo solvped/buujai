@@ -586,12 +586,16 @@ define(['chart', '../util/money', '../util/theme'], function (Chart, money, them
     var items;
     if (Array.isArray(opts.slices)) {
       items = opts.slices.map(function (slice) {
-        var rawColor = slice.color || palette.untagged;
-        var role = paletteRoleOf(rawColor);
+        var color =
+          slice.role && palette[slice.role]
+            ? palette[slice.role]
+            : typeof slice.color === 'string' && slice.color
+              ? slice.color
+              : palette.untagged;
         return {
           label: slice.label,
           value: slice.value,
-          color: role ? palette[role] : rawColor,
+          color: color,
           meta: slice.meta,
         };
       });

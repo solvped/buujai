@@ -92,6 +92,10 @@ define([
   var regionEnterTimer = null;
   /** @type {(() => void)|null} */
   var monthsViewportUnsubscribe = null;
+  /** @type {WeakSet<Element>|null} */
+  var wiredMonthHosts = typeof WeakSet === 'function' ? new WeakSet() : null;
+  /** @type {{host: Element, month: number}|null} */
+  var monthHover = null;
 
   /** @param {unknown} value @returns {string} */
   function escapeHtml(value) {
@@ -215,6 +219,7 @@ define([
   }
 
   function unmount() {
+    clearMonthHover();
     clearPulseTimers();
     destroyCharts();
     if (typeof monthsViewportUnsubscribe === 'function') {
@@ -727,11 +732,13 @@ define([
   // -------------------------------------------------------------------------
 
   function renderLoading() {
+    clearMonthHover();
     if (!el) return;
     el.innerHTML = '<div class="text-center py-5"><span class="spinner-border" role="status"></span></div>';
   }
 
   function renderError(err) {
+    clearMonthHover();
     if (!el) return;
     clearPulseTimers();
     destroyCharts();
@@ -744,6 +751,7 @@ define([
   }
 
   function renderShell() {
+    clearMonthHover();
     if (!el) return;
     var data = currentData();
     if (!data) {
@@ -1054,6 +1062,7 @@ define([
     ) {
       return;
     }
+    clearMonthHover();
     host.innerHTML = monthsTableTemplate(monthsView(state.yearly));
     wireMonths();
   }
@@ -1069,6 +1078,7 @@ define([
     var next = holder.firstElementChild;
     if (!next) return;
     if (existing && existing.innerHTML === next.innerHTML) return;
+    clearMonthHover();
     if (existing) existing.parentNode.replaceChild(next, existing);
     else host.appendChild(next);
     pulse(next);
@@ -1649,24 +1659,119 @@ define([
     });
   }
 
+  function parseMonthValue(value) {
+    var month = Number(value);
+    if (!Number.isInteger(month) || month < 1 || month > 12) return null;
+    return month;
+  }
+
+  function goToMonth(month) {
+    if (month === null) return;
+    state.month = month;
+    state.tagsExpanded = false;
+    state.page.offset = 0;
+    navigate();
+  }
+
+  function monthFromClickTarget(target) {
+    if (!target || typeof target.closest !== 'function') return null;
+    var cell = target.closest('[data-month]');
+    if (cell) return parseMonthValue(cell.getAttribute('data-month'));
+    var row = target.closest('tr[data-month-row]');
+    if (row) return parseMonthValue(row.getAttribute('data-month-row'));
+    return null;
+  }
+
+  function clearMonthHover() {
+    if (monthHover && monthHover.host) {
+      var marked = monthHover.host.querySelectorAll('.app-month-hover');
+      Array.prototype.forEach.call(marked, function (node) {
+        node.classList.remove('app-month-hover');
+      });
+    }
+    monthHover = null;
+  }
+
+  function applyMonthHover(host, month) {
+    if (month === null) {
+      clearMonthHover();
+      return;
+    }
+    if (monthHover && monthHover.host === host && monthHover.month === month) return;
+    clearMonthHover();
+    var table = host.querySelector('table.app-month-table');
+    if (table) {
+      var cells = table.querySelectorAll(
+        'th[data-month="' + month + '"], td[data-month="' + month + '"]'
+      );
+      if (!cells.length) return;
+      Array.prototype.forEach.call(cells, function (cell) {
+        cell.classList.add('app-month-hover');
+      });
+      monthHover = { host: host, month: month };
+      return;
+    }
+    var rows = host.querySelector('table.app-month-rows-table');
+    if (!rows) return;
+    var row = rows.querySelector('tr[data-month-row="' + month + '"]');
+    if (!row) return;
+    row.classList.add('app-month-hover');
+    Array.prototype.forEach.call(row.querySelectorAll('th, td'), function (cell) {
+      cell.classList.add('app-month-hover');
+    });
+    monthHover = { host: host, month: month };
+  }
+
+  function isMousePointerEvent(event) {
+    if (!event) return true;
+    if (typeof event.pointerType === 'string' && event.pointerType !== 'mouse') return false;
+    if (event.sourceCapabilities && event.sourceCapabilities.firesTouchEvents) return false;
+    return true;
+  }
+
   function wireMonths() {
     if (!el) return;
-    Array.prototype.forEach.call(el.querySelectorAll('.app-month-link[data-month]'), function (button) {
-      function go() {
-        var month = Number(button.getAttribute('data-month'));
-        if (!Number.isInteger(month) || month < 1 || month > 12) return;
-        state.month = month;
-        state.tagsExpanded = false;
-        state.page.offset = 0;
-        navigate();
-      }
-      button.addEventListener('click', go);
-      button.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          go();
-        }
-      });
+    var host = el.querySelector('#months-table-host');
+    if (!host) host = el.querySelector('table.app-month-table, table.app-month-rows-table');
+    if (!host) return;
+    if (wiredMonthHosts) {
+      if (wiredMonthHosts.has(host)) return;
+      wiredMonthHosts.add(host);
+    } else {
+      if (host.__buujaiMonthsWired) return;
+      host.__buujaiMonthsWired = true;
+    }
+    host.addEventListener('click', function (event) {
+      var month = monthFromClickTarget(event && event.target);
+      if (month !== null) goToMonth(month);
+    });
+    host.addEventListener('keydown', function (event) {
+      var target = event && event.target;
+      if (!target || typeof target.closest !== 'function') return;
+      var button = target.closest('button.app-month-link[data-month]');
+      if (!button) return;
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      var month = parseMonthValue(button.getAttribute('data-month'));
+      if (month !== null) goToMonth(month);
+    });
+    host.addEventListener('mouseover', function (event) {
+      if (!isMousePointerEvent(event)) return;
+      applyMonthHover(host, monthFromClickTarget(event && event.target));
+    });
+    host.addEventListener('mouseout', function (event) {
+      if (!isMousePointerEvent(event)) return;
+      var related = event && event.relatedTarget;
+      if (related && host.contains(related)) return;
+      clearMonthHover();
+    });
+    host.addEventListener('focusin', function (event) {
+      applyMonthHover(host, monthFromClickTarget(event && event.target));
+    });
+    host.addEventListener('focusout', function (event) {
+      var related = event && event.relatedTarget;
+      if (related && host.contains(related)) return;
+      clearMonthHover();
     });
   }
 
