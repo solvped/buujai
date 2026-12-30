@@ -383,7 +383,7 @@ define(
       } catch (err) {
         cleanup = Promise.resolve(false);
       }
-      cleanup
+      void cleanup
         .catch(function () {
           return false;
         })
