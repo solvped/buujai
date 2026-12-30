@@ -337,6 +337,11 @@ Rules:
 - **JavaScript built-ins.** Use `Number.parseInt`, `Number.parseFloat`,
   `Number.isNaN`, and `Number.NaN` instead of the global `parseInt`,
   `parseFloat`, `isNaN`, and `NaN`.
+- **Regex.** Prefer linear string operations (loops, `split`/`join`, `indexOf`,
+  `startsWith`/`endsWith`) over regular expressions. If a regex is needed, keep
+  it simple and linear-time: avoid nested/overlapping quantifiers and unanchored
+  quantifiers before `$` (e.g. `/\/+$/`, `/=+$/`,
+  `/^[^\s@]+@[^\s@]+\.[^\s@]+$/`).
 - Validate all input at the API boundary; never trust client payloads. Return
   `422` for invalid payloads and `400` for malformed requests. JSON bodies are
   streamed with a per-route byte cap (16 KiB default, 1.5 MiB for record PUT,

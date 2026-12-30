@@ -127,7 +127,7 @@ define(function () {
    * @returns {string}
    */
   function codeLabel(code) {
-    return String(code || '').replace(/_/g, ' ');
+    return String(code || '').split('_').join(' ');
   }
 
   /**
