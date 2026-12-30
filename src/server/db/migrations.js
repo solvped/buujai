@@ -521,6 +521,42 @@ function accountQuotaUp(db) {
   ).run();
 }
 
+/**
+ * 049 trusted-device-registry: account-owned trusted devices and session
+ * associations. Every pre-migration session is invalidated so old cookies
+ * require a fresh sign-in and no session is guessed into a device association.
+ * @param {import('bun:sqlite').Database} db
+ */
+function trustedDeviceRegistryUp(db) {
+  db.run(`
+    CREATE TABLE IF NOT EXISTS trusted_devices (
+      user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      device_id    TEXT    NOT NULL,
+      user_agent   TEXT    NOT NULL,
+      created_at   TEXT    NOT NULL,
+      last_seen_at TEXT    NOT NULL,
+      revoked_at   TEXT,
+      PRIMARY KEY (user_id, device_id)
+    );
+  `);
+  db.run(
+    'CREATE INDEX IF NOT EXISTS idx_trusted_devices_owner_status ON trusted_devices(user_id, revoked_at, last_seen_at);'
+  );
+
+  const sessionColumns = columnsOf(db, 'sessions');
+  if (!sessionColumns.includes('trusted_device_id')) {
+    db.run('ALTER TABLE sessions ADD COLUMN trusted_device_id TEXT');
+  }
+  db.run(
+    'CREATE INDEX IF NOT EXISTS idx_sessions_owner_device ON sessions(user_id, trusted_device_id);'
+  );
+
+  const now = new Date().toISOString();
+  db.query(
+    'UPDATE sessions SET revoked_at = ?, revoked_forget = 0, trusted_device_id = NULL'
+  ).run(now);
+}
+
 /** @type {Array<{version: number, name: string, up: (db: import('bun:sqlite').Database) => ({vacuum?: boolean}|void)}>} */
 export const MIGRATIONS = [
   { version: 1, name: 'baseline', up: baselineUp },
@@ -533,6 +569,7 @@ export const MIGRATIONS = [
   { version: 8, name: 'passkeys', up: passkeysUp },
   { version: 9, name: 'multi-account', up: multiAccountUp },
   { version: 10, name: 'account-quota', up: accountQuotaUp },
+  { version: 11, name: 'trusted-device-registry', up: trustedDeviceRegistryUp },
 ];
 
 /** Latest migration version known to this app. */

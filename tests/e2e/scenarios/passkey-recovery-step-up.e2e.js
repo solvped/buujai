@@ -317,32 +317,16 @@ export default {
     passkeyPhase = false;
 
     // Forget this device so password sign-in requires the Secret Key too.
-    await ctx.waitFor(page.locator('#forget-device-button'), 'forget device button', { timeout: 10000 });
-    await ctx.waitFor(
-      () => {
-        const button = document.querySelector('#forget-device-button');
-        return !!button && !button.disabled;
-      },
-      'forget device enabled after revert',
-      { timeout: 10000 }
-    );
-    await page.click('#forget-device-button');
+    const forgetSelector = '#trusted-devices-table tr[data-current="true"] [data-action="forget-device"]';
+    await ctx.waitFor(page.locator(forgetSelector), 'forget device button', { timeout: 10000 });
+    await page.click(forgetSelector);
     await ctx.waitFor(page.locator('#forget-device-modal'), 'forget device modal', { timeout: 5000 });
     await page.click('#forget-device-confirm');
     await ctx.waitFor(
-      () => localStorage.getItem('buujai.trustedDevice.v2') === null,
+      () => localStorage.getItem('buujai.trustedDevice.v3') === null,
       'device marker cleared after revert',
       { timeout: 10000 }
     );
-    await ctx.waitFor(
-      () => !document.querySelector('#forget-device-modal'),
-      'forget device modal closed after revert',
-      { timeout: 5000 }
-    );
-
-    // Logout -> email/password login form -> password + Secret Key unlock works.
-    await page.click('#nav-user-menu');
-    await page.click('#logout-button');
     await ctx.waitFor(page.locator('#login-form'), 'password login form after revert', {
       timeout: 15000,
     });

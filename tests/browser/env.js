@@ -25,6 +25,7 @@ import {
   migrationPending,
   readVaultRow,
   writeFixtureDeviceKey,
+  seedTrustedDeviceRow,
   clientCrypto,
 } from './crypto-fixtures.js';
 
@@ -283,6 +284,9 @@ function createFakeDeviceStore(storage, opts) {
   const supported = !(opts && opts.supported === false);
   const profile = storage ? profileForStorage(storage) : new Map();
   const fingerprintRe = /^[0-9a-f]{64}$/;
+  let failSave = false;
+  let failClear = false;
+  let failLoad = false;
 
   function removeStoredHint() {
     if (!storage) return;
@@ -346,11 +350,26 @@ function createFakeDeviceStore(storage, opts) {
       removeStoredHint();
       return null;
     }
-    return { version: parsed.version, vaultFingerprint: parsed.vaultFingerprint };
+    return {
+      version: parsed.version,
+      deviceId: parsed.deviceId,
+      vaultFingerprint: parsed.vaultFingerprint,
+    };
   }
 
   function hasMarker() {
     return getMarker() !== null;
+  }
+
+  function hasLegacyMarker() {
+    if (!storage) return false;
+    try {
+      if (storage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY)) return true;
+      if (storage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)) return true;
+    } catch {
+      return false;
+    }
+    return false;
   }
 
   function getRememberedAccount() {
@@ -387,39 +406,45 @@ function createFakeDeviceStore(storage, opts) {
   }
 
   function clear() {
+    if (failClear) return Promise.resolve(false);
+    let ok = true;
     if (storage) {
-      try {
-        storage.removeItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
-      } catch {
-        /* ignore */
+      const keys = [
+        clientCrypto.TRUSTED_DEVICE_STORAGE_KEY,
+        clientCrypto.LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY,
+        clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY,
+        clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY,
+      ];
+      for (const key of keys) {
+        try {
+          storage.removeItem(key);
+        } catch {
+          ok = false;
+        }
       }
-      try {
-        storage.removeItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
-      } catch {
-        /* ignore */
-      }
-      removeStoredHint();
     }
     profile.delete('vault');
-    return Promise.resolve();
+    return Promise.resolve(ok);
   }
 
-  function save(dekKey, vaultFingerprint, email) {
-    if (!supported) return Promise.resolve(false);
+  function save(dekKey, vaultFingerprint, deviceId, email) {
+    if (!supported || failSave) return Promise.resolve(false);
     if (!isValidFakeDekKey(dekKey)) return Promise.resolve(false);
     if (typeof vaultFingerprint !== 'string' || !fingerprintRe.test(vaultFingerprint)) {
       return Promise.resolve(false);
     }
+    if (!clientCrypto.isValidDeviceId(deviceId)) return Promise.resolve(false);
     if (!storage) return Promise.resolve(false);
     profile.set('vault', {
-      version: 2,
+      version: 3,
+      deviceId: deviceId,
       vaultFingerprint: vaultFingerprint,
       dekKey: dekKey,
     });
     try {
       storage.setItem(
         clientCrypto.TRUSTED_DEVICE_STORAGE_KEY,
-        JSON.stringify({ version: 2, vaultFingerprint: vaultFingerprint })
+        JSON.stringify({ version: 3, deviceId: deviceId, vaultFingerprint: vaultFingerprint })
       );
     } catch {
       profile.delete('vault');
@@ -445,8 +470,8 @@ function createFakeDeviceStore(storage, opts) {
     return Promise.resolve(true);
   }
 
-  function load(vaultFingerprint) {
-    if (!supported) {
+  function load(vaultFingerprint, deviceId) {
+    if (!supported || failLoad) {
       return clear().then(() => null);
     }
     const marker = getMarker();
@@ -456,14 +481,17 @@ function createFakeDeviceStore(storage, opts) {
     if (
       typeof vaultFingerprint !== 'string' ||
       !fingerprintRe.test(vaultFingerprint) ||
-      marker.vaultFingerprint !== vaultFingerprint
+      !clientCrypto.isValidDeviceId(deviceId) ||
+      marker.vaultFingerprint !== vaultFingerprint ||
+      marker.deviceId !== deviceId
     ) {
       return clear().then(() => null);
     }
     const record = profile.get('vault');
     if (
       !record ||
-      record.version !== 2 ||
+      record.version !== 3 ||
+      record.deviceId !== marker.deviceId ||
       record.vaultFingerprint !== marker.vaultFingerprint ||
       !isValidFakeDekKey(record.dekKey)
     ) {
@@ -477,6 +505,7 @@ function createFakeDeviceStore(storage, opts) {
       return supported;
     },
     hasMarker: hasMarker,
+    hasLegacyMarker: hasLegacyMarker,
     getMarker: getMarker,
     getRememberedAccount: getRememberedAccount,
     getRememberedEmail: getRememberedEmail,
@@ -490,6 +519,7 @@ function createFakeDeviceStore(storage, opts) {
       if (!record) return null;
       return {
         version: record.version,
+        deviceId: record.deviceId,
         vaultFingerprint: record.vaultFingerprint,
         dekKey: record.dekKey,
       };
@@ -500,6 +530,15 @@ function createFakeDeviceStore(storage, opts) {
     },
     deleteKey: function () {
       profile.delete('vault');
+    },
+    setFailSave: function (value) {
+      failSave = !!value;
+    },
+    setFailClear: function (value) {
+      failClear = !!value;
+    },
+    setFailLoad: function (value) {
+      failLoad = !!value;
     },
   };
 }
@@ -761,7 +800,17 @@ export async function createEnv(opts) {
       try {
         const existingMarker = win.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
         const existingLegacy = win.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
-        if (!existingMarker && !existingLegacy) await writeFixtureDeviceKey(deviceStore, fixture);
+        if (!existingMarker && !existingLegacy) {
+          const deviceId = clientCrypto.generateDeviceId();
+          seedTrustedDeviceRow(db, {
+            userId: auth ? auth.userId : undefined,
+            email: auth ? auth.email : defaultEmailForDb(db),
+            deviceId: deviceId,
+            userAgent: win.navigator.userAgent,
+            sessionId: auth ? auth.sessionId : undefined,
+          });
+          await writeFixtureDeviceKey(deviceStore, fixture, auth ? auth.email : undefined, deviceId);
+        }
       } catch {
         /* storage unavailable */
       }
@@ -832,6 +881,15 @@ export async function createEnv(opts) {
     const absolute = raw.startsWith('http') ? raw : 'http://localhost' + (raw.startsWith('/') ? raw : '/' + raw);
     const method = options.method || (input && input.method) || 'GET';
     const headers = Object.assign({}, options.headers || {});
+    if (!headers['user-agent'] && !headers['User-Agent']) {
+      try {
+        if (win.navigator && typeof win.navigator.userAgent === 'string' && win.navigator.userAgent) {
+          headers['user-agent'] = win.navigator.userAgent;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
     const cookie = cookieHeaderFromJar();
     if (cookie) headers.cookie = cookie;
     fetchLog.push({ url: raw, method: method, body: options.body });

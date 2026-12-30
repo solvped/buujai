@@ -302,20 +302,9 @@ define([
 
   function hasTrustedDevice() {
     try {
-      if (deviceStore.hasMarker()) return true;
-      var legacy = localStorage.getItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
-      if (!legacy) return false;
-      return crypto.isValidLegacyTrustedDeviceRecord(JSON.parse(legacy));
+      return deviceStore.hasMarker();
     } catch (err) {
       return false;
-    }
-  }
-
-  function clearLegacyTrustedDevice() {
-    try {
-      localStorage.removeItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
-    } catch (err) {
-      /* ignore */
     }
   }
 
@@ -425,7 +414,8 @@ define([
   }
 
   function unlockDek() {
-    if (!hasTrustedDevice()) {
+    var marker = deviceStore.getMarker();
+    if (!marker) {
       return Promise.reject(benchError('TRUSTED_DEVICE_INVALID', SIGN_IN_INSTRUCTION));
     }
     return api.vault.get().then(function (envelope) {
@@ -433,37 +423,15 @@ define([
         return Promise.reject(benchError('VAULT_LOCKED', SIGN_IN_INSTRUCTION));
       }
       return crypto.vaultFingerprint(envelope).then(function (fingerprint) {
-        if (deviceStore.hasMarker()) {
-          return deviceStore.load(fingerprint).then(function (dekKey) {
-            if (dekKey) return dekKey;
-            return unlockFromLegacy(envelope, fingerprint);
-          });
-        }
-        return unlockFromLegacy(envelope, fingerprint);
-      });
-    });
-  }
-
-  function unlockFromLegacy(envelope, fingerprint) {
-    var legacy = null;
-    try {
-      var raw = localStorage.getItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
-      if (!raw) return Promise.reject(benchError('TRUSTED_DEVICE_INVALID', SIGN_IN_INSTRUCTION));
-      legacy = JSON.parse(raw);
-    } catch (err) {
-      legacy = null;
-    }
-    if (!crypto.isValidLegacyTrustedDeviceRecord(legacy) || legacy.vaultFingerprint !== fingerprint) {
-      clearLegacyTrustedDevice();
-      return Promise.reject(benchError('TRUSTED_DEVICE_INVALID', SIGN_IN_INSTRUCTION));
-    }
-    return crypto.unwrapLegacyTrustedDek(legacy, envelope).then(function (dekKey) {
-      return deviceStore.save(dekKey, fingerprint).then(function (saved) {
-        clearLegacyTrustedDevice();
-        if (!saved) {
+        if (marker.vaultFingerprint !== fingerprint) {
           return Promise.reject(benchError('TRUSTED_DEVICE_INVALID', SIGN_IN_INSTRUCTION));
         }
-        return dekKey;
+        return deviceStore.load(fingerprint, marker.deviceId).then(function (dekKey) {
+          if (!dekKey) {
+            return Promise.reject(benchError('TRUSTED_DEVICE_INVALID', SIGN_IN_INSTRUCTION));
+          }
+          return dekKey;
+        });
       });
     });
   }

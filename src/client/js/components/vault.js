@@ -64,51 +64,38 @@ define([
 
   cleanupLegacyKey();
 
-  function readLegacyTrustedDevice() {
-    var storage = getStorage();
-    if (!storage) return null;
-    var raw;
-    try {
-      raw = storage.getItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
-    } catch (err) {
-      return null;
-    }
-    if (!raw) return null;
-    var record = null;
-    try {
-      record = JSON.parse(raw);
-    } catch (err) {
-      record = null;
-    }
-    if (!crypto.isValidLegacyTrustedDeviceRecord(record)) {
-      deleteLegacyTrustedDevice();
-      return null;
-    }
-    return record;
-  }
-
-  function deleteLegacyTrustedDevice() {
-    var storage = getStorage();
-    if (!storage) return;
-    try {
-      storage.removeItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
-    } catch (err) {
-      /* ignore */
-    }
-  }
-
   function clearDeviceRecord() {
-    deleteLegacyTrustedDevice();
     try {
-      return Promise.resolve(deviceStore.clear()).catch(function () {});
+      return Promise.resolve(deviceStore.clear()).then(
+        function (cleared) {
+          return cleared !== false;
+        },
+        function () {
+          return false;
+        }
+      );
     } catch (err) {
-      return Promise.resolve();
+      return Promise.resolve(false);
     }
   }
 
-  function loadDeviceKey(fingerprint) {
+  function cleanupError() {
+    return vaultError(
+      'DEVICE_CLEANUP_FAILED',
+      'Server access was revoked, but local cleanup could not be confirmed. Retry local cleanup before signing in again.'
+    );
+  }
+
+  function clearDeviceRecordOrThrow() {
+    return clearDeviceRecord().then(function (cleared) {
+      if (!cleared) throw cleanupError();
+      return null;
+    });
+  }
+
+  function loadDeviceKey(fingerprint, deviceId) {
     try {
-      return Promise.resolve(deviceStore.load(fingerprint)).catch(function () {
+      return Promise.resolve(deviceStore.load(fingerprint, deviceId)).catch(function () {
         return null;
       });
     } catch (err) {
@@ -116,9 +103,11 @@ define([
     }
   }
 
-  function saveDeviceKey(dekKey, fingerprint, email) {
+  function saveDeviceKey(dekKey, fingerprint, deviceId, email) {
     try {
-      return Promise.resolve(deviceStore.save(dekKey, fingerprint, email || accountEmail())).catch(function () {
+      return Promise.resolve(
+        deviceStore.save(dekKey, fingerprint, deviceId, email || accountEmail())
+      ).catch(function () {
         return false;
       });
     } catch (err) {
@@ -137,50 +126,118 @@ define([
     }
   }
 
-  function migrateLegacyDevice(meta, fingerprint, email) {
-    var legacy = readLegacyTrustedDevice();
-    if (!legacy) return Promise.resolve(null);
-    if (legacy.vaultFingerprint !== fingerprint) {
-      deleteLegacyTrustedDevice();
-      return Promise.resolve(null);
-    }
-    return crypto
-      .unwrapLegacyTrustedDek(legacy, meta)
-      .then(function (dekKey) {
-        return saveDeviceKey(dekKey, fingerprint, email).then(function (saved) {
-          deleteLegacyTrustedDevice();
-          if (!saved) return null;
-          return { dekKey: dekKey, secretKey: legacy.secretKey, source: 'legacy' };
-        });
-      })
-      .catch(function () {
-        deleteLegacyTrustedDevice();
-        return null;
-      });
-  }
-
   function resolveDeviceUnlock(meta, fingerprint, email) {
     var marker = deviceStore.getMarker();
-    if (marker) {
-      if (marker.vaultFingerprint !== fingerprint) {
-        return clearDeviceRecord().then(function () {
-          return null;
-        });
-      }
-      return loadDeviceKey(fingerprint).then(function (dekKey) {
-        if (dekKey) {
-          syncRememberedEmail(email || accountEmail(), fingerprint);
-          return { dekKey: dekKey, secretKey: null, source: 'device' };
-        }
-        return clearDeviceRecord().then(function () {
-          return null;
-        });
+    if (!marker) {
+      var hadLegacy =
+        typeof deviceStore.hasLegacyMarker === 'function' && deviceStore.hasLegacyMarker();
+      return clearDeviceRecord().then(function (cleared) {
+        if (hadLegacy && !cleared) throw cleanupError();
+        return null;
       });
     }
-    return migrateLegacyDevice(meta, fingerprint, email).then(function (migrated) {
-      if (migrated) return migrated;
-      return clearDeviceRecord().then(function () {
-        return null;
+    if (marker.vaultFingerprint !== fingerprint) {
+      return clearDeviceRecordOrThrow();
+    }
+    return api.trustedDevices.status({ id: marker.deviceId }).then(
+      function (status) {
+        if (!status || status.trusted !== true) {
+          return clearDeviceRecordOrThrow();
+        }
+        return api.trustedDevices.associate({ id: marker.deviceId }).then(
+          function () {
+            return loadDeviceKey(fingerprint, marker.deviceId).then(function (dekKey) {
+              if (dekKey) {
+                syncRememberedEmail(email || accountEmail(), fingerprint);
+                return { dekKey: dekKey, secretKey: null, source: 'device' };
+              }
+              return clearDeviceRecordOrThrow();
+            });
+          },
+          function (err) {
+            var code = err && err.code;
+            if (code === 'UNAUTHENTICATED' || code === 'SESSION_FORGOTTEN') throw err;
+            if (
+              code === 'DEVICE_NOT_FOUND' ||
+              code === 'DEVICE_REVOKED' ||
+              code === 'SESSION_DEVICE_MISMATCH'
+            ) {
+              return clearDeviceRecordOrThrow();
+            }
+            throw vaultError('DEVICE_ASSOCIATION_FAILED', 'Could not verify this device. Try again.');
+          }
+        );
+      },
+      function (err) {
+        var code = err && err.code;
+        if (code === 'UNAUTHENTICATED' || code === 'SESSION_FORGOTTEN') throw err;
+        if (code === 'DEVICE_NOT_FOUND' || code === 'DEVICE_REVOKED') {
+          return clearDeviceRecordOrThrow();
+        }
+        throw vaultError('DEVICE_STATUS_UNAVAILABLE', 'Could not verify this device. Try again.');
+      }
+    );
+  }
+
+  /**
+   * Persist the local key + v3 marker, then register the device with the
+   * server. Reuses an active marker id; never reuses a revoked id.
+   * @param {CryptoKey} dekKey
+   * @param {string} fingerprint
+   * @param {string} email
+   * @returns {Promise<{deviceId: string, device: object}>}
+   */
+  function rememberDeviceWithRegistry(dekKey, fingerprint, email) {
+    var marker = deviceStore.getMarker();
+    var candidateId = null;
+    var check = Promise.resolve();
+    if (marker && marker.vaultFingerprint === fingerprint) {
+      check = api.trustedDevices.status({ id: marker.deviceId }).then(
+        function (status) {
+          if (status && status.trusted === true) candidateId = marker.deviceId;
+        },
+        function (err) {
+          var code = err && err.code;
+          if (code === 'DEVICE_NOT_FOUND' || code === 'DEVICE_REVOKED') {
+            candidateId = null;
+            return;
+          }
+          throw vaultError('DEVICE_STATUS_UNAVAILABLE', 'Could not verify this device. Try again.');
+        }
+      );
+    }
+    return check.then(function () {
+      if (!candidateId) candidateId = crypto.generateDeviceId();
+      return saveDeviceKey(dekKey, fingerprint, candidateId, email).then(function (saved) {
+        if (!saved) {
+          throw vaultError(
+            'DEVICE_SAVE_FAILED',
+            'Could not save this device key in this browser. Check browser storage settings and try again.'
+          );
+        }
+        return api.trustedDevices.register({ id: candidateId }).then(
+          function (device) {
+            return { deviceId: candidateId, device: device };
+          },
+          function (err) {
+            var code = err && err.code;
+            if (code === 'DEVICE_REVOKED') {
+              var freshId = crypto.generateDeviceId();
+              return saveDeviceKey(dekKey, fingerprint, freshId, email).then(function (savedFresh) {
+                if (!savedFresh) {
+                  throw vaultError(
+                    'DEVICE_SAVE_FAILED',
+                    'Could not save this device key in this browser. Check browser storage settings and try again.'
+                  );
+                }
+                return api.trustedDevices.register({ id: freshId }).then(function (device) {
+                  return { deviceId: freshId, device: device };
+                });
+              });
+            }
+            throw vaultError('DEVICE_REGISTER_FAILED', 'Could not register this device. Try again.');
+          }
+        );
       });
     });
   }
@@ -416,7 +473,7 @@ define([
       return crypto.vaultFingerprint(pending.envelope).then(function (fp) {
         var remember = options.rememberDevice !== false;
         var persist = remember
-          ? saveDeviceKey(pending.dekKey, fp, pending.email).then(function () {})
+          ? rememberDeviceWithRegistry(pending.dekKey, fp, pending.email).then(function () {})
           : Promise.resolve();
         return persist.then(function () {
           store.initEmpty(pending.dekKey);
@@ -499,7 +556,13 @@ define([
       if (!wasTrusted || !state.dekKey) {
         return { fingerprint: fp, trustedDeviceUpdated: false };
       }
-      return saveDeviceKey(state.dekKey, fp, accountEmail()).then(function (saved) {
+      var marker = deviceStore.getMarker();
+      if (!marker) {
+        return clearDeviceRecord().then(function () {
+          return { fingerprint: fp, trustedDeviceUpdated: false };
+        });
+      }
+      return saveDeviceKey(state.dekKey, fp, marker.deviceId, accountEmail()).then(function (saved) {
         if (!saved) {
           return clearDeviceRecord().then(function () {
             return { fingerprint: fp, trustedDeviceUpdated: false };
@@ -637,7 +700,7 @@ define([
       .then(function (fp) {
         var persist =
           options.rememberDevice !== false
-            ? saveDeviceKey(pending.dekKey, fp, pending.email).then(function () {})
+            ? rememberDeviceWithRegistry(pending.dekKey, fp, pending.email).then(function () {})
             : Promise.resolve();
         return persist.then(function () {
           return fp;
@@ -744,7 +807,9 @@ define([
                 .then(function () {
                   var persist = Promise.resolve();
                   if (opts.rememberDevice && unlockedResult.source === 'manual') {
-                    persist = saveDeviceKey(unlockedResult.dekKey, fp, email).then(function () {});
+                    persist = rememberDeviceWithRegistry(unlockedResult.dekKey, fp, email).then(
+                      function () {}
+                    );
                   }
                   return persist
                     .then(function () {
@@ -790,6 +855,14 @@ define([
           })
           .catch(function (err) {
             if (err && err.code === 'UNSUPPORTED_VAULT_VERSION') return { status: 'unsupported' };
+            if (
+              err &&
+              (err.code === 'DEVICE_CLEANUP_FAILED' ||
+                err.code === 'DEVICE_STATUS_UNAVAILABLE' ||
+                err.code === 'DEVICE_ASSOCIATION_FAILED')
+            ) {
+              throw err;
+            }
             return handleUnlockFailure(err);
           });
       });
@@ -821,37 +894,59 @@ define([
           state.meta = envMeta;
           state.vaultFingerprint = fp;
           state.loaded = true;
-          return resolveDeviceUnlock(envMeta, fp, email).then(function (unlocked) {
-            if (!unlocked) {
-              state.status = 'locked';
-              return { status: 'unlock', meta: envMeta };
-            }
-            return store
-              .load(unlocked.dekKey)
-              .then(function () {
-                return finishReady(
-                  envMeta,
-                  unlocked.dekKey,
-                  unlocked.secretKey || null,
-                  email,
-                  fp,
-                  false
-                ).then(function () {
-                  return { status: 'ready' };
+          return resolveDeviceUnlock(envMeta, fp, email).then(
+            function (unlocked) {
+              if (!unlocked) {
+                state.status = 'locked';
+                return { status: 'unlock', meta: envMeta };
+              }
+              return store
+                .load(unlocked.dekKey)
+                .then(function () {
+                  return finishReady(
+                    envMeta,
+                    unlocked.dekKey,
+                    unlocked.secretKey || null,
+                    email,
+                    fp,
+                    false
+                  ).then(function () {
+                    return { status: 'ready' };
+                  });
+                })
+                .catch(function (err) {
+                  store.clear();
+                  clearKeyMemory();
+                  state.loaded = true;
+                  if (err && err.code === 'UNSUPPORTED_RECORD_VERSION') {
+                    state.status = 'unsupported';
+                    return { status: 'unsupported' };
+                  }
+                  state.status = 'corrupt';
+                  return { status: 'corrupt' };
                 });
-              })
-              .catch(function (err) {
-                store.clear();
-                clearKeyMemory();
-                state.loaded = true;
-                if (err && err.code === 'UNSUPPORTED_RECORD_VERSION') {
-                  state.status = 'unsupported';
-                  return { status: 'unsupported' };
-                }
-                state.status = 'corrupt';
-                return { status: 'corrupt' };
-              });
-          });
+            },
+            function (err) {
+              var code = err && err.code;
+              if (
+                code === 'DEVICE_CLEANUP_FAILED' ||
+                code === 'DEVICE_STATUS_UNAVAILABLE' ||
+                code === 'DEVICE_ASSOCIATION_FAILED'
+              ) {
+                state.status = 'locked';
+                return {
+                  status: 'unlock',
+                  meta: envMeta,
+                  error:
+                    code === 'DEVICE_CLEANUP_FAILED'
+                      ? err.message
+                      : 'Could not verify this device. Enter your vault password and Secret Key to continue.',
+                  cleanupFailed: code === 'DEVICE_CLEANUP_FAILED',
+                };
+              }
+              throw err;
+            }
+          );
         });
       });
     });
@@ -907,7 +1002,7 @@ define([
           .load(manual.dekKey)
           .then(function () {
             var persist = options.rememberDevice
-              ? saveDeviceKey(manual.dekKey, fp, email).then(function () {})
+              ? rememberDeviceWithRegistry(manual.dekKey, fp, email).then(function () {})
               : Promise.resolve();
             return persist.then(function () {
               return finishReady(meta, manual.dekKey, manual.secretKey, email, fp, false).then(
@@ -962,7 +1057,7 @@ define([
     });
   }
 
-  function logoutToLogin(notice) {
+  function logoutToLogin(notice, noticeOpts) {
     return api.session
       .logout()
       .catch(function () {})
@@ -976,7 +1071,7 @@ define([
         state.vaultExists = false;
         state.migrationRequired = false;
         session.clear();
-        if (notice) session.setNotice(notice);
+        if (notice) session.setNotice(notice, noticeOpts);
         else session.clearNotice();
         return { status: 'login', notice: notice || null };
       });
@@ -997,6 +1092,7 @@ define([
     var promise = loadState()
       .then(function (data) {
         var current = session.getState();
+        if (!current || !current.authenticated) return { status: 'aborted' };
         var email = current && current.user ? current.user.email : state.email;
         state.email = email;
         session.setVaultFlags({ vaultExists: !!data.exists, migrationRequired: !!data.migrationRequired });
@@ -1019,28 +1115,46 @@ define([
           }
           var meta = prep.meta;
           return crypto.vaultFingerprint(meta).then(function (fp) {
-            return resolveDeviceUnlock(meta, fp, email).then(function (unlocked) {
-              if (!unlocked) {
-                return logoutToLogin('Sign in to unlock your data on this device.');
-              }
-              return store
-                .load(unlocked.dekKey)
-                .then(function () {
-                  return finishReady(meta, unlocked.dekKey, unlocked.secretKey || null, email, fp, false);
-                })
-                .catch(function (err) {
-                  store.clear();
-                  if (err && err.code === 'UNSUPPORTED_RECORD_VERSION') {
-                    state.status = 'unsupported';
+            return resolveDeviceUnlock(meta, fp, email)
+              .then(function (unlocked) {
+                var currentState = session.getState();
+                if (!currentState || !currentState.authenticated) return { status: 'aborted' };
+                if (!unlocked) {
+                  return logoutToLogin('Sign in to unlock your data on this device.');
+                }
+                return store
+                  .load(unlocked.dekKey)
+                  .then(function () {
+                    return finishReady(meta, unlocked.dekKey, unlocked.secretKey || null, email, fp, false);
+                  })
+                  .catch(function (err) {
+                    store.clear();
+                    if (err && err.code === 'UNSUPPORTED_RECORD_VERSION') {
+                      state.status = 'unsupported';
+                      state.loaded = true;
+                      return { status: 'unsupported' };
+                    }
+                    clearKeyMemory();
+                    state.status = 'corrupt';
                     state.loaded = true;
-                    return { status: 'unsupported' };
-                  }
-                  clearKeyMemory();
-                  state.status = 'corrupt';
-                  state.loaded = true;
-                  return { status: 'corrupt' };
-                });
-            });
+                    return { status: 'corrupt' };
+                  });
+              })
+              .catch(function (err) {
+                var currentState = session.getState();
+                if (!currentState || !currentState.authenticated) return { status: 'aborted' };
+                var code = err && err.code;
+                if (code === 'UNAUTHENTICATED' || code === 'SESSION_FORGOTTEN') {
+                  return { status: 'aborted' };
+                }
+                if (code === 'DEVICE_CLEANUP_FAILED') {
+                  return logoutToLogin(err.message, { retry: true });
+                }
+                if (code === 'DEVICE_STATUS_UNAVAILABLE' || code === 'DEVICE_ASSOCIATION_FAILED') {
+                  return logoutToLogin('Could not verify this device. Sign in to unlock your data on this device.');
+                }
+                throw err;
+              });
           });
         });
       })
@@ -1170,7 +1284,7 @@ define([
   }
 
   /**
-   * @returns {boolean} whether this browser has a valid v2 device marker that
+   * @returns {boolean} whether this browser has a valid v3 device marker that
    * matches the loaded vault fingerprint.
    */
   function hasTrustedDevice() {
@@ -1181,7 +1295,8 @@ define([
   }
 
   /**
-   * Persist the current in-memory DEK CryptoKey + v2 marker.
+   * Persist the current in-memory DEK CryptoKey + v3 marker and register the
+   * device with the server.
    * @returns {Promise<object|null>}
    */
   function rememberDevice() {
@@ -1203,25 +1318,23 @@ define([
       ? Promise.resolve(fingerprint)
       : crypto.vaultFingerprint(envelope);
     return fingerprintPromise.then(function (fp) {
-      return saveDeviceKey(dekKey, fp, accountEmail()).then(function (saved) {
-        if (!saved) return null;
+      return rememberDeviceWithRegistry(dekKey, fp, accountEmail()).then(function (result) {
         if (state.status === 'ready') state.vaultFingerprint = fp;
-        return { version: 2, vaultFingerprint: fp };
+        return { version: 3, deviceId: result.deviceId, vaultFingerprint: fp };
       });
     });
   }
 
   /**
-   * Remove this browser's device marker (synchronously) and stored key.
+   * Remove this browser's device marker and stored key. Resolves `true` only
+   * when local cleanup is confirmed.
    * @returns {Promise<boolean>}
    */
   function forgetDevice() {
-    return clearDeviceRecord().then(function () {
-      return !deviceStore.hasMarker();
-    });
+    return clearDeviceRecord();
   }
 
-  /** @returns {{version: number, vaultFingerprint: string}|null} v2 marker */
+  /** @returns {{version: number, deviceId: string, vaultFingerprint: string}|null} v3 marker */
   function getTrustedDevice() {
     return deviceStore.getMarker();
   }

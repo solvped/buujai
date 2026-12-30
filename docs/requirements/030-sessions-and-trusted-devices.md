@@ -1,6 +1,6 @@
 # 030 — Sessions and trusted devices
 
-> Status: draft
+> Status: superseded by `049-sessions-and-trusted-devices.md`
 > Owner: javascript-architect
 > Depends on: `011-account-sessions-and-auth-refinements.md`,
 > `012-remote-forget-and-session-sync.md`, `018-ux-refinements.md`,

@@ -14,6 +14,7 @@ define(['../api'], function (api) {
     loaded: false,
     expiresAt: null,
     notice: null,
+    noticeRetry: false,
     vaultExists: false,
     migrationRequired: false,
     forgotten: false,
@@ -129,13 +130,18 @@ define(['../api'], function (api) {
     emit();
   }
 
-  /** @param {string|null} message */
-  function setNotice(message) {
+  /**
+   * @param {string|null} message
+   * @param {{retry?: boolean}} [opts]
+   */
+  function setNotice(message, opts) {
     state.notice = message || null;
+    state.noticeRetry = !!(opts && opts.retry && message);
   }
 
   function clearNotice() {
     state.notice = null;
+    state.noticeRetry = false;
   }
 
   /**

@@ -8,7 +8,6 @@ import {
   isHttpsRequest,
   listActiveSessions,
   parseSessionCookie,
-  revokeSessionForget,
 } from '../services/auth.js';
 
 /**
@@ -70,33 +69,6 @@ export async function remove(req, { params, db, user, session, trustProxy }) {
     headers['set-cookie'] = clearCookieHeader(isHttpsRequest(req, { trustProxy }));
   }
   return new Response(JSON.stringify({ data: { id, current: isCurrent } }), {
-    status: 200,
-    headers,
-  });
-}
-
-/**
- * `POST /api/sessions/:id/forget` — revoke a session and tombstone it as
- * forgotten so its browser clears its trusted-device record on next contact.
- * @param {Request} req
- * @param {{params: Record<string,string>, db: import('bun:sqlite').Database, user: {id: number}, session?: object|null}} ctx
- * @returns {Promise<Response>}
- */
-export async function forget(req, { params, db, user, session, trustProxy }) {
-  const id = parseSessionId(params.id);
-  deleteExpiredSessions(db);
-  let current = session || null;
-  if (!current) {
-    const token = parseSessionCookie(req.headers.get('cookie'));
-    current = findSession(db, token);
-  }
-  const currentId = current && !current.revoked ? current.id : null;
-  const result = revokeSessionForget(db, user.id, id, currentId);
-  const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
-  if (result.current) {
-    headers['set-cookie'] = clearCookieHeader(isHttpsRequest(req, { trustProxy }));
-  }
-  return new Response(JSON.stringify({ data: { id: result.id, current: result.current } }), {
     status: 200,
     headers,
   });

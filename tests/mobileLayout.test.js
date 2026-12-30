@@ -421,9 +421,20 @@ describe('038 list templates — compact cards, cell classes and row action menu
     );
     expect(sessions).toContain('aria-label="Session details: {{this.browserLabel}}">{{this.browserLabel}}</button>');
     expect(sessions).toContain('id="current-session-badge"');
-    expectRowMenu(sessions, ['Sign out', 'Forget device'], 'Session actions');
-    expect(sessions).toContain('id="forget-device-button"');
-    expect(sessions).toContain('data-action="forget-device"');
+    expectRowMenu(sessions, ['Sign out'], 'Session actions');
+    expect(sessions).not.toContain('forget-device');
+
+    const devices = extractTableBlock(settings, 'trusted-devices-table');
+    expect(classListOf(/<table[^>]*>/.exec(devices)[0])).toContain('app-stack-table');
+    expect(dataLabels(devices)).toEqual(['Browser', 'Added', 'Last seen', '']);
+    for (const cls of ['app-cell-device-browser', 'app-cell-device-added', 'app-cell-device-last-seen']) {
+      expect(devices).toContain(cls);
+    }
+    expect(devices).toContain('data-device-user-agent title="{{this.userAgent}}"');
+    expect(devices).toContain('id="current-device-badge"');
+    expectRowMenu(devices, ['Forget device'], 'Device actions');
+    expect(devices).toContain('data-action="forget-device"');
+    expect(devices).toContain('data-device-id="{{this.id}}"');
 
     const passkeys = extractTableBlock(settings, 'passkeys-table');
     expect(classListOf(/<table[^>]*>/.exec(passkeys)[0])).toContain('app-stack-table');
@@ -652,7 +663,7 @@ describe('039 breakpoints, popup mode, hover and compact labels', () => {
       ['templates/tags-list.hbs', 1],
       ['templates/rules-list.hbs', 1],
       ['templates/privacy.hbs', 1],
-      ['templates/settings.hbs', 2],
+      ['templates/settings.hbs', 3],
     ];
     let count = 0;
     for (const [rel, expected] of wrappers) {
@@ -663,7 +674,7 @@ describe('039 breakpoints, popup mode, hover and compact labels', () => {
       expect(matches.length, rel + ' stack responsive wrappers').toBe(expected);
       count += matches.length;
     }
-    expect(count).toBe(7);
+    expect(count).toBe(8);
   });
 
   test('stacked-card hover is neutral on the card, selected wins and empty rows never highlight', () => {

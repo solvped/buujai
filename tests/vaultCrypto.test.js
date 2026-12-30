@@ -253,19 +253,25 @@ describe('010 vault crypto — records & trusted device', () => {
     expect(crypto.isValidLegacyTrustedDeviceRecord({})).toBe(false);
   });
 
-  test('isValidDeviceMarker accepts only exact v2 markers with a 64-hex fingerprint', () => {
+  test('isValidDeviceMarker accepts only exact v3 markers with a UUID deviceId and 64-hex fingerprint', () => {
     const fingerprint = 'a'.repeat(64);
-    expect(crypto.isValidDeviceMarker({ version: 2, vaultFingerprint: fingerprint })).toBe(true);
-    expect(crypto.isValidDeviceMarker({ version: 1, vaultFingerprint: fingerprint })).toBe(false);
-    expect(crypto.isValidDeviceMarker({ version: 2 })).toBe(false);
-    expect(crypto.isValidDeviceMarker({ version: 2, vaultFingerprint: 'z'.repeat(64) })).toBe(false);
-    expect(crypto.isValidDeviceMarker({ version: 2, vaultFingerprint: 'a'.repeat(63) })).toBe(false);
+    const deviceId = '11111111-1111-4111-8111-111111111111';
+    expect(crypto.isValidDeviceMarker({ version: 3, deviceId, vaultFingerprint: fingerprint })).toBe(true);
+    expect(crypto.isValidDeviceMarker({ version: 2, vaultFingerprint: fingerprint })).toBe(false);
+    expect(crypto.isValidDeviceMarker({ version: 3, vaultFingerprint: fingerprint })).toBe(false);
+    expect(crypto.isValidDeviceMarker({ version: 3, deviceId: 'not-a-uuid', vaultFingerprint: fingerprint })).toBe(false);
+    expect(crypto.isValidDeviceMarker({ version: 3, deviceId, vaultFingerprint: 'z'.repeat(64) })).toBe(false);
+    expect(crypto.isValidDeviceMarker({ version: 3, deviceId, vaultFingerprint: 'a'.repeat(63) })).toBe(false);
     expect(
-      crypto.isValidDeviceMarker({ version: 2, vaultFingerprint: fingerprint, secretKey: 'x' })
+      crypto.isValidDeviceMarker({ version: 3, deviceId, vaultFingerprint: fingerprint, secretKey: 'x' })
     ).toBe(false);
     expect(crypto.isValidDeviceMarker(null)).toBe(false);
     expect(crypto.isValidDeviceMarker('marker')).toBe(false);
     expect(crypto.isValidDeviceMarker([])).toBe(false);
+    const generated = crypto.generateDeviceId();
+    expect(crypto.isValidDeviceId(generated)).toBe(true);
+    expect(generated).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(crypto.isValidDeviceId('not-a-uuid')).toBe(false);
   });
 
   test('createVaultEnvelope supports deterministic dekBytes and rejects invalid lengths', async () => {
@@ -397,10 +403,11 @@ describe('010 vault crypto — records & trusted device', () => {
     expect(rewrapped.iterations).toBe(1000);
   });
 
-  test('util/crypto export surface uses v2 constants and removes raw DEK / v1 API', () => {
-    expect(crypto.TRUSTED_DEVICE_STORAGE_KEY).toBe('buujai.trustedDevice.v2');
+  test('util/crypto export surface uses v3 constants and removes raw DEK / v1 API', () => {
+    expect(crypto.TRUSTED_DEVICE_STORAGE_KEY).toBe('buujai.trustedDevice.v3');
+    expect(crypto.LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY).toBe('buujai.trustedDevice.v2');
     expect(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY).toBe('buujai.trustedDevice.v1');
-    expect(crypto.TRUSTED_DEVICE_VERSION).toBe(2);
+    expect(crypto.TRUSTED_DEVICE_VERSION).toBe(3);
     expect(crypto.getRawDekBytes).toBeUndefined();
     expect(crypto.createTrustedDeviceRecord).toBeUndefined();
     expect(crypto.isValidTrustedDeviceRecord).toBeUndefined();

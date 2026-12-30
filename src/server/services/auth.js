@@ -383,7 +383,7 @@ export function findSessionRecord(db, token, options = {}) {
   const row = db
     .query(
       `SELECT s.id, s.user_id, s.user_agent, s.created_at, s.last_seen_at, s.expires_at,
-              s.revoked_at, s.revoked_forget, s.recovery_login, u.email,
+              s.revoked_at, s.revoked_forget, s.recovery_login, s.trusted_device_id, u.email,
               u.created_at AS user_created_at, u.idle_timeout_minutes, u.status AS user_status
          FROM sessions s
          JOIN users u ON u.id = s.user_id
@@ -435,6 +435,7 @@ export function findSessionRecord(db, token, options = {}) {
     expiresAt: row.expires_at,
     idleTimeoutMinutes,
     recoveryLogin: row.recovery_login === 1,
+    trustedDeviceId: row.trusted_device_id || null,
     user: { id: row.user_id, email: row.email, createdAt: row.user_created_at },
   };
 }
@@ -485,38 +486,6 @@ export function listActiveSessions(db, userId, currentSessionId) {
  */
 export function deleteSessionById(db, userId, id) {
   return db.query('DELETE FROM sessions WHERE id = ? AND user_id = ?').run(id, userId).changes;
-}
-
-/**
- * Soft-revoke a session and mark its browser as forgotten (tombstone kept
- * until expiry). Only an active session belonging to the account can be
- * forgotten, otherwise `404 SESSION_NOT_FOUND`.
- * @param {import('bun:sqlite').Database} db
- * @param {number} userId
- * @param {number} id
- * @param {number|null} [currentSessionId]
- * @returns {{id: number, current: boolean}}
- * @throws {ApiError} `SESSION_NOT_FOUND`
- */
-export function revokeSessionForget(db, userId, id, currentSessionId = null) {
-  const now = new Date().toISOString();
-  const row = db
-    .query(
-      'SELECT id FROM sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?'
-    )
-    .get(id, userId, now);
-  if (!row) {
-    throw new ApiError('SESSION_NOT_FOUND', `Session ${id} not found`, 404);
-  }
-  db.query('UPDATE sessions SET revoked_at = ?, revoked_forget = 1 WHERE id = ? AND user_id = ?').run(
-    now,
-    id,
-    userId
-  );
-  return {
-    id,
-    current: currentSessionId !== null && currentSessionId !== undefined && id === currentSessionId,
-  };
 }
 
 /**
@@ -738,10 +707,16 @@ export function deleteAccountData(db, userId) {
       vault: db.query('DELETE FROM data_vault WHERE user_id = ?').run(userId).changes,
       records: db.query('DELETE FROM encrypted_records WHERE user_id = ?').run(userId).changes,
       sessions: db.query('DELETE FROM sessions WHERE user_id = ?').run(userId).changes,
+      trustedDevices: 0,
       passkeys: 0,
       challenges: 0,
       recoveryCodes: 0,
     };
+    try {
+      counts.trustedDevices = db.query('DELETE FROM trusted_devices WHERE user_id = ?').run(userId).changes;
+    } catch {
+      /* older schema without trusted_devices */
+    }
     try {
       counts.challenges = db.query('DELETE FROM webauthn_challenges WHERE user_id = ?').run(userId).changes;
       counts.recoveryCodes = db.query('DELETE FROM recovery_codes WHERE user_id = ?').run(userId).changes;

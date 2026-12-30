@@ -187,9 +187,9 @@ describe('011 Redaction view — rules CRUD, scrub & redirect', () => {
   test('legacy buujai.redaction.key.v1 is removed on load and never read', async () => {
     const env1 = await createEnv({ hash: '#/redaction' });
     await waitForRulesCard(env1);
-    await writeFixtureDeviceKey(env1.deviceStore, env1.fixture);
+    expect(env1.deviceStore.getRecord()).toBeTruthy();
     env1.window.localStorage.setItem('buujai.redaction.key.v1', 'legacy-key');
-    const env2 = await createEnv({ hash: '#/redaction', storage: env1.window.localStorage });
+    const env2 = await createEnv({ hash: '#/redaction', db: env1.db, storage: env1.window.localStorage });
     await waitForRulesCard(env2);
     expect(env2.window.localStorage.getItem('buujai.redaction.key.v1')).toBeNull();
   });

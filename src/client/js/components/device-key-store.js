@@ -109,7 +109,7 @@ define(['../util/crypto'], function (crypto) {
   }
 
   /**
-   * @returns {{version: 2, vaultFingerprint: string}|null}
+   * @returns {{version: 3, deviceId: string, vaultFingerprint: string}|null}
    */
   function getMarker() {
     var storage = getStorage();
@@ -139,11 +139,32 @@ define(['../util/crypto'], function (crypto) {
       removeStoredHint(storage);
       return null;
     }
-    return { version: parsed.version, vaultFingerprint: parsed.vaultFingerprint };
+    return {
+      version: parsed.version,
+      deviceId: parsed.deviceId,
+      vaultFingerprint: parsed.vaultFingerprint,
+    };
   }
 
   /**
-   * Return the remembered account hint only when the v2 marker exists and
+   * Whether legacy v1/v2 remembered-device state exists and must be cleared
+   * (never read or migrated into registry trust).
+   * @returns {boolean}
+   */
+  function hasLegacyMarker() {
+    var storage = getStorage();
+    if (!storage) return false;
+    try {
+      if (storage.getItem(crypto.LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY)) return true;
+      if (storage.getItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)) return true;
+    } catch (err) {
+      return false;
+    }
+    return false;
+  }
+
+  /**
+   * Return the remembered account hint only when the v3 marker exists and
    * matches the hint's fingerprint; stale/mismatched hints are removed.
    * @returns {{email: string, vaultFingerprint: string}|null}
    */
@@ -354,22 +375,29 @@ define(['../util/crypto'], function (crypto) {
   }
 
   /**
-   * Store the non-extractable DEK CryptoKey in IndexedDB, then write the marker
-   * (and, when an email is supplied, the non-secret remembered-account hint).
+   * Store the non-extractable DEK CryptoKey in IndexedDB, then write the v3
+   * marker (and, when an email is supplied, the non-secret remembered-account
+   * hint).
    * @param {CryptoKey} dekKey
    * @param {string} vaultFingerprint
+   * @param {string} deviceId
    * @param {string} [email]
    * @returns {Promise<boolean>}
    */
-  function save(dekKey, vaultFingerprint, email) {
+  function save(dekKey, vaultFingerprint, deviceId, email) {
     if (!isSupported()) return Promise.resolve(false);
-    if (!isValidDekKey(dekKey) || !isValidFingerprint(vaultFingerprint)) {
+    if (
+      !isValidDekKey(dekKey) ||
+      !isValidFingerprint(vaultFingerprint) ||
+      !crypto.isValidDeviceId(deviceId)
+    ) {
       return Promise.resolve(false);
     }
     var storage = getStorage();
     if (!storage) return Promise.resolve(false);
     var record = {
-      version: 2,
+      version: 3,
+      deviceId: deviceId,
       vaultFingerprint: vaultFingerprint,
       dekKey: dekKey,
     };
@@ -378,7 +406,7 @@ define(['../util/crypto'], function (crypto) {
       try {
         storage.setItem(
           crypto.TRUSTED_DEVICE_STORAGE_KEY,
-          JSON.stringify({ version: 2, vaultFingerprint: vaultFingerprint })
+          JSON.stringify({ version: 3, deviceId: deviceId, vaultFingerprint: vaultFingerprint })
         );
       } catch (err) {
         return deleteRecord().then(function () {
@@ -407,12 +435,13 @@ define(['../util/crypto'], function (crypto) {
   }
 
   /**
-   * Load the stored CryptoKey after validating marker, expected fingerprint and
-   * record consistency. Any mismatch clears both marker and key.
+   * Load the stored CryptoKey after validating marker, expected fingerprint,
+   * device id and record consistency. Any mismatch clears marker and key.
    * @param {string} vaultFingerprint
+   * @param {string} deviceId
    * @returns {Promise<CryptoKey|null>}
    */
-  function load(vaultFingerprint) {
+  function load(vaultFingerprint, deviceId) {
     if (!isSupported()) {
       return clear().then(function () {
         return null;
@@ -424,7 +453,12 @@ define(['../util/crypto'], function (crypto) {
         return null;
       });
     }
-    if (!isValidFingerprint(vaultFingerprint) || marker.vaultFingerprint !== vaultFingerprint) {
+    if (
+      !isValidFingerprint(vaultFingerprint) ||
+      !crypto.isValidDeviceId(deviceId) ||
+      marker.vaultFingerprint !== vaultFingerprint ||
+      marker.deviceId !== deviceId
+    ) {
       return clear().then(function () {
         return null;
       });
@@ -433,7 +467,8 @@ define(['../util/crypto'], function (crypto) {
       if (
         !record ||
         typeof record !== 'object' ||
-        record.version !== 2 ||
+        record.version !== 3 ||
+        record.deviceId !== marker.deviceId ||
         record.vaultFingerprint !== marker.vaultFingerprint ||
         !isValidDekKey(record.dekKey)
       ) {
@@ -446,31 +481,36 @@ define(['../util/crypto'], function (crypto) {
   }
 
   /**
-   * Remove the marker synchronously, then delete the IndexedDB record
-   * (best effort) and any legacy v1 localStorage record.
-   * @returns {Promise<void>}
+   * Remove the v3 marker, legacy v1/v2 markers, remembered-account hint and
+   * IndexedDB record. Resolves `true` only when local cleanup is confirmed.
+   * @returns {Promise<boolean>}
    */
   function clear() {
     var storage = getStorage();
+    var storageOk = true;
     if (storage) {
-      try {
-        storage.removeItem(crypto.TRUSTED_DEVICE_STORAGE_KEY);
-      } catch (err) {
-        /* best effort */
+      var keys = [
+        crypto.TRUSTED_DEVICE_STORAGE_KEY,
+        crypto.LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY,
+        crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY,
+        crypto.REMEMBERED_ACCOUNT_STORAGE_KEY,
+      ];
+      for (var i = 0; i < keys.length; i++) {
+        try {
+          storage.removeItem(keys[i]);
+        } catch (err) {
+          storageOk = false;
+        }
       }
-      try {
-        storage.removeItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
-      } catch (err) {
-        /* best effort */
-      }
-      removeStoredHint(storage);
     }
     return deleteRecord().then(
-      function () {
-        return undefined;
+      function (deleted) {
+        if (!storageOk) return false;
+        if (!isSupported()) return true;
+        return !!deleted;
       },
       function () {
-        return undefined;
+        return false;
       }
     );
   }
@@ -482,6 +522,7 @@ define(['../util/crypto'], function (crypto) {
     VAULT_KEY: VAULT_KEY,
     isSupported: isSupported,
     hasMarker: hasMarker,
+    hasLegacyMarker: hasLegacyMarker,
     getMarker: getMarker,
     getRememberedAccount: getRememberedAccount,
     getRememberedEmail: getRememberedEmail,

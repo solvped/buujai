@@ -72,6 +72,8 @@ define(
     var SESSION_CHECK_INTERVAL_MS = 60000;
     var FORGOTTEN_NOTICE =
       'This device was forgotten by another session. Sign in with your recovery kit.';
+    var FORGOTTEN_CLEANUP_FAILED_NOTICE =
+      'Server access was revoked, but local cleanup could not be confirmed. Retry local cleanup before signing in again.';
     var SESSION_ENDED_NOTICE = 'Your session ended. Please sign in again.';
     var IDLE_EXPIRED_NOTICE = 'Your session expired due to inactivity. Please sign in again.';
 
@@ -359,17 +361,8 @@ define(
         });
     }
 
-    function forgetLocalDeviceBestEffort() {
-      try {
-        var promise = vault.forgetDevice();
-        if (promise && typeof promise.catch === 'function') promise.catch(function () {});
-      } catch (err) {
-        /* best effort */
-      }
-    }
-
-    function redirectToLoginWithNotice(notice) {
-      session.setNotice(notice);
+    function redirectToLoginWithNotice(notice, noticeOpts) {
+      session.setNotice(notice, noticeOpts);
       var hash = normalizeHash();
       if (pathOf(hash) === '#/login') {
         lastRendered = null;
@@ -384,11 +377,26 @@ define(
       stopWatcher();
       stopIdle();
       stepUp.clearRecoveryGrant();
-      forgetLocalDeviceBestEffort();
-      vault.lock();
-      store.clear();
-      session.clear();
-      redirectToLoginWithNotice(FORGOTTEN_NOTICE);
+      var cleanup;
+      try {
+        cleanup = Promise.resolve(vault.forgetDevice());
+      } catch (err) {
+        cleanup = Promise.resolve(false);
+      }
+      cleanup
+        .catch(function () {
+          return false;
+        })
+        .then(function (cleared) {
+          vault.lock();
+          store.clear();
+          session.clear();
+          if (cleared === false) {
+            redirectToLoginWithNotice(FORGOTTEN_CLEANUP_FAILED_NOTICE, { retry: true });
+          } else {
+            redirectToLoginWithNotice(FORGOTTEN_NOTICE);
+          }
+        });
     }
 
     function handleSessionEnded() {
@@ -633,6 +641,7 @@ define(
         .ensureReady()
         .then(function (result) {
           if (seq !== renderSeq) return;
+          if (result.status === 'aborted') return;
           if (result.status === 'ready') {
             lastRendered = hash;
             reconcileIdleTimeout();
@@ -660,6 +669,7 @@ define(
         })
         .catch(function () {
           if (seq !== renderSeq) return;
+          if (!session.getState().authenticated) return;
           lastRendered = hash;
           renderGlobalCard(mountEl, hash, 'corrupt');
         });

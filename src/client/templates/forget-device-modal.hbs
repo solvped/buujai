@@ -7,7 +7,12 @@
       </div>
       <div class="modal-body">
         <div id="forget-device-error"></div>
-        <p class="mb-0">This removes this browser's <strong>encrypted data key and device key</strong>. If you sign out or reload, you will need your <strong>recovery kit</strong> (Secret Key) together with your password to access your data. Your account and other sessions are not affected.</p>
+        <p class="mb-2">Browser: <span id="forget-device-target" data-device-user-agent>{{userAgent}}</span></p>
+        {{#if current}}
+          <p class="mb-2"><strong>This is this browser.</strong> Confirming immediately signs this browser out and removes its stored device key.</p>
+        {{/if}}
+        <p class="mb-2">Forgetting this device revokes its trust and <strong>signs out all sessions linked to it</strong>.</p>
+        <p class="mb-0">If the browser is closed or offline, its local stored key is removed only when it next connects to Buujai. Your account data is not deleted.</p>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" id="forget-device-cancel">Cancel</button>

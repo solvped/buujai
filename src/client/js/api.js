@@ -285,9 +285,31 @@ define(function () {
     delete: function (payload) {
       return request('DELETE', '/api/sessions/' + encodeURIComponent(payload.id));
     },
-    /** @param {{id: number}} payload */
+  };
+
+  var trustedDevices = {
+    list: function () {
+      return request('GET', '/api/trusted-devices');
+    },
+    /** @param {{id: string}} payload */
+    status: function (payload) {
+      return request('GET', '/api/trusted-devices/' + encodeURIComponent(payload.id));
+    },
+    /** @param {{id: string}} payload */
+    register: function (payload) {
+      return request('POST', '/api/trusted-devices', { id: payload.id });
+    },
+    /** @param {{id: string}} payload */
+    associate: function (payload) {
+      return request(
+        'POST',
+        '/api/trusted-devices/' + encodeURIComponent(payload.id) + '/associate',
+        {}
+      );
+    },
+    /** @param {{id: string}} payload */
     forget: function (payload) {
-      return request('POST', '/api/sessions/' + encodeURIComponent(payload.id) + '/forget');
+      return request('DELETE', '/api/trusted-devices/' + encodeURIComponent(payload.id));
     },
   };
 
@@ -372,6 +394,7 @@ define(function () {
     passkeys: passkeys,
     account: account,
     sessions: sessions,
+    trustedDevices: trustedDevices,
     vault: vault,
     records: records,
     migration: migration,

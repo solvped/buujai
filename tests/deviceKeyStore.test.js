@@ -13,6 +13,8 @@ const deviceStore = loader.load('components/device-key-store');
 
 const FINGERPRINT = 'a'.repeat(64);
 const OTHER_FINGERPRINT = 'b'.repeat(64);
+const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
+const OTHER_DEVICE_ID = '22222222-2222-4222-8222-222222222222';
 
 function createFakeStorage(log) {
   const data = new Map();
@@ -251,14 +253,14 @@ describe('022 device-key-store — contract', () => {
 
     storage.setItem(
       crypto.TRUSTED_DEVICE_STORAGE_KEY,
-      JSON.stringify({ version: 2, vaultFingerprint: FINGERPRINT })
+      JSON.stringify({ version: 3, deviceId: DEVICE_ID, vaultFingerprint: FINGERPRINT })
     );
     expect(deviceStore.hasMarker()).toBe(true);
-    expect(deviceStore.getMarker()).toEqual({ version: 2, vaultFingerprint: FINGERPRINT });
+    expect(deviceStore.getMarker()).toEqual({ version: 3, deviceId: DEVICE_ID, vaultFingerprint: FINGERPRINT });
 
     storage.setItem(
       crypto.TRUSTED_DEVICE_STORAGE_KEY,
-      JSON.stringify({ version: 2, vaultFingerprint: 'nope' })
+      JSON.stringify({ version: 3, deviceId: DEVICE_ID, vaultFingerprint: 'nope' })
     );
     expect(deviceStore.hasMarker()).toBe(false);
     expect(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
@@ -267,83 +269,87 @@ describe('022 device-key-store — contract', () => {
   test('save writes the IndexedDB record before the marker; load returns the key; mismatches clear both', async () => {
     const key = await makeKey();
     log.length = 0;
-    const saved = await deviceStore.save(key, FINGERPRINT);
+    const saved = await deviceStore.save(key, FINGERPRINT, DEVICE_ID);
     expect(saved).toBe(true);
     expect(log.indexOf('idb.put')).toBeGreaterThanOrEqual(0);
     expect(log.indexOf('marker.set')).toBeGreaterThan(log.indexOf('idb.put'));
 
     const record = fakeIdb.peek('keys', 'vault');
-    expect(record.version).toBe(2);
+    expect(record.version).toBe(3);
+    expect(record.deviceId).toBe(DEVICE_ID);
     expect(record.vaultFingerprint).toBe(FINGERPRINT);
     expect(record.dekKey).toBe(key);
     expect(record.dekKey.extractable).toBe(false);
     expect(record.dekKey.algorithm.name).toBe('AES-GCM');
     expect(JSON.parse(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY))).toEqual({
-      version: 2,
+      version: 3,
+      deviceId: DEVICE_ID,
       vaultFingerprint: FINGERPRINT,
     });
 
-    const loaded = await deviceStore.load(FINGERPRINT);
+    const loaded = await deviceStore.load(FINGERPRINT, DEVICE_ID);
     expect(loaded).toBe(key);
 
     // Marker vs expected fingerprint mismatch clears marker and key.
-    expect(await deviceStore.load(OTHER_FINGERPRINT)).toBeNull();
+    expect(await deviceStore.load(OTHER_FINGERPRINT, DEVICE_ID)).toBeNull();
     expect(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     expect(fakeIdb.peek('keys', 'vault')).toBeUndefined();
 
     // Record vs marker fingerprint mismatch clears both.
-    await deviceStore.save(key, FINGERPRINT);
+    await deviceStore.save(key, FINGERPRINT, DEVICE_ID);
     storage.setItem(
       crypto.TRUSTED_DEVICE_STORAGE_KEY,
-      JSON.stringify({ version: 2, vaultFingerprint: OTHER_FINGERPRINT })
+      JSON.stringify({ version: 3, deviceId: DEVICE_ID, vaultFingerprint: OTHER_FINGERPRINT })
     );
-    expect(await deviceStore.load(OTHER_FINGERPRINT)).toBeNull();
+    expect(await deviceStore.load(OTHER_FINGERPRINT, DEVICE_ID)).toBeNull();
     expect(fakeIdb.peek('keys', 'vault')).toBeUndefined();
     expect(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
   });
 
   test('marker present with missing key clears the marker and resolves null', async () => {
     const key = await makeKey();
-    await deviceStore.save(key, FINGERPRINT);
+    await deviceStore.save(key, FINGERPRINT, DEVICE_ID);
     fakeIdb.deleteKey('keys', 'vault');
     storage.setItem(
       crypto.TRUSTED_DEVICE_STORAGE_KEY,
-      JSON.stringify({ version: 2, vaultFingerprint: FINGERPRINT })
+      JSON.stringify({ version: 3, deviceId: DEVICE_ID, vaultFingerprint: FINGERPRINT })
     );
-    expect(await deviceStore.load(FINGERPRINT)).toBeNull();
+    expect(await deviceStore.load(FINGERPRINT, DEVICE_ID)).toBeNull();
     expect(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
   });
 
   test('clear removes the marker synchronously then deletes the key (and legacy v1 key)', async () => {
     const key = await makeKey();
-    await deviceStore.save(key, FINGERPRINT);
+    await deviceStore.save(key, FINGERPRINT, DEVICE_ID);
     storage.setItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY, '{"legacy":true}');
+    storage.setItem(crypto.LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY, '{"legacy":2}');
     const promise = deviceStore.clear();
     expect(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     expect(storage.getItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
-    await promise;
+    expect(storage.getItem(crypto.LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY)).toBeNull();
+    await expect(promise).resolves.toBe(true);
     expect(fakeIdb.peek('keys', 'vault')).toBeUndefined();
   });
 
   test('IDB failure and marker write failure resolve false/null without rejecting', async () => {
     const key = await makeKey();
     fakeIdb.failOpen = true;
-    expect(await deviceStore.save(key, FINGERPRINT)).toBe(false);
+    expect(await deviceStore.save(key, FINGERPRINT, DEVICE_ID)).toBe(false);
     expect(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
-    expect(await deviceStore.load(FINGERPRINT)).toBeNull();
-    await expect(deviceStore.clear()).resolves.toBeUndefined();
+    expect(await deviceStore.load(FINGERPRINT, DEVICE_ID)).toBeNull();
+    await expect(deviceStore.clear()).resolves.toBe(false);
     fakeIdb.failOpen = false;
 
     // Marker write failure deletes the IDB record.
     storage.failSet = true;
-    expect(await deviceStore.save(key, FINGERPRINT)).toBe(false);
+    expect(await deviceStore.save(key, FINGERPRINT, DEVICE_ID)).toBe(false);
     expect(fakeIdb.peek('keys', 'vault')).toBeUndefined();
     expect(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     storage.failSet = false;
 
     // Write failure resolves false and writes no marker.
     fakeIdb.failPut = true;
-    expect(await deviceStore.save(key, FINGERPRINT)).toBe(false);
+    expect(await deviceStore.save(key, FINGERPRINT, DEVICE_ID)).toBe(false);
     expect(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     fakeIdb.failPut = false;
 
@@ -355,16 +361,17 @@ describe('022 device-key-store — contract', () => {
       true,
       ['encrypt', 'decrypt']
     );
-    expect(await deviceStore.save(extractable, FINGERPRINT)).toBe(false);
-    expect(await deviceStore.save(key, 'not-a-fingerprint')).toBe(false);
-    expect(await deviceStore.save(null, FINGERPRINT)).toBe(false);
+    expect(await deviceStore.save(extractable, FINGERPRINT, DEVICE_ID)).toBe(false);
+    expect(await deviceStore.save(key, 'not-a-fingerprint', DEVICE_ID)).toBe(false);
+    expect(await deviceStore.save(key, FINGERPRINT, 'not-a-device')).toBe(false);
+    expect(await deviceStore.save(null, FINGERPRINT, DEVICE_ID)).toBe(false);
   });
 
   test('remembered-account hint is stored, validated, synchronized and cleared with the marker', async () => {
     const key = await makeKey();
     const hintKey = crypto.REMEMBERED_ACCOUNT_STORAGE_KEY;
     expect(hintKey).toBe('buujai.rememberedAccount.v1');
-    expect(await deviceStore.save(key, FINGERPRINT, ' Me@Example.com ')).toBe(true);
+    expect(await deviceStore.save(key, FINGERPRINT, DEVICE_ID, ' Me@Example.com ')).toBe(true);
     const rawHint = storage.getItem(hintKey);
     expect(JSON.parse(rawHint)).toEqual({
       version: 1,
@@ -408,17 +415,17 @@ describe('022 device-key-store — contract', () => {
     expect(fakeIdb.peek('keys', 'vault')).toBeUndefined();
 
     // Missing marker removes a stale hint.
-    await deviceStore.save(key, FINGERPRINT, 'me@example.com');
+    await deviceStore.save(key, FINGERPRINT, DEVICE_ID, 'me@example.com');
     storage.removeItem(crypto.TRUSTED_DEVICE_STORAGE_KEY);
     expect(deviceStore.getRememberedEmail()).toBeNull();
     expect(storage.getItem(hintKey)).toBeNull();
 
     // clear() removes all three; load mismatch clears the hint too.
-    await deviceStore.save(key, FINGERPRINT, 'me@example.com');
+    await deviceStore.save(key, FINGERPRINT, DEVICE_ID, 'me@example.com');
     await deviceStore.clear();
     expect(storage.getItem(hintKey)).toBeNull();
-    await deviceStore.save(key, FINGERPRINT, 'me@example.com');
-    expect(await deviceStore.load(OTHER_FINGERPRINT)).toBeNull();
+    await deviceStore.save(key, FINGERPRINT, DEVICE_ID, 'me@example.com');
+    expect(await deviceStore.load(OTHER_FINGERPRINT, DEVICE_ID)).toBeNull();
     expect(storage.getItem(hintKey)).toBeNull();
     expect(storage.getItem(crypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
   });
@@ -431,12 +438,12 @@ describe('022 device-key-store — contract', () => {
     });
     const key = await makeKey();
     expect(deviceStore.isSupported()).toBe(false);
-    await expect(deviceStore.save(key, FINGERPRINT)).resolves.toBe(false);
-    await expect(deviceStore.load(FINGERPRINT)).resolves.toBeNull();
-    await expect(deviceStore.clear()).resolves.toBeUndefined();
+    await expect(deviceStore.save(key, FINGERPRINT, DEVICE_ID)).resolves.toBe(false);
+    await expect(deviceStore.load(FINGERPRINT, DEVICE_ID)).resolves.toBeNull();
+    await expect(deviceStore.clear()).resolves.toBe(true);
     storage.setItem(
       crypto.TRUSTED_DEVICE_STORAGE_KEY,
-      JSON.stringify({ version: 2, vaultFingerprint: FINGERPRINT })
+      JSON.stringify({ version: 3, deviceId: DEVICE_ID, vaultFingerprint: FINGERPRINT })
     );
     expect(deviceStore.hasMarker()).toBe(true);
   });

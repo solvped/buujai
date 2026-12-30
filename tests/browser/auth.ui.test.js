@@ -141,7 +141,8 @@ describe('004/010/028 auth — UI acceptance', () => {
     expect(env.db.query('SELECT COUNT(*) AS c FROM data_vault').get().c).toBe(1);
     const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
     expect(marker).toEqual({
-      version: 2,
+      version: 3,
+      deviceId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
       vaultFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
     expect(env.deviceStore.getRecord().dekKey.extractable).toBe(false);
@@ -303,6 +304,7 @@ describe('004/010/028 auth — UI acceptance', () => {
     expect(sessionState.authenticated).toBe(false);
     expect(sessionState.authMode).toBeNull();
 
+    const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
     env.type(env.$('#login-password'), env.password);
     env.click(env.$('#login-submit'));
     await env.waitFor(() => env.$('#nav-user-menu'), { label: 'remembered password login', timeout: 15000 });
@@ -311,6 +313,22 @@ describe('004/010/028 auth — UI acceptance', () => {
     expect(env.$('#login-form')).toBeNull();
     expect(env.loader.load('components/vault').getSecretKey()).toBeNull();
     await env.waitFor(() => storeFor(env).isReady(), { label: 'store ready after remembered login' });
+    const statusCall = env.fetchLog.find(
+      (f) => f.method === 'GET' && f.url === '/api/trusted-devices/' + marker.deviceId
+    );
+    const associateCall = env.fetchLog.find(
+      (f) => f.method === 'POST' && f.url === '/api/trusted-devices/' + marker.deviceId + '/associate'
+    );
+    expect(statusCall).toBeTruthy();
+    expect(associateCall).toBeTruthy();
+    expect(env.fetchLog.indexOf(statusCall)).toBeLessThan(env.fetchLog.indexOf(associateCall));
+    expect(JSON.parse(associateCall.body)).toEqual({});
+    for (const call of env.fetchLog) {
+      if (!call.url.startsWith('/api/trusted-devices') || !call.body) continue;
+      expect(call.body).not.toContain(env.password);
+      expect(call.body).not.toContain(env.fixture.secretKey);
+      expect(call.body).not.toContain(clientCrypto.formatSecretKey(env.fixture.secretKey));
+    }
     const hint = JSON.parse(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY));
     expect(hint).toEqual({
       version: 1,
@@ -318,6 +336,40 @@ describe('004/010/028 auth — UI acceptance', () => {
       vaultFingerprint: env.fixture.fingerprint,
     });
   }, 30000);
+
+  test('indeterminate registry status fails closed on remembered-device password login and retry succeeds', async () => {
+    const env = await createEnv({ hash: '#/transactions' });
+    const logout = await env.waitFor(() => env.$('#logout-button'), { label: 'logout button' });
+    env.click(logout);
+    await env.waitFor(() => env.$('#login-form') && env.$('#login-email').value === env.email, {
+      label: 'remembered login form',
+    });
+    const api = env.loader.load('api');
+    const originalStatus = api.trustedDevices.status;
+    api.trustedDevices.status = function () {
+      return Promise.reject({ code: 'INTERNAL_ERROR', message: 'Status unavailable' });
+    };
+    try {
+      env.type(env.$('#login-password'), env.password);
+      env.click(env.$('#login-submit'));
+      await env.waitFor(
+        () => env.$('#auth-error') && env.$('#auth-error').textContent.includes('Could not verify this device'),
+        { label: 'fail-closed status error', timeout: 8000 }
+      );
+      expect(env.$('#auth-error').textContent).toContain('Could not verify this device');
+      expect(env.$('#login-form')).toBeTruthy();
+      expect(env.$('#transaction-edit-modal')).toBeNull();
+      expect(await env.loader.load('components/encrypted-store').count()).toBe(0);
+      expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeTruthy();
+      expect(env.deviceStore.getRecord()).toBeTruthy();
+    } finally {
+      api.trustedDevices.status = originalStatus;
+    }
+    env.type(env.$('#login-password'), env.password);
+    env.click(env.$('#login-submit'));
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'retry succeeds after status restored', timeout: 15000 });
+    await env.waitFor(() => storeFor(env).isReady(), { label: 'store ready after retry' });
+  }, 40000);
 
   test('editing login email toggles remembered visibility and clears a typed Secret Key on revert', async () => {
     const env = await createEnv({ hash: '#/transactions' });
@@ -381,7 +433,11 @@ describe('004/010/028 auth — UI acceptance', () => {
       vaultFingerprint: env.fixture.fingerprint,
     });
     const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
-    expect(marker).toEqual({ version: 2, vaultFingerprint: env.fixture.fingerprint });
+    expect(marker).toEqual({
+      version: 3,
+      deviceId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+      vaultFingerprint: env.fixture.fingerprint,
+    });
     expect(env.deviceStore.getRecord()).toBeTruthy();
     expect(env.deviceStore.getRecord().dekKey.extractable).toBe(false);
   }, 35000);
@@ -495,6 +551,22 @@ describe('004/010/028 auth — UI acceptance', () => {
     const call = env.fetchLog.find((f) => f.url === '/api/session/recovery/login');
     expect(call).toBeTruthy();
     expect(JSON.parse(call.body)).toEqual({ code: seeded.recoveryCodes[0] });
+    const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
+    const statusCall = env.fetchLog.find(
+      (f) => f.method === 'GET' && f.url === '/api/trusted-devices/' + marker.deviceId
+    );
+    const associateCall = env.fetchLog.find(
+      (f) => f.method === 'POST' && f.url === '/api/trusted-devices/' + marker.deviceId + '/associate'
+    );
+    expect(statusCall).toBeTruthy();
+    expect(associateCall).toBeTruthy();
+    expect(env.fetchLog.indexOf(statusCall)).toBeLessThan(env.fetchLog.indexOf(associateCall));
+    for (const item of env.fetchLog) {
+      if (!item.url.startsWith('/api/trusted-devices') || !item.body) continue;
+      expect(item.body).not.toContain(PASSWORD);
+      expect(item.body).not.toContain(FIXED_SECRET_KEY);
+      expect(item.body).not.toContain(clientCrypto.formatSecretKey(FIXED_SECRET_KEY));
+    }
   }, 30000);
 
   test('logout calls the API, clears data, navigates to #/login and protected visits redirect', async () => {

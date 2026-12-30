@@ -15,7 +15,7 @@ function toastTexts(env) {
   return env.$$('.toast-body').map((el) => el.textContent.trim());
 }
 
-const ALLOWED = /^\/api\/(session|sessions|passkeys|account|vault|records|migration)(\/|\?|$)/;
+const ALLOWED = /^\/api\/(session|sessions|trusted-devices|passkeys|account|vault|records|migration)(\/|\?|$)/;
 
 describe('010 frontend zero-knowledge network surface — UI acceptance', () => {
   test('all CRUD/import/scrub/edit requests stay on allowed endpoints and leak no plaintext', async () => {
@@ -140,8 +140,12 @@ describe('010 frontend zero-knowledge network surface — UI acceptance', () => 
     const markerRaw = env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
     expect(markerRaw).toBeTruthy();
     const marker = JSON.parse(markerRaw);
-    expect(Object.keys(marker).sort()).toEqual(['vaultFingerprint', 'version']);
-    expect(marker).toEqual({ version: 2, vaultFingerprint: env.fixture.fingerprint });
+    expect(Object.keys(marker).sort()).toEqual(['deviceId', 'vaultFingerprint', 'version']);
+    expect(marker).toEqual({
+      version: 3,
+      deviceId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+      vaultFingerprint: env.fixture.fingerprint,
+    });
     const hintRaw = env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY);
     expect(hintRaw).toBeTruthy();
     const hint = JSON.parse(hintRaw);
@@ -172,6 +176,41 @@ describe('010 frontend zero-knowledge network surface — UI acceptance', () => 
     expect(env.window.localStorage.getItem('buujai.redaction.key.v1')).toBeNull();
     expect(storeFor(env).getAll('transaction').length).toBe(2);
   }, 35000);
+
+  test('api exposes trustedDevices 1:1 with REST and removes sessions.forget', async () => {
+    const env = await createEnv({ hash: '#/transactions' });
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'shell' });
+    const api = env.loader.load('api');
+    expect(api.sessions.forget).toBeUndefined();
+    for (const method of ['list', 'status', 'register', 'associate', 'forget']) {
+      expect(typeof api.trustedDevices[method]).toBe('function');
+    }
+    const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
+    const before = env.fetchLog.length;
+    await api.trustedDevices.list();
+    await api.trustedDevices.status({ id: marker.deviceId });
+    await api.trustedDevices.register({ id: marker.deviceId });
+    await api.trustedDevices.associate({ id: marker.deviceId });
+    let notFound = null;
+    try {
+      await api.trustedDevices.forget({ id: '99999999-9999-4999-8999-999999999999' });
+    } catch (err) {
+      notFound = err;
+    }
+    expect(notFound && notFound.code).toBe('DEVICE_NOT_FOUND');
+    const calls = env.fetchLog
+      .slice(before)
+      .filter((call) => call.url.startsWith('/api/trusted-devices'));
+    expect(calls.map((call) => call.method + ' ' + call.url)).toEqual([
+      'GET /api/trusted-devices',
+      'GET /api/trusted-devices/' + marker.deviceId,
+      'POST /api/trusted-devices',
+      'POST /api/trusted-devices/' + marker.deviceId + '/associate',
+      'DELETE /api/trusted-devices/99999999-9999-4999-8999-999999999999',
+    ]);
+    expect(JSON.parse(calls[2].body)).toEqual({ id: marker.deviceId });
+    expect(JSON.parse(calls[3].body)).toEqual({});
+  });
 
   test('transactions, tags, rules and reports views make no legacy endpoint requests', async () => {
     const db = openDatabase(':memory:');

@@ -82,7 +82,7 @@ describe('046 Settings sections — structure and routing', () => {
       'data-card',
       'danger-zone-card',
     ]);
-    expect(cardIds(security)).toEqual(['sessions-card', 'passkeys-card', 'password-card']);
+    expect(cardIds(security)).toEqual(['sessions-card', 'trusted-devices-card', 'passkeys-card', 'password-card']);
 
     expect(link(env, 'account').classList.contains('active')).toBe(true);
     expect(link(env, 'account').getAttribute('aria-current')).toBe('page');
@@ -142,6 +142,7 @@ describe('046 Settings sections — structure and routing', () => {
       env.fetchLog.filter(
         (f) =>
           (f.method === 'GET' && f.url === '/api/sessions') ||
+          (f.method === 'GET' && f.url === '/api/trusted-devices') ||
           (f.method === 'GET' && f.url === '/api/passkeys') ||
           (f.method === 'GET' && f.url === '/api/session')
       ).length;

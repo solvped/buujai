@@ -162,9 +162,9 @@ involved.
 ### Account quota override
 
 Add the next append-only migration in `src/server/db/migrations.js` (after the
-current latest `9 — multi-account`; if `030`'s migration `10 — trusted-devices`
-lands first, use `11`) named `account-quota`. It adds nullable integer columns
-to `users`:
+current latest `9 — multi-account`) named `account-quota`; it is migration
+`10`, and `049`'s trusted-device registry uses migration `11`. It adds nullable
+integer columns to `users`:
 
 | Entity | Field | Type | Required | Notes |
 | ------ | ----- | ---- | -------- | ----- |

@@ -28,6 +28,7 @@ import * as vault from './routes/vault.js';
 import * as records from './routes/records.js';
 import * as migration from './routes/migration.js';
 import * as sessions from './routes/sessions.js';
+import * as trustedDevices from './routes/trusted-devices.js';
 import * as account from './routes/account.js';
 import * as passkeys from './routes/passkeys.js';
 
@@ -61,8 +62,13 @@ const ROUTES = [
   { method: 'POST', path: '/api/account/delete', handler: account.deleteAccount },
 
   { method: 'GET', path: '/api/sessions', handler: sessions.list },
-  { method: 'POST', path: '/api/sessions/:id/forget', handler: sessions.forget },
   { method: 'DELETE', path: '/api/sessions/:id', handler: sessions.remove },
+
+  { method: 'GET', path: '/api/trusted-devices', handler: trustedDevices.list },
+  { method: 'POST', path: '/api/trusted-devices', handler: trustedDevices.register },
+  { method: 'GET', path: '/api/trusted-devices/:id', handler: trustedDevices.status },
+  { method: 'POST', path: '/api/trusted-devices/:id/associate', handler: trustedDevices.associate },
+  { method: 'DELETE', path: '/api/trusted-devices/:id', handler: trustedDevices.forget },
 
   { method: 'GET', path: '/api/vault', handler: vault.get },
   { method: 'PUT', path: '/api/vault', handler: vault.save },

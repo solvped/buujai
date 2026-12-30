@@ -24,6 +24,8 @@ import {
   updateEncryptedRecord,
   writeFixtureDeviceKey,
   writeLegacyTrustedDevice,
+  seedTrustedDeviceRow,
+  resolveOwnerId,
   FIXED_SECRET_KEY,
   getFixtureVault,
 } from './crypto-fixtures.js';
@@ -34,6 +36,7 @@ export {
   clientCrypto,
   writeFixtureDeviceKey,
   writeLegacyTrustedDevice,
+  seedTrustedDeviceRow,
 };
 
 let seq = 0;
@@ -320,7 +323,19 @@ export async function seedVault(env, opts = {}) {
   }
   env.fixture = fixture;
   if (opts.trustedDevice !== false) {
-    await writeFixtureDeviceKey(env.deviceStore, fixture);
+    const deviceId = clientCrypto.generateDeviceId();
+    const ownerId =
+      userId !== undefined && userId !== null
+        ? userId
+        : resolveOwnerId(db, null, email);
+    seedTrustedDeviceRow(db, {
+      userId: ownerId,
+      email: email,
+      deviceId: deviceId,
+      userAgent: env.window && env.window.navigator ? env.window.navigator.userAgent : 'Test Browser',
+      sessionId: env.auth ? env.auth.sessionId : undefined,
+    });
+    await writeFixtureDeviceKey(env.deviceStore, fixture, email, deviceId);
   }
   return fixture;
 }

@@ -99,6 +99,6 @@ describe('039 session details modal — static checks', () => {
 
   test('confirm modals keep the raw user agent attribute', () => {
     expect(read('templates/session-revoke-modal.hbs')).toContain('data-session-user-agent>{{userAgent}}</span>');
-    expect(read('templates/session-forget-modal.hbs')).toContain('data-session-user-agent>{{userAgent}}</span>');
+    expect(read('templates/forget-device-modal.hbs')).toContain('data-device-user-agent>{{userAgent}}</span>');
   });
 });

@@ -298,7 +298,7 @@ export default {
     );
     assert.deepEqual(
       cardPositions.securityIds,
-      ['sessions-card', 'passkeys-card', 'password-card'],
+      ['sessions-card', 'trusted-devices-card', 'passkeys-card', 'password-card'],
       'Security card order has password-card in Security'
     );
     assert.ok(

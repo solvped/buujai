@@ -107,7 +107,8 @@ describe('028 join page and multi-account browser flows', () => {
     expect(hash === '#/' || hash.indexOf('#/reports/') === 0).toBe(true);
     const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
     expect(marker).toEqual({
-      version: 2,
+      version: 3,
+      deviceId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
       vaultFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
     expect(env.deviceStore.getRecord().dekKey.extractable).toBe(false);

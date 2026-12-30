@@ -295,7 +295,7 @@ describe('cross-account isolation (hard gate)', () => {
     expect((await req('GET', '/api/vault', undefined, { cookie: a.cookie })).status).toBe(200);
   });
 
-  test('sessions list/delete/forget never include or affect another account', async () => {
+  test('sessions list/delete and trusted-device registry never include or affect another account', async () => {
     const { db, req } = setup();
     const { a, b } = await twoAccounts(db);
     const listB = (await body(await req('GET', '/api/sessions', undefined, { cookie: b.cookie }))).data;
@@ -305,9 +305,34 @@ describe('cross-account isolation (hard gate)', () => {
     let res = await req('DELETE', '/api/sessions/' + a.sessionId, undefined, { cookie: b.cookie });
     expect(res.status).toBe(404);
     expect((await body(res)).error.code).toBe('SESSION_NOT_FOUND');
-    res = await req('POST', '/api/sessions/' + a.sessionId + '/forget', {}, { cookie: b.cookie });
+    expect((await req('GET', '/api/records', undefined, { cookie: a.cookie })).status).toBe(200);
+
+    const deviceA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const deviceB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    res = await req('POST', '/api/trusted-devices', { id: deviceA }, { cookie: a.cookie });
+    expect(res.status).toBe(201);
+    res = await req('POST', '/api/trusted-devices', { id: deviceB }, { cookie: b.cookie });
+    expect(res.status).toBe(201);
+
+    const devicesA = (await body(await req('GET', '/api/trusted-devices', undefined, { cookie: a.cookie }))).data;
+    const devicesB = (await body(await req('GET', '/api/trusted-devices', undefined, { cookie: b.cookie }))).data;
+    expect(devicesA.items.map((item) => item.id)).toEqual([deviceA]);
+    expect(devicesB.items.map((item) => item.id)).toEqual([deviceB]);
+    expect(JSON.stringify(devicesB.items)).not.toContain('a@example.com');
+    expect(JSON.stringify(devicesB.items)).not.toContain(deviceA);
+
+    res = await req('GET', '/api/trusted-devices/' + deviceA, undefined, { cookie: b.cookie });
     expect(res.status).toBe(404);
-    expect((await body(res)).error.code).toBe('SESSION_NOT_FOUND');
+    expect((await body(res)).error.code).toBe('DEVICE_NOT_FOUND');
+    res = await req('POST', '/api/trusted-devices/' + deviceA + '/associate', {}, { cookie: b.cookie });
+    expect(res.status).toBe(404);
+    expect((await body(res)).error.code).toBe('DEVICE_NOT_FOUND');
+    res = await req('DELETE', '/api/trusted-devices/' + deviceA, undefined, { cookie: b.cookie });
+    expect(res.status).toBe(404);
+    expect((await body(res)).error.code).toBe('DEVICE_NOT_FOUND');
+    expect(
+      db.query('SELECT revoked_at FROM trusted_devices WHERE user_id = ? AND device_id = ?').get(a.userId, deviceA).revoked_at
+    ).toBeNull();
     expect((await req('GET', '/api/records', undefined, { cookie: a.cookie })).status).toBe(200);
 
     const listJson = JSON.stringify(listB.items);
@@ -439,6 +464,11 @@ describe('cross-account isolation (hard gate)', () => {
       ['PUT', '/api/vault'],
       ['GET', '/api/passkeys'],
       ['GET', '/api/sessions'],
+      ['GET', '/api/trusted-devices'],
+      ['POST', '/api/trusted-devices'],
+      ['GET', '/api/trusted-devices/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'],
+      ['POST', '/api/trusted-devices/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/associate'],
+      ['DELETE', '/api/trusted-devices/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'],
       ['PUT', '/api/account/idle-timeout'],
       ['POST', '/api/account/password'],
       ['POST', '/api/account/delete'],

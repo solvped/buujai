@@ -17,6 +17,7 @@ import {
   recordSuccessfulPasswordAttempt,
 } from '../lib/password-attempts.js';
 import { requireStepUp } from '../lib/step-up.js';
+import { revokeAllTrustedDevices } from '../services/trusted-devices.js';
 
 const ALLOWED_KEYS = ['version', 'alg', 'kdf', 'iterations', 'salt', 'iv', 'ciphertext'];
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -255,6 +256,7 @@ export async function reset(req, ctx) {
   }
 
   db.transaction(() => {
+    revokeAllTrustedDevices(db, account.id);
     db.query('DELETE FROM data_vault WHERE user_id = ?').run(account.id);
     db.query('DELETE FROM encrypted_records WHERE user_id = ?').run(account.id);
     db.query('DELETE FROM sessions WHERE user_id = ?').run(account.id);
@@ -299,6 +301,7 @@ export async function resetPasskey(req, ctx) {
   }
   requireStepUp(ctx, session, body.stepUpToken);
   db.transaction(() => {
+    revokeAllTrustedDevices(db, user.id);
     db.query('DELETE FROM data_vault WHERE user_id = ?').run(user.id);
     db.query('DELETE FROM encrypted_records WHERE user_id = ?').run(user.id);
     db.query('DELETE FROM sessions WHERE user_id = ?').run(user.id);

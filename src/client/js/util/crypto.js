@@ -26,18 +26,20 @@ define(function () {
   var DEVICE_WRAP_AAD = 'buujai-device-dek-v1';
   var RECORD_AAD_PREFIX = 'buujai-record-v1:';
   var RECORD_FORMAT_VERSION = 2;
-  var TRUSTED_DEVICE_STORAGE_KEY = 'buujai.trustedDevice.v2';
+  var TRUSTED_DEVICE_STORAGE_KEY = 'buujai.trustedDevice.v3';
+  var LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY = 'buujai.trustedDevice.v2';
   var LEGACY_TRUSTED_DEVICE_STORAGE_KEY = 'buujai.trustedDevice.v1';
   var REMEMBERED_ACCOUNT_STORAGE_KEY = 'buujai.rememberedAccount.v1';
   var LEGACY_KEY_STORAGE_KEY = 'buujai.redaction.key.v1';
   var LEGACY_PBKDF2_ITERATIONS = 600000;
-  var TRUSTED_DEVICE_VERSION = 2;
+  var TRUSTED_DEVICE_VERSION = 3;
   var LEGACY_TRUSTED_DEVICE_VERSION = 1;
   var REMEMBERED_ACCOUNT_VERSION = 1;
 
   var SECRET_KEY_RE = /^[0-9a-f]{32}$/;
   var RECORD_ID_RE = /^[0-9a-f]{32}$/;
   var FINGERPRINT_RE = /^[0-9a-f]{64}$/;
+  var DEVICE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   var MAX_EMAIL_LENGTH = 254;
 
   /** @returns {Crypto|null} */
@@ -693,16 +695,48 @@ define(function () {
   }
 
   /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  function isValidDeviceId(value) {
+    return typeof value === 'string' && DEVICE_ID_RE.test(value);
+  }
+
+  /**
+   * Generate a random lowercase UUID v4 device id (public, non-secret).
+   * @returns {string}
+   */
+  function generateDeviceId() {
+    var bytes = randomBytes(16);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    var hex = bytesToHex(bytes);
+    return (
+      hex.slice(0, 8) +
+      '-' +
+      hex.slice(8, 12) +
+      '-' +
+      hex.slice(12, 16) +
+      '-' +
+      hex.slice(16, 20) +
+      '-' +
+      hex.slice(20)
+    );
+  }
+
+  /**
    * @param {unknown} marker
    * @returns {boolean}
    */
   function isValidDeviceMarker(marker) {
     if (!marker || typeof marker !== 'object' || Array.isArray(marker)) return false;
     var keys = Object.keys(marker);
-    if (keys.length !== 2) return false;
+    if (keys.length !== 3) return false;
     if (!Object.prototype.hasOwnProperty.call(marker, 'version')) return false;
+    if (!Object.prototype.hasOwnProperty.call(marker, 'deviceId')) return false;
     if (!Object.prototype.hasOwnProperty.call(marker, 'vaultFingerprint')) return false;
     if (marker.version !== TRUSTED_DEVICE_VERSION) return false;
+    if (!isValidDeviceId(marker.deviceId)) return false;
     if (typeof marker.vaultFingerprint !== 'string' || !FINGERPRINT_RE.test(marker.vaultFingerprint)) {
       return false;
     }
@@ -1032,6 +1066,7 @@ define(function () {
     RECORD_AAD_PREFIX: RECORD_AAD_PREFIX,
     RECORD_FORMAT_VERSION: RECORD_FORMAT_VERSION,
     TRUSTED_DEVICE_STORAGE_KEY: TRUSTED_DEVICE_STORAGE_KEY,
+    LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY: LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY,
     LEGACY_TRUSTED_DEVICE_STORAGE_KEY: LEGACY_TRUSTED_DEVICE_STORAGE_KEY,
     REMEMBERED_ACCOUNT_STORAGE_KEY: REMEMBERED_ACCOUNT_STORAGE_KEY,
     TRUSTED_DEVICE_VERSION: TRUSTED_DEVICE_VERSION,
@@ -1055,6 +1090,8 @@ define(function () {
     createVaultEnvelope: createVaultEnvelope,
     rewrapVaultEnvelope: rewrapVaultEnvelope,
     unwrapDek: unwrapDek,
+    isValidDeviceId: isValidDeviceId,
+    generateDeviceId: generateDeviceId,
     isValidDeviceMarker: isValidDeviceMarker,
     isValidRememberedAccount: isValidRememberedAccount,
     createRememberedAccount: createRememberedAccount,

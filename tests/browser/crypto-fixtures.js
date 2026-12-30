@@ -247,12 +247,48 @@ export async function fixtureForDb(db, userId = null, email = null) {
 }
 
 /**
- * Seed the fake v2 device key store (browser harness) with the fixture key.
+ * Seed the fake v3 device key store (browser harness) with the fixture key.
  * @param {object} deviceStore injected fake components/device-key-store
  * @param {object} fixture
+ * @param {string} [email]
+ * @param {string} [deviceId]
+ * @returns {Promise<string|null>} the device id when saved
  */
-export function writeFixtureDeviceKey(deviceStore, fixture, email) {
-  return deviceStore.save(fixture.dekKey, fixture.fingerprint, email || fixture.email);
+export function writeFixtureDeviceKey(deviceStore, fixture, email, deviceId) {
+  const id = deviceId || clientCrypto.generateDeviceId();
+  return deviceStore
+    .save(fixture.dekKey, fixture.fingerprint, id, email || fixture.email)
+    .then((saved) => (saved ? id : null));
+}
+
+/**
+ * Insert an active trusted-device registry row and optionally associate a
+ * session with it.
+ * @param {import('bun:sqlite').Database} db
+ * @param {{userId?: number, email?: string, deviceId?: string, userAgent?: string, sessionId?: number, createdAt?: string, lastSeenAt?: string}} [opts]
+ * @returns {string} device id
+ */
+export function seedTrustedDeviceRow(db, opts = {}) {
+  const userId = resolveOwnerId(db, opts.userId, opts.email);
+  if (userId === null) throw new Error('No owner user exists for trusted device');
+  const deviceId = opts.deviceId || clientCrypto.generateDeviceId();
+  const now = new Date().toISOString();
+  const createdAt = opts.createdAt || now;
+  const lastSeenAt = opts.lastSeenAt || now;
+  const userAgent = opts.userAgent || 'Test Browser';
+  db.query(
+    `INSERT OR REPLACE INTO trusted_devices
+       (user_id, device_id, user_agent, created_at, last_seen_at, revoked_at)
+     VALUES (?, ?, ?, ?, ?, NULL)`
+  ).run(userId, deviceId, userAgent, createdAt, lastSeenAt);
+  if (opts.sessionId !== undefined && opts.sessionId !== null) {
+    db.query('UPDATE sessions SET trusted_device_id = ? WHERE id = ? AND user_id = ?').run(
+      deviceId,
+      opts.sessionId,
+      userId
+    );
+  }
+  return deviceId;
 }
 
 /**

@@ -46,6 +46,7 @@ describe('047 Settings Account Storage card', () => {
     ]);
     expect(cardIds(env.$('#settings-section-security'))).toEqual([
       'sessions-card',
+      'trusted-devices-card',
       'passkeys-card',
       'password-card',
     ]);

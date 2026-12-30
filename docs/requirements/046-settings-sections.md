@@ -63,7 +63,7 @@ change.
 - No reordering of existing cards inside a section beyond moving cards into
   their section (relative order from `043` is preserved).
 - No changes to card internals (export/import modals, delete modals, passkey
-  flows, password form, session/trusted-device behaviour per `030` if it lands,
+  flows, password form, session/trusted-device behaviour per `049` if it lands,
   appearance select, currency/idle selects).
 - No new runtime dependency; icons come from the existing inline SVG sprite
   (`util/icons.js`).
@@ -171,7 +171,7 @@ view keeps calling `api.sessions.list()`, `api.passkeys.list()` and
      class="app-settings-section-title">Security</h2>`, then the cards in this
      exact order:
      1. `#sessions-card` (Devices & sessions — unchanged; includes
-        `#device-status`; any future `#trusted-devices-card` from `030` also
+        `#device-status`; any future `#trusted-devices-card` from `049` also
         lives in Security)
      2. `#passkeys-card` (Passkeys — unchanged `023`)
      3. `#password-card` (Password — unchanged `023`)

@@ -322,6 +322,22 @@ describe('023 passkey login and vault states', () => {
     expect(env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/session/passkey/options')).toBe(true);
     expect(env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/session/passkey/verify')).toBe(true);
     expect(env.db.query('SELECT recovery_login FROM sessions ORDER BY id DESC LIMIT 1').get().recovery_login).toBe(0);
+    const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
+    const statusCall = env.fetchLog.find(
+      (f) => f.method === 'GET' && f.url === '/api/trusted-devices/' + marker.deviceId
+    );
+    const associateCall = env.fetchLog.find(
+      (f) => f.method === 'POST' && f.url === '/api/trusted-devices/' + marker.deviceId + '/associate'
+    );
+    expect(statusCall).toBeTruthy();
+    expect(associateCall).toBeTruthy();
+    expect(env.fetchLog.indexOf(statusCall)).toBeLessThan(env.fetchLog.indexOf(associateCall));
+    for (const call of env.fetchLog) {
+      if (!call.url.startsWith('/api/trusted-devices') || !call.body) continue;
+      expect(call.body).not.toContain(PASSWORD);
+      expect(call.body).not.toContain(FIXED_SECRET_KEY);
+      expect(call.body).not.toContain(SECRET_FORMATTED);
+    }
     const hash = env.window.location.hash;
     expect(hash.indexOf('#/login')).not.toBe(0);
   }, 30000);
@@ -370,7 +386,11 @@ describe('023 passkey login and vault states', () => {
     await env.waitFor(() => env.$('#report-year'), { label: 'app report after unlock', timeout: 15000 });
     expect(env.deviceStore.hasKey()).toBe(true);
     const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
-    expect(marker).toEqual({ version: 2, vaultFingerprint: fixture.fingerprint });
+    expect(marker).toEqual({
+      version: 3,
+      deviceId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+      vaultFingerprint: fixture.fingerprint,
+    });
     expect(env.fetchLog.some((f) => f.url === '/api/session/verify')).toBe(false);
     assertAllowedLocalStorage(env);
 
@@ -394,6 +414,27 @@ describe('023 passkey login and vault states', () => {
     expect(reloaded.$('#login-form')).toBeNull();
     expect(reloaded.$('#vault-unlock-form')).toBeNull();
   }, 40000);
+
+  test('revoked trusted-device marker on passkey login clears local trust and requires vault unlock', async () => {
+    const { db } = await seededPasskeyDb();
+    const env = await createEnv({ hash: '#/login', db, auth: false });
+    await seedVault(env);
+    const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
+    db.query('UPDATE trusted_devices SET revoked_at = ? WHERE device_id = ?').run(
+      new Date().toISOString(),
+      marker.deviceId
+    );
+    await env.goto('#/join');
+    await env.goto('#/login');
+    await env.waitFor(() => env.$('#login-passkey-button'), { label: 'passkey panel' });
+    await passkeyLoginFromLogin(env);
+    await env.waitFor(() => env.$('#vault-unlock-form'), { label: 'revoked marker asks unlock', timeout: 15000 });
+    expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
+    expect(env.$('#vault-unlock-secret-key-group').classList.contains('d-none')).toBe(false);
+    expect(env.$('#nav-user-menu')).toBeNull();
+  }, 30000);
 
   test('passkey sign-in with no vault renders vault create; local policy errors; valid create commits vault + device key', async () => {
     const db = openDatabase(':memory:');
@@ -767,7 +808,7 @@ describe('023 password account login and Settings passkey opt-in', () => {
       Array.from(env.$('#settings-section-security').querySelectorAll(':scope > .app-card')).map(
         (el) => el.id
       )
-    ).toEqual(['sessions-card', 'passkeys-card', 'password-card']);
+    ).toEqual(['sessions-card', 'trusted-devices-card', 'passkeys-card', 'password-card']);
     const headChildren = Array.from(env.$('#passkeys-card .app-card-head').children);
     expect(headChildren.map((el) => el.tagName.toLowerCase())).toEqual(['h2', 'div']);
     expect(headChildren[0].className).toBe('app-card-title');
@@ -1337,7 +1378,11 @@ describe('023 passkey account Settings management', () => {
     const vault = vaultFor(env);
     expect(vault.getVaultFingerprint()).toBe(newFingerprint);
     const newMarker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
-    expect(newMarker).toEqual({ version: 2, vaultFingerprint: newFingerprint });
+    expect(newMarker).toEqual({
+      version: 3,
+      deviceId: oldMarker.deviceId,
+      vaultFingerprint: newFingerprint,
+    });
     expect(newFingerprint).not.toBe(fixture.fingerprint);
     expect(env.deviceStore.hasKey()).toBe(true);
     expect(env.deviceStore.getRecord().vaultFingerprint).toBe(newFingerprint);

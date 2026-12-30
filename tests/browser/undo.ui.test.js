@@ -12,7 +12,7 @@ import {
 } from './fixtures.js';
 
 const YEAR = new Date().getFullYear();
-const ALLOWED_API = /^\/api\/(session|sessions|passkeys|account|vault|records|migration)(\/|\?|$)/;
+const ALLOWED_API = /^\/api\/(session|sessions|trusted-devices|passkeys|account|vault|records|migration)(\/|\?|$)/;
 
 function toastTexts(env) {
   return env.$$('.toast-body').map((el) => el.textContent.trim());

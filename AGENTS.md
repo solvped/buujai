@@ -335,7 +335,7 @@ Rules:
 - Keep modules small and single-purpose. One resource per route file, one
   concern per service file.
 - **JavaScript built-ins.** Use `Number.parseInt`, `Number.parseFloat`,
-  `Number.isNaN`, `Number.NaN`, and `Number.isFinit` instead of the global `parseInt`,
+  `Number.isNaN`, `Number.NaN`, and `Number.isFinite` instead of the global `parseInt`,
   `parseFloat`, `isNaN`, `NaN`, `isFinite`.
 - **Regex.** Prefer linear string operations (loops, `split`/`join`, `indexOf`,
   `startsWith`/`endsWith`) over regular expressions. If a regex is needed, keep
@@ -396,7 +396,10 @@ Rules:
   minutes (`403 MIGRATION_EXPORT_EXPIRED`). `DELETE /api/vault` was replaced by
   the public password-confirmed `POST /api/vault/reset` (`api.vault.reset({
   email, password })`), and a failed post-login vault unlock logs out
-  best-effort (corrupt/unsupported cards keep the session). Cookie name/flags
+  best-effort (corrupt/unsupported cards keep the session). Migration 11
+  `trusted-device-registry` (`049`) adds `trusted_devices` and
+  `sessions.trusted_device_id` and invalidates every pre-migration session.
+  Cookie name/flags
   are unchanged (`buujai_session`). See `021-security-hardening.md`.
 - **Passkey passwordless auth (`023`, opt-in from Settings).** `GET
   /api/session.authMode` is `null | 'password' | 'passkey'` (per account when
@@ -417,7 +420,7 @@ Rules:
   registration clears `password_hash`, revokes other sessions and returns 10
   recovery codes. **The vault password is never sent to the server for passkey
   accounts** — it is a local vault passphrase feeding the unchanged 2SKD KEK;
-  on a registered remembered browser (`030` non-extractable DEK key only, never the
+  on a remembered browser (`022` non-extractable DEK key only, never the
   password/Secret Key) a passkey login unlocks directly, while on a new browser
   the login view shows `#vault-unlock-form` (password + Secret Key, local) or
   `#vault-create-form` (after reset). Public password login/reset credential
@@ -786,35 +789,55 @@ Rules:
   (no server call, no localStorage read). **Settings has no recovery-kit card,
   download button or re-download prompt** (`022` removes `#recovery-kit-card` /
   `#download-recovery-kit-button`; a lost Secret Key is not recoverable).
-  **Trusted device registry (`030`)**: migration 10 invalidates all existing
-  sessions and creates an account-scoped `trusted_devices` registry; a device
-  may have zero or many linked sessions, and a revoked device is retained as a
-  tombstone. `localStorage['buujai.trustedDevice.v3']` stores only
-  `{ version: 3, deviceId, vaultFingerprint }`; the DEK is persisted as a
+  **Trusted-device registry (`049`, supersedes local-only v2 trust from
+  `022`)**: the server owns an account-scoped `trusted_devices` registry
+  (migration 11 `trusted-device-registry`, keyed by `(user_id, device_id)` with
+  `user_agent`, `created_at`, `last_seen_at`, nullable `revoked_at` tombstone)
+  and `sessions.trusted_device_id`. `src/server/services/trusted-devices.js`
+  and `src/server/routes/trusted-devices.js` expose owner-scoped
+  `GET /api/trusted-devices`, `GET /api/trusted-devices/:id`,
+  `POST /api/trusted-devices`, `POST /api/trusted-devices/:id/associate` and
+  `DELETE /api/trusted-devices/:id` (`api.trustedDevices.{list,status,register,
+  associate,forget}`); the superseded `POST /api/sessions/:id/forget` and
+  `api.sessions.forget` are removed. Signing out a session (`DELETE
+  /api/sessions/:id`) leaves the device row active; forgetting a device
+  atomically tombstones it and revokes every linked active session with the
+  existing `SESSION_FORGOTTEN` signal. Vault reset tombstones the account's
+  devices; account deletion cascades registry rows. The browser stores a
+  non-secret v3 marker `localStorage['buujai.trustedDevice.v3']` containing
+  only `{ version: 3, deviceId, vaultFingerprint }` and persists the DEK as a
   **non-extractable WebCrypto `CryptoKey`** in IndexedDB (`buujai-device` /
-  `keys` / `'vault'`, via `components/device-key-store.js`). `029` adds the
-  non-secret remembered-account hint
-  `localStorage['buujai.rememberedAccount.v1']` = `{ version: 1, email,
-  vaultFingerprint }` (same fingerprint as the marker; validated against it;
-  set when the trusted-device key is saved/used, kept on logout, cleared with
-  the marker by forget/mismatch/reset/cleanup); it is used only to prefill the
-  login email and hide the Secret Key group when remembered. No Secret Key,
-  device key, wrapped DEK or raw DEK is stored at rest. Legacy v1/v2 device
-  records cannot unlock or silently regain trust: clear them and require fresh
-  vault unlock and an explicit remember choice. The authenticated client checks
-  device status and associates its session before reading the IndexedDB key;
-  registry/network failures fail closed. Device IDs are not credentials and
-  all registry operations are owner-scoped. Forgetting revokes trust and linked
-  sessions transactionally; remote local-key cleanup occurs on next contact,
-  never while the browser is offline. Local cleanup failure is reported with
-  a retry notice and never claimed as successful. Password change requires the current password + the
+  `keys` / `'vault'`, record version 3 with the same `deviceId`, via
+  `components/device-key-store.js`). `029`'s non-secret remembered-account
+  hint `localStorage['buujai.rememberedAccount.v1']` = `{ version: 1, email,
+  vaultFingerprint }` remains, must agree with the v3 marker/fingerprint, and
+  is used only to prefill the login email and hide the Secret Key group when
+  remembered. After password/passkey/recovery authentication or reload, the
+  client checks the marker's account/fingerprint, calls
+  `api.trustedDevices.status({ id })`, associates the current session first
+  (`api.trustedDevices.associate({ id })`), then validates and loads the
+  IndexedDB key; revoked/missing/mismatched status clears local state and
+  requires fresh unlock, while status/association network failures fail closed
+  (never unlock from a stored key). Fresh unlock with Remember this device
+  reuses an active id or generates a new UUID (never a revoked id), saves the
+  key + marker locally, then registers the device; local persistence failure
+  does not call registration or mark the browser trusted. Legacy v1/v2
+  remembered-key state is untrusted, cleared (never migrated), and requires
+  fresh unlock; if local cleanup fails, stored-key unlock stays blocked and the
+  login notice offers retry without claiming deletion succeeded. No Secret Key,
+  device key, wrapped DEK or raw DEK is stored at rest. **Forget device** opens
+  `#forget-device-modal` with warning copy about ending linked sessions and
+  delayed local-key cleanup for offline browsers; forgetting the current
+  browser clears memory/store, leaves authenticated UI immediately after server
+  confirmation, and clears local key/marker (or shows the login cleanup-retry
+  notice if that fails). Password change requires the current password + the
   Secret Key to rewrap the existing DEK (`crypto.rewrapVaultEnvelope`): the
   Secret Key is reused from memory when available (no field), otherwise
   `#change-password-secret-group`/`#change-password-secret-key` is shown and
   required (after a reload/device unlock; `#change-password-secret-in-memory`
   note when reused). The stored CryptoKey stays the same and the marker
-  fingerprint updates; device registrations survive password change and
-  session sign-out. No password, raw DEK, plaintext data or CSV is ever
+  fingerprint updates; password change revokes other sessions. No password,
+  raw DEK, plaintext data or CSV is ever
   written to browser storage; logout/session expiry clears memory. See
   `021`/`022`.
   **There is no separate vault lock/unlock UX**: no locked/corrupt Privacy or
@@ -832,19 +855,29 @@ Rules:
   item/topbar title `Redaction`, route `#/redaction` with `#/privacy`
   redirecting; the page contains only `#redaction-rules-card` (no info
   admonition or device card; `#privacy-view` id stays). Account menu gains
-  `#nav-settings-link` → `#/settings`. `#sessions-card` lists active sessions
-  with a current-browser badge and red `Sign out` action; signing out does not
-  remove device trust. Each session's friendly browser label is a button
-  (`data-action="session-details"`) opening `#session-details-modal` (`039`)
-  with the friendly label, full user-agent string, signed-in/last-active
-  timestamps and current-browser badge; extra detail rows (`extraRows`) are
-  designed for future metadata such as an IP address (not captured yet).
-  Separate `#trusted-devices-card` lists registered devices, including
-  signed-out browsers, with red `Forget device` actions.
-  All actions use confirmation dialogs. Forgetting this browser immediately
-  exits the authenticated UI after confirmed server revocation; remote forget
-  uses `DELETE /api/trusted-devices/:id` and the existing
-  `401 SESSION_FORGOTTEN` / `GET /api/session.forgotten` signal.
+  `#nav-settings-link` → `#/settings`. `#sessions-card` (`Sessions`) lists
+  active sessions with a current-browser badge and one red
+  `btn-outline-danger` `Sign out` action per row (`#session-revoke-modal`);
+  signing out does not remove device trust. Each session's friendly browser
+  label is a button (`data-action="session-details"`) opening
+  `#session-details-modal` (`039`) with the friendly label, full user-agent
+  string, signed-in/last-active timestamps and current-browser badge; extra
+  detail rows (`extraRows`) are designed for future metadata such as an IP
+  address (not captured yet). Separate `#trusted-devices-card` (`Trusted
+  devices`) lists active registry devices, including signed-out browsers, with
+  `data-device-id` rows, a current-browser badge, `#device-status`, and one
+  red `btn-outline-danger` `Forget device` action per row; trusted-device
+  browser labels are buttons (`data-action="device-details"`,
+  `data-device-id`, `.app-session-details-trigger`/`.app-session-agent`,
+  `title` fallback) opening `#device-details-modal` with the friendly label,
+  full user agent in `<code>`, `Added`, `Last seen` and the `This browser`
+  badge (`#session-details-modal` keeps `Signed in` / `Last active`).
+  `#session-forget-modal` is removed and device forget uses
+  `#forget-device-modal`. Both cards
+  have separate empty states. All actions use confirmation dialogs. Forgetting
+  this browser immediately exits the authenticated UI after confirmed server
+  revocation; remote forget uses `DELETE /api/trusted-devices/:id` and the
+  existing `401 SESSION_FORGOTTEN` / `GET /api/session.forgotten` signal.
   **Settings sections (`046`):** Settings is two sections with a sub-nav, one
   section visible at a time (`#/settings` or `#/settings/account` → Account,
   `#/settings/security` → Security; unknown section → Account; in-view
@@ -861,10 +894,10 @@ Rules:
   warning at 80%, danger at 95%, `#storage-error`/`#storage-retry`),
   `#data-card` (`043`),
   `#danger-zone-card` (always last in Account). Security cards in order:
-  `#sessions-card`, `#trusted-devices-card` (`030` when it lands),
-  `#passkeys-card` (`023`), `#password-card`. No `#recovery-kit-card` since
-  `022`; `#device-status` for remembered/not-remembered browser (in
-  `#sessions-card`). At `≤ 1000px` the sub-nav is horizontal pill tabs above
+  `#sessions-card`, `#trusted-devices-card` (`049`), `#passkeys-card` (`023`),
+  `#password-card`. No `#recovery-kit-card` since `022`; `#device-status` for
+  remembered/not-remembered browser lives in `#trusted-devices-card`. At
+  `≤ 1000px` the sub-nav is horizontal pill tabs above
   the cards. While authenticated
   the client refreshes `GET /api/session` on focus/visibility and every 60 s to
   react to remote revocation/forget; a forgotten session clears the local
@@ -915,7 +948,8 @@ Rules:
   with a 60-second client warning modal. Settings sections (`046`, order by
   `047`): Account has `#account-details-card`, `#account-settings-card`,
   `#appearance-card`, `#storage-card`, `#data-card`, `#danger-zone-card`;
-  Security has `#sessions-card`, `#passkeys-card`, `#password-card`.
+  Security has `#sessions-card`, `#trusted-devices-card`, `#passkeys-card`,
+  `#password-card`.
   `#data-card` holds the full JSON backup of
   transactions/tags/tag rules/redaction rules; confirmed export, wide JSON-only
   import modal, merge-only, always-add transactions and manual restored tags;
@@ -1049,7 +1083,7 @@ separate, small project-local Playwright suite (§Real-browser e2e (015)):
     harness also installs a real-crypto fake WebAuthn authenticator on
     `navigator.credentials` (`tests/browser/webauthn-fixtures.js`, P-256 keys,
     correct clientData/authData/CBOR, UV/UP/counter/cancel switches).
-  - `fixtures.js` seeds a v3 vault + **v3 device store and registry row** (marker in
+  - `fixtures.js` seeds a v3 vault + **v2 device store** (marker in
     `localStorage` + non-extractable DEK CryptoKey in the fake store; legacy v1
     helpers remain for migration tests) + encrypted records at the current
     record version by default (`insertEncryptedRecord` accepts `version: 1` for
@@ -1067,9 +1101,10 @@ separate, small project-local Playwright suite (§Real-browser e2e (015)):
     `network.ui.test.js`.
   - Fixtures/assertions must assert the zero-knowledge invariant: request
     bodies and DB rows never contain plaintext titles/tags/patterns/filenames/
-    CSV or the Secret Key; `localStorage` holds only the non-secret v3 marker,
-    the `029` remembered-account hint (`version`, `email`, `vaultFingerprint`
-    only) and theme/activity, and never Secret Key/device key/wrapped DEK;
+    CSV or the Secret Key; `localStorage` holds only the non-secret v3 marker
+    (`version`, `deviceId`, `vaultFingerprint`), the `029` remembered-account
+    hint (`version`, `email`, `vaultFingerprint` only) and theme/activity, and
+    never Secret Key/device key/wrapped DEK;
     passkey account flows never send passwords/Secret Keys (legacy password
     requests only for `authMode: 'password'`).
 - **Run:** `bun test` (everything) or `bun run test:browser` (browser suite
@@ -1136,11 +1171,13 @@ config file or HTML reporter — same pattern as the `013` bench runner.
   (real client crypto, `FIXED_SECRET_KEY`, real password hashing for login) and
   the plain-database forms of `tests/browser/fixtures.js` helpers. Cookies are
   added to the Playwright context; the v3 device key is seeded **awaited**
-  before `ctx.open()`: evaluate on a same-origin non-scripting static resource
+  before `ctx.open()`: insert the `trusted_devices` registry row and associate
+  the seeded session, evaluate on a same-origin non-scripting static resource
   (e.g. `/css/app.css`) to open IndexedDB `buujai-device`/`keys`, import the
-  fixture's raw DEK bytes as a non-extractable `CryptoKey` and put the record,
-  then write the `buujai.trustedDevice.v3` marker and the `029`
-  remembered-account hint — only when no marker/legacy record exists (never use
+  fixture's raw DEK bytes as a non-extractable `CryptoKey` and put the version
+  3 record with `deviceId`, then write the `buujai.trustedDevice.v3` marker and
+  the `029` remembered-account hint — only when no marker/legacy record exists
+  (never use
   async `addInitScript` for IndexedDB; it races app boot and re-seeds after
   forget). Raw test DEK/Secret Key bytes must never
   appear in summaries or artifacts. Passkey e2e scenarios (`023`) use Chromium

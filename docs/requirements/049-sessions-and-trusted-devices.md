@@ -1,13 +1,18 @@
 # 049 — Sessions and trusted devices
 
-> Status: draft
+> Status: ready
 > Owner: javascript-architect
 > Depends on: `011-account-sessions-and-auth-refinements.md`,
 > `012-remote-forget-and-session-sync.md`, `018-ux-refinements.md`,
 > `022-trusted-device-key-storage.md`, `028-multi-account.md`,
-> `029-remembered-device-and-operator-cli.md`
+> `029-remembered-device-and-operator-cli.md`,
+> `043-data-export-import.md`, `045-login-passkey-and-account-ui-refinements.md`,
+> `046-settings-sections.md`, `047-account-storage-quota.md`,
+> `048-undo-last-action.md`
 > Revises: the session/device UX and lifecycle requirements in `011`, `012`,
-> `018`, `022`, `028`, and `029`; details are recorded in Task breakdown.
+> `018`, `022`, `028`, and `029`; supersedes the draft
+> `030-sessions-and-trusted-devices.md`; details are recorded in Task
+> breakdown.
 
 ## Summary & motivation
 
@@ -111,8 +116,8 @@ browsers must unlock afresh before they can be registered as trusted again.
 
 ### Settings presentation
 
-- Render **Sessions** and **Trusted devices** as separate Settings cards, not
-  as one combined session/device table.
+- Render **Sessions** and **Trusted devices** as separate Settings cards in the
+  Security section (`046`), not as one combined session/device table.
 - The Sessions card lists active sessions only, shows a **This browser** badge
   on the current session, and gives every row its own red `btn-outline-danger`
   **Sign out** action. It has an explicit empty state when no sessions are
@@ -129,9 +134,9 @@ browsers must unlock afresh before they can be registered as trusted again.
 
 ## Domain model
 
-### Migration `10 — trusted-device-registry`
+### Migration `11 — trusted-device-registry`
 
-Append migration 10 after `9 — multi-account` in
+Append migration 11 after `10 — account-quota` (`047`) in
 `src/server/db/migrations.js`; do not edit any applied migration. In the same
 transaction:
 
@@ -285,29 +290,46 @@ unknown-error handling remain in force.
 
 ### Settings cards
 
+- Settings keeps the `046` Account / Security split. Both cards live in the
+  **Security** section (`#/settings/security`), in this exact order:
+  `#sessions-card`, `#trusted-devices-card`, `#passkeys-card`,
+  `#password-card`. The Account section (`#account-details-card`,
+  `#account-settings-card`, `#appearance-card`, `#storage-card` from `047`,
+  `#data-card`, `#danger-zone-card`) is unchanged. In-view section changes use
+  `update(hash)` without remounting or refetching.
 - Keep `#sessions-card` for the live session list and add a separate
-  `#trusted-devices-card` for the persistent account-scoped device list. The
-  order is Sessions, Trusted devices, then the existing account, appearance,
-  passkeys, password, and danger-zone cards. Move `#device-status` into the
-  trusted-device card; do not keep a combined table or put remote forget on a
-  session row.
+  `#trusted-devices-card` for the persistent account-scoped device list. Move
+  `#device-status` into the trusted-device card; do not keep a combined table
+  or put remote forget on a session row. Card titles are `Sessions` and
+  `Trusted devices`; remove the combined `Devices & sessions` copy.
 - Sessions show user-agent metadata, last activity, a **This browser** badge
   for the current session, and only the red `btn-outline-danger` **Sign out**
   action on each row. A successful current-session sign-out exits authenticated
   UI immediately; it does not clear the trusted-device key or registry row.
+  Preserve the `039` session details modal (`data-action="session-details"`,
+  `#session-details-modal`) and friendly browser labels.
 - Trusted devices show user-agent snapshot, created/last-seen metadata, current
   browser status, and a red `btn-outline-danger` **Forget device** action on
   every active row. This list includes trusted devices with no active sessions.
   Do not imply that the user-agent string is a hardware identity.
+- Trusted-device browser labels are clickable buttons matching the session
+  pattern: `data-action="device-details"`, `data-device-id`, same
+  `.app-session-details-trigger`/`.app-session-agent` styling and `title`
+  fallback. They open `#device-details-modal` showing the friendly browser
+  label, full user agent in `<code>`, `Added`, `Last seen`, and the
+  `This browser` badge. The session details modal (`#session-details-modal`,
+  `Signed in` / `Last active`) is unchanged.
 - Use separate empty states for no active sessions and no trusted devices.
   The forget dialog explains that all linked sessions end and remote local-key
   deletion waits until the browser next connects. A current-device confirmation
   explicitly warns that confirming immediately signs this browser out.
 - Both confirmation actions use the existing centered modal, danger-confirm,
   accessible label, busy/disabled-control, keyboard, and focus-return
-  conventions. Keep existing stable session hooks where their meaning remains
-  valid; add unique `data-device-id` hooks for device rows rather than duplicate
-  DOM ids.
+  conventions. Sign out keeps `#session-revoke-modal`; device forget uses
+  `#forget-device-modal` with the new warning copy; remove the superseded
+  `#session-forget-modal`. Keep existing stable session hooks where their
+  meaning remains valid; add unique `data-device-id` hooks for device rows
+  rather than duplicate DOM ids.
 - On network error, keep the affected row and show an inline actionable error
   with retry. Do not optimistically remove a session/device before server
   confirmation. After server forget succeeds for this browser, always clear
@@ -315,6 +337,13 @@ unknown-error handling remain in force.
   a separate result: if it fails, show a login notice explaining that server
   access was revoked but local cleanup could not be confirmed, and offer retry
   without claiming local deletion succeeded.
+- **Undo (`048`):** session sign-out and trusted-device forget are server
+  metadata/security actions, not encrypted-record mutations. They offer no
+  undo and do not call `undo.clear()`; the `048` exclusion list already covers
+  sessions and trusted devices.
+- **Backup (`043`):** the JSON backup covers transactions, tags, tagging rules
+  and redaction rules only. Sessions and trusted devices are server metadata
+  and are not exported or imported.
 
 ### Authentication, registration, and reload
 
@@ -328,7 +357,10 @@ unknown-error handling remain in force.
   missing status, clear the device marker/key/hint, show the existing local
   unlock form, and require password/Secret Key as applicable. A status or
   association network failure is fail-closed for automatic unlock; it is never
-  interpreted as an active registry entry.
+  interpreted as an active registry entry. The `029` remembered-account hint
+  remains non-secret and must agree with the v3 marker/fingerprint; `045`
+  login behavior (prefilled email hides the Secret Key group for a remembered
+  account) is unchanged.
 - Password login may unlock a new/untrusted browser with the account password
   plus the local Secret Key. Passkey login authenticates the server session but
   does not unlock a new browser's vault: require the local vault password plus
@@ -415,7 +447,7 @@ unknown-error handling remain in force.
 
 Every criterion is automatable; no `[browser-manual]` check is required.
 
-- [ ] `[api]` Applying migration 10 to a version-9 database invalidates every
+- [ ] `[api]` Applying migration 11 to a version-10 database invalidates every
   old session, creates the registry/session association schema, and leaves
   vault envelopes and encrypted-record rows unchanged; migration failure rolls
   back atomically. Cover in `tests/sessions.route.test.js`.
@@ -434,6 +466,10 @@ Every criterion is automatable; no `[browser-manual]` check is required.
   current session is linked, and causes those remote sessions to receive the
   forgotten signal on next contact. Cover current/remote and duplicate/racing
   requests in `tests/sessions.route.test.js`.
+- [ ] `[api]` The superseded `POST /api/sessions/:id/forget` route is removed
+  (unknown routes return the standard 404), `api.sessions.forget` is removed
+  from `api.js`, and `api.trustedDevices.{list,status,register,associate,forget}`
+  are exposed 1:1 with the new endpoints.
 - [ ] `[api]` Failed registry writes do not partially revoke a device or linked
   sessions; concurrent association vs. forget has only the documented serial
   outcomes. Device/session queries and mutations remain owner-scoped throughout
@@ -443,28 +479,37 @@ Every criterion is automatable; no `[browser-manual]` check is required.
   wrapped DEK, vault contents, decrypted record content, or vault fingerprint;
   only opaque device ids, user-agent metadata, and timestamps are persisted.
   Preserve the zero-knowledge assertions in the affected route suites.
-- [ ] `[browser]` Settings renders distinct Sessions and Trusted devices cards,
-  red per-row sign-out/forget actions, current-browser indication, empty states,
-  confirmations, and error/retry states. Signing out leaves trust visible;
-  current sign-out exits authenticated UI; current forget exits immediately;
-  remote forget removes the device row only after server confirmation.
-  Extend `tests/browser/settings.ui.test.js`.
+- [ ] `[browser]` Settings renders distinct Sessions and Trusted devices cards
+  in the Security section (`#sessions-card`, `#trusted-devices-card`,
+  `#passkeys-card`, `#password-card`; Account cards unchanged), red per-row
+  sign-out/forget actions, current-browser indication, empty states,
+  confirmations, and error/retry states. Session details (`data-action="session-details"`)
+  still opens `#session-details-modal`; trusted-device browser buttons
+  (`data-action="device-details"`) open `#device-details-modal` with the full
+  user agent, `Added`, `Last seen`, and current-browser badge. Signing out
+  leaves trust visible; current sign-out exits authenticated UI; current forget
+  exits immediately; remote forget removes the device row only after server
+  confirmation. Extend `tests/browser/settings.ui.test.js` and
+  `tests/browser/security.ui.test.js`.
 - [ ] `[browser]` Network failures do not optimistically remove rows; an
   IndexedDB/localStorage failure does not complete local registration or
   falsely report deletion; a current-device cleanup failure still exits
   authenticated UI and shows a retry notice at login. Extend
-  `tests/browser/settings.ui.test.js`.
+  `tests/browser/settings.ui.test.js`, `tests/browser/vault.ui.test.js` and
+  `tests/browser/network.ui.test.js`.
 - [ ] `[browser]` Password, passkey, recovery-code, setup, and reload flows
   check registry status before using a stored key; active devices associate
   before auto-unlock, while revoked, missing, legacy, mismatched, or
   indeterminate status requires a fresh unlock or retry. Verify passkey vault
   passwords and Secret Keys never reach the server. Extend
-  `tests/browser/auth.ui.test.js` and `tests/browser/passkeys.ui.test.js`.
+  `tests/browser/auth.ui.test.js`, `tests/browser/passkeys.ui.test.js` and
+  `tests/browser/vault.ui.test.js`.
 - [ ] `[browser]` A forgotten remote browser receives the existing forgotten
   session signal on focus, visible visibility change, periodic check, or next
   authenticated request, blocks key reuse, clears its local marker/key when
   possible, and requires fresh unlock before re-registration. Extend
-  `tests/browser/auth.ui.test.js` and `tests/browser/settings.ui.test.js`.
+  `tests/browser/auth.ui.test.js`, `tests/browser/settings.ui.test.js` and
+  `tests/browser/session-details.ui.test.js`.
 - [ ] `[e2e]` With real IndexedDB and WebCrypto, remembering stores only the
   non-extractable DEK plus the v3 non-secret marker, forgetting this browser
   removes them and forces fresh unlock after login/reload. Revise scenario
@@ -487,7 +532,7 @@ scenarios and full suites:
 
 ```sh
 bun test tests/sessions.route.test.js tests/multiAccount.route.test.js
-bun test tests/browser/settings.ui.test.js tests/browser/auth.ui.test.js tests/browser/passkeys.ui.test.js
+bun test tests/browser/settings.ui.test.js tests/browser/security.ui.test.js tests/browser/session-details.ui.test.js tests/browser/auth.ui.test.js tests/browser/passkeys.ui.test.js tests/browser/vault.ui.test.js tests/browser/network.ui.test.js tests/browser/mobile.ui.test.js
 bun run e2e -- --only=trusted-device-key-storage,remote-trusted-device-forget
 bun test
 bun run e2e
@@ -499,10 +544,11 @@ eventual implementation; this spec-only task does not run them.
 
 ## Task breakdown
 
-1. **Backend:** append migration 10; add owner-scoped trusted-device service
-   and routes for list/status/register/associate/forget; bind sessions to a
-   device only through the authenticated current session; make device forget
-   and linked-session revocation transactional; preserve the forgotten-session
+1. **Backend:** append migration 11; add owner-scoped trusted-device service
+   and routes for list/status/register/associate/forget; remove the superseded
+   `POST /api/sessions/:id/forget` route; bind sessions to a device only
+   through the authenticated current session; make device forget and
+   linked-session revocation transactional; preserve the forgotten-session
    signal and ensure account reset/delete handle registry rows.
 2. **Frontend auth/key lifecycle:** extend `src/client/js/api.js`,
    `views/auth.js`, `components/vault.js`, and `components/device-key-store.js`
@@ -512,19 +558,24 @@ eventual implementation; this spec-only task does not run them.
    fail-closed retry and local cleanup error states.
 3. **Settings UI:** update `templates/settings.hbs`, the confirmation modal
    templates, and `views/settings.js` to render separate session/device cards,
-   red actions, confirmations, empty states, current-browser sign-out, and
-   distinct server/local completion feedback.
+   clickable device details (`#device-details-modal`), red actions,
+   confirmations, empty states, current-browser sign-out, and distinct
+   server/local completion feedback.
 4. **Automated coverage:** update `tests/sessions.route.test.js`,
    `tests/multiAccount.route.test.js`,
-   `tests/browser/settings.ui.test.js`, `tests/browser/auth.ui.test.js`, and
-   `tests/browser/passkeys.ui.test.js`; revise
+   `tests/browser/settings.ui.test.js`, `tests/browser/security.ui.test.js`,
+   `tests/browser/session-details.ui.test.js`, `tests/browser/auth.ui.test.js`,
+   `tests/browser/passkeys.ui.test.js`, `tests/browser/vault.ui.test.js`,
+   `tests/browser/network.ui.test.js`, `tests/browser/mobile.ui.test.js`,
+   `tests/browser/fixtures.js`, `tests/browser/env.js` and
+   `tests/e2e/lib/seed.js` for the v3 marker/registry fixtures; revise
    `tests/e2e/scenarios/trusted-device-key-storage.e2e.js` and add a separate
    context-based remote-forget e2e scenario. Keep zero-knowledge assertions.
 5. **Future documentation sync:** when implementation lands, update `AGENTS.md`
-   to describe the implemented migration, v3 marker, registry/API, split
-   Settings cards, and tests. Until then, `AGENTS.md` remains a description of
-   current implemented behavior and must not be edited or cited as if this
-   proposed design already exists.
+   to describe the implemented migration 11, v3 marker, registry/API, split
+   Settings cards, and tests. Until then, `AGENTS.md` describes current
+   implemented behavior (v2 local-only trust) and must not be edited or cited
+   as if this proposed design already exists.
 
 ### Superseded requirement clauses
 

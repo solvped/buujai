@@ -69,7 +69,7 @@ export default {
     await ctx.waitFor(page.locator('#sessions-card'), 'sessions card visible after switch', {
       timeout: 10000,
     });
-    for (const selector of ['#sessions-card', '#passkeys-card', '#password-card']) {
+    for (const selector of ['#sessions-card', '#trusted-devices-card', '#passkeys-card', '#password-card']) {
       assert.ok(
         await page.locator(selector).isVisible(),
         'desktop Security shows ' + selector + ' visibly'

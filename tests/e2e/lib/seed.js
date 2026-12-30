@@ -11,6 +11,7 @@ import { seedAuth } from '../../helpers/auth.js';
 import {
   clientCrypto,
   ensureFixtureVault,
+  seedTrustedDeviceRow,
   FIXED_SECRET_KEY,
   FIXTURE_PASSWORD_DEFAULT,
 } from '../../browser/crypto-fixtures.js';
@@ -42,7 +43,8 @@ const APP_VERSION = JSON.parse(
 /**
  * Seed the single account with a real password hash and session, ensure the
  * fixture v3 vault, and optionally add the browser context cookie and seed the
- * v2 trusted-device IndexedDB key + marker (awaited before the app boots).
+ * v3 trusted-device registry row + IndexedDB key + marker (awaited before the
+ * app boots).
  *
  * @param {{db: import('bun:sqlite').Database, context: import('playwright').BrowserContext, baseURL: string, page: import('playwright').Page}} state
  * @param {{auth?: boolean, trustedDevice?: boolean, password?: string, email?: string}} [opts]
@@ -94,14 +96,27 @@ export async function seedSession(state, opts = {}) {
   if (withTrustedDevice && page) {
     const markerKey = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;
     const legacyKey = clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY;
+    const legacyV2Key = clientCrypto.LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY;
     const rememberedKey = clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY;
+    const deviceId = clientCrypto.generateDeviceId();
+    seedTrustedDeviceRow(db, {
+      userId: auth.userId,
+      email: auth.email,
+      deviceId: deviceId,
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0',
+      sessionId: withAuth ? auth.sessionId : undefined,
+    });
     if (!page.url().startsWith(baseURL)) {
       await page.goto(baseURL + '/css/app.css', { waitUntil: 'load' });
     }
     await page.evaluate(
       async (payload) => {
         try {
-          if (localStorage.getItem(payload.markerKey) || localStorage.getItem(payload.legacyKey)) {
+          if (
+            localStorage.getItem(payload.markerKey) ||
+            localStorage.getItem(payload.legacyKey) ||
+            localStorage.getItem(payload.legacyV2Key)
+          ) {
             return false;
           }
           const binary = atob(payload.dekBase64);
@@ -129,7 +144,8 @@ export async function seedSession(state, opts = {}) {
             const tx = db.transaction('keys', 'readwrite');
             tx.objectStore('keys').put(
               {
-                version: 2,
+                version: 3,
+                deviceId: payload.deviceId,
                 vaultFingerprint: payload.fingerprint,
                 dekKey: dekKey,
               },
@@ -142,7 +158,11 @@ export async function seedSession(state, opts = {}) {
           db.close();
           localStorage.setItem(
             payload.markerKey,
-            JSON.stringify({ version: 2, vaultFingerprint: payload.fingerprint })
+            JSON.stringify({
+              version: 3,
+              deviceId: payload.deviceId,
+              vaultFingerprint: payload.fingerprint,
+            })
           );
           localStorage.setItem(
             payload.rememberedKey,
@@ -160,7 +180,9 @@ export async function seedSession(state, opts = {}) {
       {
         markerKey,
         legacyKey,
+        legacyV2Key,
         rememberedKey,
+        deviceId,
         fingerprint: fixture.fingerprint,
         email: fixture.email || auth.email,
         dekBase64: fixture.dekBytes,

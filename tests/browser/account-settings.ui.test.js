@@ -655,7 +655,11 @@ describe('017 password change — browser acceptance', () => {
     const newVault = env.db.query('SELECT * FROM data_vault WHERE user_id = ?').get(env.db.query('SELECT id FROM users LIMIT 1').get().id);
     const newFingerprint = await clientCrypto.vaultFingerprint(newVault);
     const marker = JSON.parse(env.localStorage.getItem(TRUSTED));
-    expect(marker).toEqual({ version: 2, vaultFingerprint: newFingerprint });
+    expect(marker).toEqual({
+      version: 3,
+      deviceId: JSON.parse(oldTrusted).deviceId,
+      vaultFingerprint: newFingerprint,
+    });
     const changedHint = JSON.parse(env.localStorage.getItem(HINT));
     expect(changedHint).toEqual({ version: 1, email: env.email, vaultFingerprint: newFingerprint });
     const trustedRecord = env.deviceStore.getRecord();
@@ -1107,7 +1111,7 @@ describe('017 delete data & delete account — browser acceptance', () => {
     env.click(env.$('#change-password-submit'));
     await env.waitFor(() => toastTexts(env).includes('Password changed'), { label: 'password toast' });
 
-    const allowed = /^\/api\/(session|sessions|passkeys|account|vault|records|migration)(\/|\?|$)/;
+    const allowed = /^\/api\/(session|sessions|trusted-devices|passkeys|account|vault|records|migration)(\/|\?|$)/;
     const markers = [
       'Secret Title',
       'secret-tag',
@@ -1239,7 +1243,8 @@ describe('022 conditional password change — browser acceptance', () => {
     expect(newVault.ciphertext).not.toBe(oldVault.ciphertext);
     const newFingerprint = await clientCrypto.vaultFingerprint(newVault);
     expect(JSON.parse(env.localStorage.getItem(TRUSTED))).toEqual({
-      version: 2,
+      version: 3,
+      deviceId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
       vaultFingerprint: newFingerprint,
     });
     const storedAfter = env.deviceStore.getRecord();

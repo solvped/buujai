@@ -515,8 +515,7 @@ describe('bench page source constraints', () => {
     expect(pageSource).toContain('api.vault.get()');
     expect(pageSource).toContain('../components/device-key-store');
     expect(pageSource).toContain('deviceStore.load');
-    expect(pageSource).toContain('unwrapLegacyTrustedDek');
-    expect(pageSource).toContain('LEGACY_TRUSTED_DEVICE_STORAGE_KEY');
+    expect(pageSource).toContain('deviceStore.getMarker');
     expect(pageSource).toContain('saveRecords');
     expect(pageSource).toContain('bench-browser-');
     expect(pageSource).toContain('userAgent');

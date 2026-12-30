@@ -477,7 +477,7 @@ describe('036 row action menus', () => {
     ]);
   });
 
-  test('settings sessions and passkeys rows expose their actions, ids, disabled state and icons', async () => {
+  test('settings sessions, trusted devices and passkeys rows expose their actions, ids and icons', async () => {
     const db = openDatabase(':memory:');
     const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$('#sessions-table tr[data-session-id]'), { label: 'session row' });
@@ -486,21 +486,30 @@ describe('036 row action menus', () => {
     expect(row.querySelector('.app-row-menu-toggle').hasAttribute('data-bs-display')).toBe(false);
     expect(row.querySelector('.app-row-menu-toggle').getAttribute('aria-label')).toBe('Session actions');
     const buttons = Array.from(row.querySelectorAll('.btn-group.btn-group-sm button'));
-    expect(buttons.map((b) => b.querySelector('.app-action-label').textContent)).toEqual([
-      'Sign out',
+    expect(buttons.map((b) => b.querySelector('.app-action-label').textContent)).toEqual(['Sign out']);
+    expect(buttons.map((b) => b.textContent.trim())).toEqual(['Sign out']);
+    expect(buttons.map((b) => b.querySelector('use').getAttribute('href'))).toEqual(['#icon-logout']);
+    expect(buttons[0].getAttribute('data-action')).toBe('signout');
+    expect(buttons[0].classList.contains('btn-outline-danger')).toBe(true);
+
+    await env.waitFor(() => env.$('#trusted-devices-table tr[data-device-id]'), {
+      label: 'trusted device row',
+    });
+    const deviceRow = env.$('#trusted-devices-table tr[data-device-id]');
+    expect(deviceRow.querySelectorAll('.btn-group.btn-group-sm').length).toBe(1);
+    expect(deviceRow.querySelector('.app-row-menu-toggle').getAttribute('aria-label')).toBe('Device actions');
+    const deviceButtons = Array.from(deviceRow.querySelectorAll('.btn-group.btn-group-sm button'));
+    expect(deviceButtons.map((b) => b.querySelector('.app-action-label').textContent)).toEqual([
       'Forget device',
     ]);
-    expect(buttons.map((b) => b.textContent.trim())).toEqual(['Sign out', 'Forget device']);
-    expect(buttons.map((b) => b.querySelector('use').getAttribute('href'))).toEqual([
-      '#icon-logout',
+    expect(deviceButtons.map((b) => b.textContent.trim())).toEqual(['Forget device']);
+    expect(deviceButtons.map((b) => b.querySelector('use').getAttribute('href'))).toEqual([
       '#icon-link-off',
     ]);
-    const forget = env.$('#forget-device-button');
-    expect(forget).toBeTruthy();
-    expect(forget === buttons[1]).toBe(true);
+    const forget = deviceButtons[0];
     expect(forget.getAttribute('data-action')).toBe('forget-device');
-    expect(typeof forget.disabled).toBe('boolean');
     expect(forget.classList.contains('btn-outline-danger')).toBe(true);
+    expect(deviceRow.hasAttribute('data-device-id')).toBe(true);
 
     const passkeyDb = openDatabase(':memory:');
     await seedPasskeyUser(passkeyDb, { email: 'test@example.com' });

@@ -30,8 +30,8 @@ define([
   'hbs!templates/settings',
   'hbs!templates/forget-device-modal',
   'hbs!templates/session-revoke-modal',
-  'hbs!templates/session-forget-modal',
   'hbs!templates/session-details-modal',
+  'hbs!templates/device-details-modal',
   'hbs!templates/delete-data-modal',
   'hbs!templates/delete-account-modal',
   'hbs!templates/passkey-add-modal',
@@ -64,8 +64,8 @@ define([
   settingsTpl,
   forgetDeviceTpl,
   sessionRevokeTpl,
-  sessionForgetTpl,
   sessionDetailsTpl,
+  deviceDetailsTpl,
   deleteDataTpl,
   deleteAccountTpl,
   passkeyAddTpl,
@@ -93,6 +93,7 @@ define([
     loading: true,
     error: null,
     sessions: [],
+    devices: [],
     passkeys: [],
     authMode: null,
     recoveryCodesRemaining: 0,
@@ -288,6 +289,19 @@ define([
         lastSeenAtDisplay: format.formatDateTime(item.lastSeenAt),
       };
     });
+    var devices = state.devices.map(function (item) {
+      var userAgent = item.userAgent || 'Unknown browser';
+      return {
+        id: item.id,
+        current: !!item.current,
+        userAgent: userAgent,
+        browserLabel: browserLabelUtil.browserLabel(userAgent),
+        createdAt: item.createdAt,
+        lastSeenAt: item.lastSeenAt,
+        createdAtDisplay: format.formatDateTime(item.createdAt),
+        lastSeenAtDisplay: format.formatDateTime(item.lastSeenAt),
+      };
+    });
     var passkeys = state.passkeys.map(function (item) {
       return {
         id: item.id,
@@ -304,6 +318,7 @@ define([
       securityActive: state.section === 'security',
       email: currentEmail(),
       sessions: sessions,
+      devices: devices,
       passkeys: passkeys,
       passkeyMode: passkeyMode,
       recoveryCodesRemaining: state.recoveryCodesRemaining,
@@ -368,13 +383,20 @@ define([
     state.quotaError = null;
     render();
     var quotaPromise = requestQuota();
-    var corePromise = Promise.all([api.sessions.list(), api.passkeys.list(), session.refresh()])
+    var corePromise = Promise.all([
+      api.sessions.list(),
+      api.trustedDevices.list(),
+      api.passkeys.list(),
+      session.refresh(),
+    ])
       .then(function (results) {
         if (!el) return;
         state.loading = false;
         var data = results[0] || {};
         state.sessions = Array.isArray(data.items) ? data.items : [];
-        var passkeyData = results[1] || {};
+        var deviceData = results[1] || {};
+        state.devices = Array.isArray(deviceData.items) ? deviceData.items : [];
+        var passkeyData = results[2] || {};
         state.passkeys = Array.isArray(passkeyData.items) ? passkeyData.items : [];
         state.recoveryCodesRemaining =
           typeof passkeyData.recoveryCodesRemaining === 'number'
@@ -383,7 +405,9 @@ define([
         var current = session.getState();
         state.authMode = current && current.authMode ? current.authMode : passkeyData.authMode || null;
         state.email = current && current.user && current.user.email ? current.user.email : '';
-        state.remembered = vault.hasTrustedDevice();
+        state.remembered = state.devices.some(function (device) {
+          return !!device.current;
+        });
         render();
       })
       .catch(function (err) {
@@ -431,6 +455,13 @@ define([
     return null;
   }
 
+  function findDevice(id) {
+    for (var i = 0; i < state.devices.length; i++) {
+      if (String(state.devices[i].id) === String(id)) return state.devices[i];
+    }
+    return null;
+  }
+
   function removeSession(id) {
     state.sessions = state.sessions.filter(function (item) {
       return String(item.id) !== String(id);
@@ -438,18 +469,23 @@ define([
     render();
   }
 
-  function logoutCurrent() {
-    api.session
-      .logout()
-      .catch(function () {})
-      .then(function () {
-        stepUp.clearRecoveryGrant();
-        vault.lock();
-        store.clear();
-        session.clear();
-        session.clearNotice();
-        window.location.hash = '#/login';
-      });
+  function removeDevice(id) {
+    state.devices = state.devices.filter(function (item) {
+      return String(item.id) !== String(id);
+    });
+    state.remembered = state.devices.some(function (device) {
+      return !!device.current;
+    });
+    render();
+  }
+
+  function exitAuthenticatedUi() {
+    stepUp.clearRecoveryGrant();
+    vault.lock();
+    store.clear();
+    session.clear();
+    session.clearNotice();
+    window.location.hash = '#/login';
   }
 
   function openRevokeModal(target) {
@@ -462,6 +498,17 @@ define([
       var closeBtn = modalEl.querySelector('.btn-close');
       if (closeBtn) closeBtn.addEventListener('click', function () { if (!busy) modal.hide(); });
       if (!confirm) return;
+      function finishSignedOut() {
+        busy = false;
+        modal.hide();
+        if (target.current) {
+          exitAuthenticatedUi();
+          toast.show('Session signed out');
+          return;
+        }
+        removeSession(target.id);
+        toast.show('Session signed out');
+      }
       confirm.addEventListener('click', function () {
         if (busy) return;
         busy = true;
@@ -472,17 +519,11 @@ define([
         api.sessions
           .delete({ id: target.id })
           .then(function () {
-            busy = false;
-            modal.hide();
-            removeSession(target.id);
-            toast.show('Session signed out');
+            finishSignedOut();
           })
           .catch(function (err) {
             if (err && err.code === 'SESSION_NOT_FOUND') {
-              busy = false;
-              modal.hide();
-              removeSession(target.id);
-              toast.show('Session signed out');
+              finishSignedOut();
               return;
             }
             busy = false;
@@ -491,51 +532,6 @@ define([
             errorBox.innerHTML =
               '<div class="alert alert-danger py-2">' +
               escapeHtml(err && err.message ? err.message : 'Could not sign out session') +
-              '</div>';
-          });
-      });
-    });
-  }
-
-  function openForgetRemoteModal(target) {
-    showModal(sessionForgetTpl, { userAgent: target.userAgent || 'Unknown browser' }, function (modalEl, modal) {
-      var errorBox = modalEl.querySelector('#session-forget-error');
-      var cancel = modalEl.querySelector('#session-forget-cancel');
-      var confirm = modalEl.querySelector('#session-forget-confirm');
-      var busy = false;
-      if (cancel) cancel.addEventListener('click', function () { if (!busy) modal.hide(); });
-      var closeBtn = modalEl.querySelector('.btn-close');
-      if (closeBtn) closeBtn.addEventListener('click', function () { if (!busy) modal.hide(); });
-      if (!confirm) return;
-      function finishGone() {
-        busy = false;
-        modal.hide();
-        removeSession(target.id);
-        toast.show('Device forgotten');
-      }
-      confirm.addEventListener('click', function () {
-        if (busy) return;
-        busy = true;
-        errorBox.innerHTML = '';
-        confirm.disabled = true;
-        confirm.innerHTML =
-          '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Forget device';
-        api.sessions
-          .forget({ id: target.id })
-          .then(function () {
-            finishGone();
-          })
-          .catch(function (err) {
-            if (err && err.code === 'SESSION_NOT_FOUND') {
-              finishGone();
-              return;
-            }
-            busy = false;
-            confirm.disabled = false;
-            confirm.textContent = 'Forget device';
-            errorBox.innerHTML =
-              '<div class="alert alert-danger py-2">' +
-              escapeHtml(err && err.message ? err.message : 'Could not forget device') +
               '</div>';
           });
       });
@@ -562,67 +558,139 @@ define([
     );
   }
 
-  function openForgetModal() {
-    showModal(forgetDeviceTpl, {}, function (modalEl, modal) {
-      var cancel = modalEl.querySelector('#forget-device-cancel');
-      var confirm = modalEl.querySelector('#forget-device-confirm');
-      var errorBox = modalEl.querySelector('#forget-device-error');
-      var busy = false;
-      if (cancel) {
-        cancel.addEventListener('click', function () {
-          if (!busy) modal.hide();
-        });
+  function openDeviceDetailsModal(target) {
+    showModal(
+      deviceDetailsTpl,
+      {
+        browserLabel: browserLabelUtil.browserLabel(target.userAgent || 'Unknown browser'),
+        userAgent: target.userAgent || 'Unknown browser',
+        createdAtDisplay: format.formatDateTime(target.createdAt),
+        lastSeenAtDisplay: format.formatDateTime(target.lastSeenAt),
+        current: !!target.current,
+      },
+      function (modalEl, modal) {
+        var closeBtn = modalEl.querySelector('#device-details-close');
+        if (closeBtn) closeBtn.addEventListener('click', function () { modal.hide(); });
+        var x = modalEl.querySelector('.btn-close');
+        if (x) x.addEventListener('click', function () { modal.hide(); });
       }
-      var closeBtn = modalEl.querySelector('.btn-close');
-      if (closeBtn) {
-        closeBtn.addEventListener('click', function () {
-          if (!busy) modal.hide();
-        });
-      }
-      if (!confirm) return;
+    );
+  }
 
-      function showError(message) {
-        if (!errorBox) return;
-        errorBox.innerHTML =
-          '<div class="alert alert-danger py-2">' + escapeHtml(message) + '</div>';
-      }
-
-      function finishFailure() {
-        busy = false;
-        setButtonBusy(confirm, 'Forget device', false);
-        showError('Could not forget this device. Check browser storage settings and try again.');
-        toast.show('Could not forget this device.');
-      }
-
-      confirm.addEventListener('click', function () {
-        if (busy) return;
-        busy = true;
-        if (errorBox) errorBox.innerHTML = '';
-        setButtonBusy(confirm, 'Forget device', true);
-        var promise;
-        try {
-          promise = Promise.resolve(vault.forgetDevice());
-        } catch (err) {
-          promise = Promise.resolve(false);
+  function openForgetModal(target) {
+    showModal(
+      forgetDeviceTpl,
+      {
+        userAgent: target.userAgent || 'Unknown browser',
+        current: !!target.current,
+      },
+      function (modalEl, modal) {
+        var cancel = modalEl.querySelector('#forget-device-cancel');
+        var confirm = modalEl.querySelector('#forget-device-confirm');
+        var errorBox = modalEl.querySelector('#forget-device-error');
+        var busy = false;
+        if (cancel) {
+          cancel.addEventListener('click', function () {
+            if (!busy) modal.hide();
+          });
         }
-        promise.then(
-          function (removed) {
-            if (!removed) {
-              finishFailure();
-              return;
-            }
-            busy = false;
-            state.remembered = false;
-            modal.hide();
-            render();
-            toast.show('This device was forgotten');
-          },
-          function () {
-            finishFailure();
+        var closeBtn = modalEl.querySelector('.btn-close');
+        if (closeBtn) {
+          closeBtn.addEventListener('click', function () {
+            if (!busy) modal.hide();
+          });
+        }
+        if (!confirm) return;
+
+        function showError(message) {
+          if (!errorBox) return;
+          errorBox.innerHTML =
+            '<div class="alert alert-danger py-2">' + escapeHtml(message) + '</div>';
+        }
+
+        function finishCurrentForget() {
+          busy = false;
+          modal.hide();
+          stepUp.clearRecoveryGrant();
+          vault.lock();
+          store.clear();
+          session.clear();
+          session.clearNotice();
+          var cleanup;
+          try {
+            cleanup = Promise.resolve(vault.forgetDevice());
+          } catch (err) {
+            cleanup = Promise.resolve(false);
           }
-        );
-      });
-    });
+          cleanup
+            .catch(function () {
+              return false;
+            })
+            .then(function (cleared) {
+              if (cleared === false) {
+                session.setNotice(
+                  'Server access was revoked, but local cleanup could not be confirmed. Retry local cleanup before signing in again.',
+                  { retry: true }
+                );
+              } else {
+                toast.show('This device was forgotten');
+              }
+              window.location.hash = '#/login';
+            });
+        }
+
+        function finishRemoteForget() {
+          busy = false;
+          modal.hide();
+          removeDevice(target.id);
+          toast.show('Device forgotten');
+          refreshSessions();
+        }
+
+        confirm.addEventListener('click', function () {
+          if (busy) return;
+          busy = true;
+          if (errorBox) errorBox.innerHTML = '';
+          setButtonBusy(confirm, 'Forget device', true);
+          api.trustedDevices
+            .forget({ id: target.id })
+            .then(function (result) {
+              if (result && result.current) {
+                finishCurrentForget();
+                return;
+              }
+              finishRemoteForget();
+            })
+            .catch(function (err) {
+              if (err && err.code === 'DEVICE_NOT_FOUND') {
+                return api.trustedDevices
+                  .list()
+                  .then(function (data) {
+                    var items = Array.isArray(data && data.items) ? data.items : [];
+                    var stillThere = items.some(function (item) {
+                      return String(item.id) === String(target.id);
+                    });
+                    if (!stillThere) {
+                      finishRemoteForget();
+                      return;
+                    }
+                    busy = false;
+                    setButtonBusy(confirm, 'Forget device', false);
+                    showError('Could not forget this device. Try again.');
+                  })
+                  .catch(function () {
+                    busy = false;
+                    setButtonBusy(confirm, 'Forget device', false);
+                    showError('Could not forget this device. Try again.');
+                  });
+              }
+              busy = false;
+              setButtonBusy(confirm, 'Forget device', false);
+              showError(err && err.message ? err.message : 'Could not forget this device.');
+            });
+        });
+      }
+    );
   }
 
   function hideModalThen(modal, modalEl, fn) {
@@ -1405,25 +1473,25 @@ define([
       var signout = row.querySelector('[data-action="signout"]');
       if (signout) {
         signout.addEventListener('click', function () {
-          if (target.current) logoutCurrent();
-          else openRevokeModal(target);
+          openRevokeModal(target);
         });
       }
-      if (target.current) {
-        var forget = row.querySelector('#forget-device-button');
-        if (forget) {
-          forget.addEventListener('click', function () {
-            if (forget.disabled) return;
-            openForgetModal();
-          });
-        }
-      } else {
-        var remoteForget = row.querySelector('[data-action="forget-device-remote"]');
-        if (remoteForget) {
-          remoteForget.addEventListener('click', function () {
-            openForgetRemoteModal(target);
-          });
-        }
+    });
+    Array.prototype.forEach.call(el.querySelectorAll('tr[data-device-id]'), function (row) {
+      var id = row.getAttribute('data-device-id');
+      var target = findDevice(id);
+      if (!target) return;
+      var details = row.querySelector('[data-action="device-details"]');
+      if (details) {
+        details.addEventListener('click', function () {
+          openDeviceDetailsModal(target);
+        });
+      }
+      var forget = row.querySelector('[data-action="forget-device"]');
+      if (forget) {
+        forget.addEventListener('click', function () {
+          openForgetModal(target);
+        });
       }
     });
     Array.prototype.forEach.call(el.querySelectorAll('#passkeys-table tr[data-passkey-id]'), function (row) {
@@ -1453,6 +1521,7 @@ define([
       loading: true,
       error: null,
       sessions: [],
+      devices: [],
       passkeys: [],
       authMode: null,
       recoveryCodesRemaining: 0,

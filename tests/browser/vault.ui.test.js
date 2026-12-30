@@ -155,14 +155,20 @@ describe('010 auth zero-knowledge promotion & recovery kit', () => {
     env.click(env.$('#recovery-kit-confirm'));
     await env.waitFor(() => env.$('#nav-user-menu'), { label: 'navigated to app', timeout: 12000 });
     expect(env.fetchLog.some((f) => f.method === 'PUT' && f.url === '/api/vault')).toBe(true);
+    const vaultPutIndex = env.fetchLog.findIndex((f) => f.method === 'PUT' && f.url === '/api/vault');
+    const registerIndex = env.fetchLog.findIndex(
+      (f) => f.method === 'POST' && f.url === '/api/trusted-devices'
+    );
+    expect(registerIndex).toBeGreaterThan(vaultPutIndex);
     const saved = env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
     expect(saved).toBeTruthy();
     const marker = JSON.parse(saved);
     expect(marker).toEqual({
-      version: 2,
+      version: 3,
+      deviceId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
       vaultFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
-    expect(Object.keys(marker).sort()).toEqual(['vaultFingerprint', 'version']);
+    expect(Object.keys(marker).sort()).toEqual(['deviceId', 'vaultFingerprint', 'version']);
     const hintRaw = env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY);
     expect(hintRaw).toBeTruthy();
     const hint = JSON.parse(hintRaw);
@@ -181,7 +187,8 @@ describe('010 auth zero-knowledge promotion & recovery kit', () => {
     expect(env.window.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     const storedRecord = env.deviceStore.getRecord();
     expect(storedRecord).toBeTruthy();
-    expect(storedRecord.version).toBe(2);
+    expect(storedRecord.version).toBe(3);
+    expect(storedRecord.deviceId).toBe(marker.deviceId);
     expect(storedRecord.vaultFingerprint).toBe(marker.vaultFingerprint);
     expect(storedRecord.dekKey.algorithm.name).toBe('AES-GCM');
     expect(storedRecord.dekKey.algorithm.length).toBe(256);
@@ -251,10 +258,27 @@ describe('010 trusted device & vault lifecycle', () => {
     await assignTag(db, tx, tag, 'manual');
     const env1 = await createEnv({ hash: '#/reports/2026', db });
     await env1.waitFor(() => env1.$('#report-year'), { label: 'first boot report' });
+    const marker = JSON.parse(env1.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
     await sleep(20);
     const reload = await createEnv({ hash: '#/reports/2026', db, storage: env1.window.localStorage });
     await reload.waitFor(() => reload.$('#monthly-bar'), { label: 'report rendered without login', timeout: 8000 });
     expect(reload.$('#login-form')).toBeNull();
+    const statusCall = reload.fetchLog.find(
+      (f) => f.method === 'GET' && f.url === '/api/trusted-devices/' + marker.deviceId
+    );
+    const associateCall = reload.fetchLog.find(
+      (f) => f.method === 'POST' && f.url === '/api/trusted-devices/' + marker.deviceId + '/associate'
+    );
+    expect(statusCall).toBeTruthy();
+    expect(associateCall).toBeTruthy();
+    expect(reload.fetchLog.indexOf(statusCall)).toBeLessThan(reload.fetchLog.indexOf(associateCall));
+    expect(JSON.parse(associateCall.body)).toEqual({});
+    for (const call of reload.fetchLog) {
+      if (call.url.startsWith('/api/trusted-devices')) {
+        expect(call.body || '').not.toContain(env1.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
+        expect(call.body || '').not.toContain(PASSWORD);
+      }
+    }
     expect(reload.loader.load('components/vault').getSecretKey()).toBeNull();
     expect(reload.fetchLog.some((f) => f.url === '/api/session/login')).toBe(false);
     expect(reload.$('#vault-password-modal')).toBeNull();
@@ -264,7 +288,8 @@ describe('010 trusted device & vault lifecycle', () => {
         call.url === '/api/session' ||
           call.url === '/api/session/activity' ||
           call.url === '/api/vault' ||
-          call.url.startsWith('/api/records')
+          call.url.startsWith('/api/records') ||
+          call.url.startsWith('/api/trusted-devices/')
       ).toBe(true);
     }
     expect(reload.fetchLog.some((f) => f.url === '/api/vault' && f.method === 'GET')).toBe(true);
@@ -298,7 +323,11 @@ describe('010 trusted device & vault lifecycle', () => {
     await env.waitFor(() => env.$('#report-year'), { label: 'report rendered', timeout: 8000 });
     const trusted = env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
     expect(trusted).toBeTruthy();
-    expect(JSON.parse(trusted)).toEqual({ version: 2, vaultFingerprint: fixture.fingerprint });
+    expect(JSON.parse(trusted)).toEqual({
+      version: 3,
+      deviceId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+      vaultFingerprint: fixture.fingerprint,
+    });
     expect(trusted).not.toContain(fixture.secretKey);
     const stored = env.deviceStore.getRecord();
     expect(stored).toBeTruthy();
@@ -385,7 +414,12 @@ describe('010 trusted device & vault lifecycle', () => {
       ciphertext: corruptRow.ciphertext,
     });
     const corruptFixture = await getFixtureVault(EMAIL, PASSWORD);
-    await env.deviceStore.save(corruptFixture.dekKey, corruptFp, EMAIL);
+    const corruptDeviceId = clientCrypto.generateDeviceId();
+    db.query(
+      `INSERT OR REPLACE INTO trusted_devices (user_id, device_id, user_agent, created_at, last_seen_at, revoked_at)
+       VALUES (?, ?, 'Test Browser', ?, ?, NULL)`
+    ).run(ownerId, corruptDeviceId, now, now);
+    await env.deviceStore.save(corruptFixture.dekKey, corruptFp, corruptDeviceId, EMAIL);
     expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeTruthy();
     expect(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY)).toBeTruthy();
 
@@ -698,7 +732,7 @@ describe('022 trusted-device key storage — browser acceptance', () => {
     expect(reload.$('#report-year')).toBeNull();
   }, 30000);
 
-  test('seed legacy v1 record migrates on boot: v2 marker+key written, v1 deleted, Secret Key kept in memory only', async () => {
+  test('legacy v1 record is untrusted on boot: cleared, no auto-unlock and fresh Secret Key login required', async () => {
     const db = await accountDb();
     const fixture = await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD });
     const temp = await createEnv({ hash: '#/setup', auth: false });
@@ -711,24 +745,160 @@ describe('022 trusted-device key storage — browser acceptance', () => {
       storage: temp.window.localStorage,
       trustedDevice: false,
     });
-    await env.waitFor(() => env.$('#report-year'), { label: 'migrated boot unlocks report', timeout: 10000 });
-    expect(env.$('#login-form')).toBeNull();
-    expect(env.fetchLog.some((f) => f.url === '/api/session/login')).toBe(false);
+    await env.waitFor(() => env.$('#login-form'), { label: 'legacy v1 asks login', timeout: 8000 });
+    expect(env.$('#report-year')).toBeNull();
     expect(env.window.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
-    const marker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
-    expect(marker).toEqual({ version: 2, vaultFingerprint: fixture.fingerprint });
-    const hint = JSON.parse(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY));
-    expect(hint).toEqual({ version: 1, email: EMAIL, vaultFingerprint: fixture.fingerprint });
-    const record = env.deviceStore.getRecord();
-    expect(record).toBeTruthy();
-    expect(record.vaultFingerprint).toBe(fixture.fingerprint);
-    expect(record.dekKey.algorithm.name).toBe('AES-GCM');
-    expect(record.dekKey.extractable).toBe(false);
-    expect(env.loader.load('components/vault').getSecretKey()).toBe(fixture.secretKey);
-    // Secret Key is not persisted anywhere in local storage or device store marker.
-    const dump = JSON.stringify(env.window.localStorage);
-    expect(dump).not.toContain(fixture.secretKey);
-    expect(dump).not.toContain(clientCrypto.formatSecretKey(fixture.secretKey));
+    expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
+    expect(env.$('#auth-notice').textContent).toContain('Sign in to unlock your data on this device.');
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
+    expect(env.loader.load('components/vault').getSecretKey()).toBeNull();
+  }, 30000);
+
+  test('local persistence failure during setup does not call registration or mark the browser trusted; retry succeeds', async () => {
+    const db = openDatabase(':memory:');
+    const invite = createInvite(db, { email: EMAIL });
+    const env = await createEnv({
+      hash: `#/join?code=${encodeURIComponent(invite.token)}&email=${encodeURIComponent(EMAIL)}`,
+      db,
+      auth: false,
+    });
+    fillSetup(env, EMAIL, PASSWORD);
+    env.click(env.$('#setup-submit'));
+    await env.waitFor(() => env.$('#recovery-kit-modal'), { label: 'recovery kit modal', timeout: 12000 });
+    env.click(env.$('#recovery-kit-download'));
+    await env.waitFor(() => env.$('#recovery-kit-confirm').disabled === false, { label: 'Continue enabled' });
+    env.deviceStore.setFailSave(true);
+    env.click(env.$('#recovery-kit-confirm'));
+    await env.waitFor(
+      () => env.$('#recovery-kit-error').textContent.includes('Could not save this device key'),
+      { label: 'local save error' }
+    );
+    expect(env.$('#recovery-kit-modal')).toBeTruthy();
+    expect(env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/trusted-devices')).toBe(false);
+    expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
+    expect(env.db.query('SELECT COUNT(*) AS c FROM trusted_devices').get().c).toBe(0);
+
+    env.deviceStore.setFailSave(false);
+    env.click(env.$('#recovery-kit-confirm'));
+    await env.waitFor(() => env.$('#nav-user-menu'), { label: 'setup completes after retry', timeout: 12000 });
+    expect(env.fetchLog.some((f) => f.method === 'POST' && f.url === '/api/trusted-devices')).toBe(true);
+    expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeTruthy();
+    expect(env.deviceStore.getRecord()).toBeTruthy();
+    expect(env.db.query('SELECT COUNT(*) AS c FROM trusted_devices').get().c).toBe(1);
+  }, 30000);
+
+  test('revoked registry status clears local key and requires fresh unlock on reload', async () => {
+    const db = openDatabase(':memory:');
+    const tx = await seedTransaction(db, { occurredOn: '2026-03-05', title: 'Revoked Data', amountMinor: -1000 });
+    const env1 = await createEnv({ hash: '#/transactions', db });
+    await env1.waitFor(() => env1.$('tr[data-transaction-id="' + tx + '"]'), { label: 'first env row' });
+    const marker = JSON.parse(env1.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
+    db.query('UPDATE trusted_devices SET revoked_at = ? WHERE device_id = ?').run(
+      new Date().toISOString(),
+      marker.deviceId
+    );
+
+    const reload = await createEnv({
+      hash: '#/reports/2026',
+      db,
+      storage: env1.window.localStorage,
+    });
+    await reload.waitFor(() => reload.$('#login-form'), { label: 'revoked status asks login', timeout: 8000 });
+    expect(reload.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(reload.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY)).toBeNull();
+    expect(reload.deviceStore.getRecord()).toBeNull();
+    expect(reload.$('#auth-notice').textContent).toContain('Sign in to unlock your data on this device.');
+    expect(reload.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
+    expect(reload.$('#report-year')).toBeNull();
+  }, 30000);
+
+  test('forgotten session on visibility change clears local key and shows forgotten notice', async () => {
+    const db = openDatabase(':memory:');
+    const tx = await seedTransaction(db, { occurredOn: '2026-03-05', title: 'Hidden Data', amountMinor: -1000 });
+    const env = await createEnv({ hash: '#/transactions', db });
+    await env.waitFor(() => env.$('tr[data-transaction-id="' + tx + '"]'), { label: 'transaction row' });
+    const key = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;
+    expect(env.window.localStorage.getItem(key)).toBeTruthy();
+    db.query('UPDATE sessions SET revoked_at = ?, revoked_forget = 1 WHERE id = ?').run(
+      new Date().toISOString(),
+      env.auth.sessionId
+    );
+    Object.defineProperty(env.document, 'visibilityState', { value: 'visible', configurable: true });
+    env.document.dispatchEvent(new env.window.Event('visibilitychange'));
+    await env.waitFor(() => env.$('#login-form'), { label: 'Visibility forgotten redirects login', timeout: 8000 });
+    expect(env.$('#auth-notice').textContent).toBe(
+      'This device was forgotten by another session. Sign in with your recovery kit.'
+    );
+    expect(env.window.localStorage.getItem(key)).toBeNull();
+    expect(env.window.localStorage.getItem(clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
+  }, 30000);
+
+  test('forgotten session local cleanup failure blocks key reuse and shows retry notice', async () => {
+    const db = openDatabase(':memory:');
+    const tx = await seedTransaction(db, { occurredOn: '2026-03-05', title: 'Stuck Data', amountMinor: -1000 });
+    const env = await createEnv({ hash: '#/transactions', db });
+    await env.waitFor(() => env.$('tr[data-transaction-id="' + tx + '"]'), { label: 'transaction row' });
+    const key = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;
+    env.deviceStore.setFailClear(true);
+    db.query('UPDATE sessions SET revoked_at = ?, revoked_forget = 1 WHERE id = ?').run(
+      new Date().toISOString(),
+      env.auth.sessionId
+    );
+    env.window.dispatchEvent(new env.window.Event('focus'));
+    await env.waitFor(() => env.$('#login-form'), { label: 'cleanup failure login', timeout: 8000 });
+    const notice = await env.waitFor(() => env.$('#auth-notice'), { label: 'cleanup failure notice' });
+    expect(notice.textContent).toContain('local cleanup could not be confirmed');
+    expect(env.$('#auth-notice-retry')).toBeTruthy();
+    expect(env.window.localStorage.getItem(key)).toBeTruthy();
+
+    // Stored-key unlock remains blocked even when the old marker/key could not be deleted.
+    env.type(env.$('#login-password'), PASSWORD);
+    env.click(env.$('#login-submit'));
+    await env.waitFor(
+      () => env.$('#login-form') && env.$('#auth-notice') &&
+        env.$('#auth-notice').textContent.includes('local cleanup could not be confirmed'),
+      { label: 'blocked stored-key login', timeout: 8000 }
+    );
+    expect(await env.loader.load('components/encrypted-store').count()).toBe(0);
+
+    env.deviceStore.setFailClear(false);
+    env.click(env.$('#auth-notice-retry'));
+    await env.waitFor(
+      () => env.window.localStorage.getItem(key) === null && env.deviceStore.getRecord() === null,
+      { label: 'retry cleanup removes key' }
+    );
+    await env.waitFor(
+      () => env.$('#auth-notice') && env.$('#auth-notice').textContent.includes('Local cleanup completed.'),
+      { label: 'cleanup completed' }
+    );
+  }, 30000);
+
+  test('legacy v2 marker is untrusted on boot: cleared, no auto-unlock and fresh Secret Key login required', async () => {
+    const db = await accountDb();
+    const fixture = await ensureFixtureVault(db, { email: EMAIL, password: PASSWORD });
+    const temp = await createEnv({ hash: '#/setup', auth: false });
+    await writeFixtureDeviceKey(temp.deviceStore, fixture);
+    temp.window.localStorage.setItem(
+      clientCrypto.LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY,
+      JSON.stringify({ version: 2, vaultFingerprint: fixture.fingerprint })
+    );
+    temp.window.localStorage.removeItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY);
+
+    const env = await createEnv({
+      hash: '#/reports/2026',
+      db,
+      storage: temp.window.localStorage,
+      trustedDevice: false,
+    });
+    await env.waitFor(() => env.$('#login-form'), { label: 'legacy v2 asks login', timeout: 8000 });
+    expect(env.window.localStorage.getItem(clientCrypto.LEGACY_TRUSTED_DEVICE_V2_STORAGE_KEY)).toBeNull();
+    expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
+    expect(env.deviceStore.getRecord()).toBeNull();
+    expect(env.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
   }, 30000);
 
   test('legacy v1 record with wrong fingerprint is deleted and login requires the Secret Key', async () => {
@@ -827,7 +997,8 @@ describe('022 trusted-device key storage — browser acceptance', () => {
     expect(loginEnv.deviceStore.getRecord()).toBeNull();
     await loginEnv.goto('#/settings/security');
     await loginEnv.waitFor(() => loginEnv.$('#sessions-table tr[data-current="true"]'), { label: 'settings unsupported' });
-    expect(loginEnv.$('#forget-device-button').disabled).toBe(true);
+    expect(loginEnv.$('#trusted-devices-table tr[data-device-id]')).toBeNull();
+    expect(loginEnv.$('#trusted-devices-table').textContent).toContain('No trusted devices.');
     expect(loginEnv.$('#device-status').textContent).toContain('This browser is not remembered.');
   }, 40000);
 });

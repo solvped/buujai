@@ -13,7 +13,7 @@
         <p class="auth-subtitle">Welcome back. Enter your details to continue.</p>
       {{/if}}{{/if}}
       {{#if notice}}
-        <div id="auth-notice" class="alert alert-warning">{{notice}}</div>
+        <div id="auth-notice" class="alert alert-warning">{{notice}}{{#if noticeRetry}} <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="auth-notice-retry">Retry local cleanup</button>{{/if}}</div>
       {{/if}}
       {{#if error}}
         <div id="auth-error" class="alert alert-danger" role="alert">{{error}}</div>

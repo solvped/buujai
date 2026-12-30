@@ -152,6 +152,7 @@ define(
       var view = {
         error: error,
         notice: mode === 'login' ? state.notice : null,
+        noticeRetry: mode === 'login' && !!state.noticeRetry,
         rememberSupported: deviceKeyStore.isSupported(),
         resetLinkVisible: mode === 'login' && resetLinkVisible,
         showZk: mode === 'login',
@@ -161,7 +162,7 @@ define(
         recoveryOpen: recoveryOpen && loginView,
         email: mode === 'join' ? emailPrefill : loginEmail,
         secretKeyHidden: mode === 'login' && secretKeyHidden,
-        showUnlockSecretKey: unlockView ? !vault.hasTrustedDevice() : true,
+        showUnlockSecretKey: true,
         unlockRememberSupported: deviceKeyStore.isSupported(),
         passwordBusy: busyFlags.passwordBusy,
         passkeyBusy: busyFlags.passkeyBusy,
@@ -266,6 +267,13 @@ define(
       }
       var resetLink = el.querySelector('#login-reset-data');
       if (resetLink) resetLink.addEventListener('click', openResetModal);
+      var noticeRetry = el.querySelector('#auth-notice-retry');
+      if (noticeRetry) {
+        noticeRetry.addEventListener('click', function (event) {
+          event.preventDefault();
+          retryLocalCleanup();
+        });
+      }
       if (mode === 'login') {
         var loginEmailInput = el.querySelector('#login-email');
         if (loginEmailInput) {
@@ -420,6 +428,31 @@ define(
       error = message || null;
       clearBusy();
       renderErrorInPlace(error);
+    }
+
+    function retryLocalCleanup() {
+      if (!el) return;
+      var notice = session.getState().notice;
+      vault
+        .forgetDevice()
+        .catch(function () {
+          return false;
+        })
+        .then(function (cleared) {
+          if (!el) return;
+          if (cleared) {
+            session.setNotice('Local cleanup completed.');
+            error = null;
+            render();
+            return;
+          }
+          session.setNotice(
+            notice ||
+              'Server access was revoked, but local cleanup could not be confirmed. Retry local cleanup before signing in again.',
+            { retry: true }
+          );
+          render();
+        });
     }
 
     function submit() {
@@ -623,6 +656,32 @@ define(
                 renderErrorInPlace(error);
               });
           }
+          if (
+            code === 'DEVICE_CLEANUP_FAILED' ||
+            code === 'DEVICE_STATUS_UNAVAILABLE' ||
+            code === 'DEVICE_ASSOCIATION_FAILED' ||
+            code === 'DEVICE_SAVE_FAILED' ||
+            code === 'DEVICE_REGISTER_FAILED'
+          ) {
+            var deviceMessage = err && err.message ? err.message : 'Could not verify this device.';
+            return api.session
+              .logout()
+              .catch(function () {})
+              .then(function () {
+                session.clear();
+                clearBusy();
+                resetLinkVisible = false;
+                hideResetLink();
+                if (code === 'DEVICE_CLEANUP_FAILED') {
+                  session.setNotice(deviceMessage, { retry: true });
+                  error = null;
+                  render();
+                  return;
+                }
+                error = deviceMessage;
+                renderErrorInPlace(error);
+              });
+          }
           if ((code === 'DATA_CORRUPT' || code === 'VAULT_CORRUPT') && loginData) {
             clearBusy();
             session.setUser(
@@ -695,7 +754,11 @@ define(
           }
           if (result && result.status === 'unlock') {
             viewState = 'unlock';
-            error = null;
+            error = result.error || null;
+            if (result.cleanupFailed && result.error) {
+              session.setNotice(result.error, { retry: true });
+              error = null;
+            }
             resetLinkVisible = true;
             render();
             return;
@@ -822,6 +885,11 @@ define(
             error = 'Incorrect password or Secret Key.';
             resetLinkVisible = true;
             ensureResetLink();
+          } else if (code === 'DEVICE_CLEANUP_FAILED') {
+            session.setNotice(err.message, { retry: true });
+            error = null;
+            render();
+            return;
           } else {
             error = err && err.message ? err.message : 'Something went wrong';
           }

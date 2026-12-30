@@ -320,7 +320,7 @@ describe('043 Settings backup card and export', () => {
     const securityOrder = Array.from(
       env.$('#settings-section-security').querySelectorAll(':scope > .app-card')
     ).map((el) => el.id);
-    expect(securityOrder).toEqual(['sessions-card', 'passkeys-card', 'password-card']);
+    expect(securityOrder).toEqual(['sessions-card', 'trusted-devices-card', 'passkeys-card', 'password-card']);
     const card = env.$('#data-card');
     expect(card.querySelector('.app-card-title').textContent.trim()).toBe('Backup');
     expect(card.textContent.replace(/\s+/g, ' ')).toContain(

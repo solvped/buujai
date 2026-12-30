@@ -179,6 +179,27 @@ describe('039 session details modal — browser acceptance', () => {
     expect(env.$('#session-revoke-target').textContent).toBe(OTHER_UA);
   });
 
+  test('split Sessions and Trusted devices cards keep session details and current-device indication', async () => {
+    const { db, userId } = await sessionsDb();
+    const env = await settingsEnv({ db: db, userId: userId });
+    await env.waitFor(() => env.$$('#sessions-table tr[data-session-id]').length === 2, {
+      label: 'two session rows',
+    });
+    await env.waitFor(() => env.$('#trusted-devices-table tr[data-current="true"]'), {
+      label: 'current trusted device',
+    });
+    expect(env.$('#sessions-card .app-card-title').textContent.trim()).toBe('Sessions');
+    expect(env.$('#trusted-devices-card .app-card-title').textContent.trim()).toBe('Trusted devices');
+    expect(env.$('#trusted-devices-table tr[data-current="true"] #current-device-badge').textContent.trim()).toBe(
+      'This browser'
+    );
+    const row = env.$('#sessions-table tr[data-current="true"]');
+    env.click(detailsTrigger(row));
+    await env.waitFor(() => env.$('#session-details-modal'), { label: 'session details modal' });
+    expect(env.$('#session-details-modal').closest('#settings-modals')).toBeTruthy();
+    expect(env.$('#session-details-current').textContent.trim()).toBe('This browser');
+  });
+
   test('future extraRows render as appended detail rows', async () => {
     const source = readFileSync(
       path.join(ROOT, 'src/client/templates/session-details-modal.hbs'),

@@ -199,32 +199,23 @@ export default {
     assert.equal(await page.locator('#vault-unlock-form').count(), 0, 'remembered device needs no vault unlock');
     assert.equal(await page.locator('#login-password').count(), 0, 'no password prompt on remembered device');
 
-    // Forget device and reload -> passkey login asks for local vault unlock.
+    // Forget this device -> server revokes trust/session and exits to login.
     await page.evaluate(() => {
       window.location.hash = '#/settings/security';
     });
-    await ctx.waitFor(page.locator('#forget-device-button'), 'forget device button', { timeout: 15000 });
-    await ctx.waitFor(
-      () => {
-        const button = document.querySelector('#forget-device-button');
-        return !!button && !button.disabled;
-      },
-      'forget device enabled',
-      { timeout: 10000 }
-    );
-    await page.click('#forget-device-button');
+    const forgetSelector = '#trusted-devices-table tr[data-current="true"] [data-action="forget-device"]';
+    await ctx.waitFor(page.locator(forgetSelector), 'forget device button', { timeout: 15000 });
+    await page.click(forgetSelector);
     await ctx.waitFor(page.locator('#forget-device-modal'), 'forget device modal', { timeout: 5000 });
     await page.click('#forget-device-confirm');
     await ctx.waitFor(
-      () => localStorage.getItem('buujai.trustedDevice.v2') === null,
+      () => localStorage.getItem('buujai.trustedDevice.v3') === null,
       'device marker cleared',
       { timeout: 10000 }
     );
-    await ctx.waitFor(
-      () => !document.querySelector('#forget-device-modal'),
-      'forget device modal closed',
-      { timeout: 5000 }
-    );
+    await ctx.waitFor(page.locator('#login-form'), 'login form after current device forget', {
+      timeout: 10000,
+    });
 
     await page.reload({ waitUntil: 'load' });
     await ctx.waitFor(page.locator('#login-passkey-button'), 'passkey login after forget+reload', {
