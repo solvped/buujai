@@ -94,7 +94,7 @@ define(function () {
   function formatCount(value) {
     var count = Number.isFinite(value) ? Math.trunc(value) : 0;
     var negative = count < 0;
-    var grouped = String(Math.abs(count)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    var grouped = groupThousands(Math.abs(count));
     return (negative ? '-' : '') + grouped;
   }
 
