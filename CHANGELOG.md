@@ -2,10 +2,34 @@
 
 All notable user-visible changes to Buujai are recorded here, newest first.
 
+## [0.6.0] - 2026-12-30
+
+### Added
+
+- Settings now shows separate Sessions and Trusted devices cards in the Security section, each with its own empty state and browser details dialog.
+- Trusted device browser names open a details dialog showing the friendly browser name, full user agent, when the device was added and when it was last seen.
+- The Transactions page has a New transaction button that opens the transaction form to add a manual transaction with a date, title, amount and optional comment, with a 10-second Undo action.
+- The Transactions page has a filter card with search, Year, Month, From date, To date, tag and untagged filters, a Clear filters action and a count of matching transactions.
+- Typing anywhere on the Transactions page starts a search that matches transaction titles or comments, and filters are kept in the page address.
+- Shift-clicking a transaction or its checkbox selects the range of rows from the last clicked row on the current page for bulk actions.
+
+### Changed
+
+- Signing out a session ends only that session; the browser stays listed under Trusted devices if it was trusted.
+- Forgetting a trusted device revokes its trust and signs out every session linked to it, and the confirmation explains that an offline browser clears its stored key only when it next connects.
+- Forgetting this browser signs you out immediately and clears its stored key, or shows a retry notice at sign-in if local cleanup cannot be confirmed.
+- The Export CSV button moved from the filters card to the All transactions header next to New transaction, and still exports all transactions regardless of active filters.
+- Transaction amounts are green when positive, red when negative and neutral when zero in the transaction lists, report totals cards and monthly overview table.
+
+### Security
+
+- Existing sessions are signed out when upgrading to this release. Sign in again, and unlock afresh on any remembered browser before trusting it again.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added
 
+- An Undo button on the toast for 10 seconds after reversible data changes such as editing or deleting transactions, changing tags or bulk tags, editing tagging or redaction rules, and scrubbing titles.
 - Export all transactions to a CSV file from the Transactions page after confirming your password or passkey.
 - CSV import can map optional Comment and Tags columns, creates missing tags, and keeps imported tags as manual assignments.
 - Export a full JSON backup of transactions, tags, tagging rules and redaction rules from Settings, with password or passkey confirmation, and import a backup through a merge preview.
