@@ -1,0 +1,37 @@
+<div class="modal fade" id="export-confirm-modal" tabindex="-1" role="dialog" aria-labelledby="export-confirm-title">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="export-confirm-title">{{title}}</h2>
+        <button type="button" class="btn-close" aria-label="Close"></button>
+      </div>
+      {{#if passkey}}
+        <div class="modal-body">
+          <p>{{copy}}</p>
+          <p id="export-confirm-passkey-note" class="text-body-secondary">Confirm with your passkey to export.</p>
+          <div id="export-confirm-error" class="alert alert-danger py-2 d-none" role="alert"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="export-confirm-cancel">Cancel</button>
+          <button type="button" class="btn btn-primary" id="export-confirm-submit" data-autofocus>Export</button>
+        </div>
+      {{else}}
+        <form id="export-confirm-form" novalidate>
+          <div class="modal-body">
+            <p>{{copy}}</p>
+            <input type="email" class="visually-hidden" id="export-username" name="username" autocomplete="username" value="{{email}}" readonly tabindex="-1" aria-hidden="true" />
+            <div class="mb-2">
+              <label class="form-label" for="export-password">Confirm your password</label>
+              <input type="password" class="form-control" id="export-password" name="password" autocomplete="current-password" data-autofocus />
+            </div>
+            <div id="export-confirm-error" class="alert alert-danger py-2 d-none" role="alert"></div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="export-confirm-cancel">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="export-confirm-submit" disabled>Export</button>
+          </div>
+        </form>
+      {{/if}}
+    </div>
+  </div>
+</div>

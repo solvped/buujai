@@ -15,11 +15,18 @@ const {
   detectDecimalFormat,
   toMinorUnits,
   detectStructure,
+  suggestMapping,
   buildRows,
   resolveColumnCount,
   fingerprint,
   normalizeTitle,
   applyRules,
+  normalizeComment,
+  escapeTagName,
+  parseTagsCell,
+  MAX_COMMENT_LENGTH,
+  MAX_TAG_NAME_LENGTH,
+  TAG_SEPARATOR,
 } = loader.load('util/import');
 
 describe('date parsing', async () => {
@@ -249,7 +256,14 @@ describe('structure detection', async () => {
     const structure = detectStructure(text);
     expect(structure.delimiter).toBe(';');
     expect(structure.suggestedHeaderRow).toBe(1);
-    expect(structure.suggestedMapping).toEqual({ date: 0, title: 1, amount: 2, sign: null });
+    expect(structure.suggestedMapping).toEqual({
+      date: 0,
+      title: 1,
+      amount: 2,
+      sign: null,
+      comment: null,
+      tags: null,
+    });
     expect(structure.detectedDateFormat).toBe('DD.MM.YYYY');
     expect(structure.detectedDecimalFormat).toBe('comma');
   });
@@ -303,7 +317,14 @@ describe('structure detection', async () => {
     const text = ['H1;H2;H3;H4', '01.03.2026;REWE;-42,10;EUR', '02.03.2026;Cafe;-3,50;EUR'].join('\n');
     const structure = detectStructure(text);
     expect(structure.suggestedHeaderRow).toBe(1);
-    expect(structure.suggestedMapping).toEqual({ date: 0, title: 1, amount: 2, sign: null });
+    expect(structure.suggestedMapping).toEqual({
+      date: 0,
+      title: 1,
+      amount: 2,
+      sign: null,
+      comment: null,
+      tags: null,
+    });
   });
 
   test('mapping index 5 is valid for a 6-wide file even when the suggested header row is shorter', async () => {
@@ -602,5 +623,195 @@ describe('tagging rule engine', async () => {
     const { tagIds, invalidRuleIds } = applyRules('anything', bad);
     expect(tagIds).toEqual([]);
     expect(invalidRuleIds).toEqual([5]);
+  });
+});
+
+describe('043 comment and tag cells', async () => {
+  test('parseTagsCell splits unescaped semicolons and round-trips escapes', async () => {
+    expect(parseTagsCell('').names).toEqual([]);
+    expect(parseTagsCell('   ').names).toEqual([]);
+    expect(parseTagsCell('Food; Rent ;;').names).toEqual(['Food', 'Rent']);
+    expect(parseTagsCell(escapeTagName('a;b') + ';' + escapeTagName('c\\d')).names).toEqual([
+      'a;b',
+      'c\\d',
+    ]);
+    expect(parseTagsCell('a\\;b;c\\\\d;e\\xf')).toEqual({ names: ['a;b', 'c\\d', 'e\\xf'] });
+    expect(parseTagsCell('Food;food; FOOD ; Drink').names).toEqual(['Food', 'Drink']);
+    expect(TAG_SEPARATOR).toBe(';');
+  });
+
+  test('parseTagsCell rejects names longer than 64 characters with INVALID_TAGS', async () => {
+    const tooLong = 'x'.repeat(MAX_TAG_NAME_LENGTH + 1);
+    const res = parseTagsCell('ok;' + tooLong);
+    expect(res.error.code).toBe('INVALID_TAGS');
+    expect(res.error.field).toBe('tags');
+    expect(parseTagsCell('x'.repeat(MAX_TAG_NAME_LENGTH)).names).toHaveLength(1);
+  });
+
+  test('escapeTagName escapes backslash and semicolon only', async () => {
+    expect(escapeTagName('a;b')).toBe('a\\;b');
+    expect(escapeTagName('a\\b')).toBe('a\\\\b');
+    expect(escapeTagName('plain')).toBe('plain');
+  });
+
+  test('normalizeComment converts CRLF/CR to LF and trims outer whitespace', async () => {
+    expect(normalizeComment('  a\r\nb\rc  ')).toBe('a\nb\nc');
+    expect(normalizeComment(null)).toBe('');
+    expect(MAX_COMMENT_LENGTH).toBe(2000);
+  });
+
+  test('comment/tags header synonyms suggest optional mappings and headerless leaves them null', async () => {
+    for (const { header, field } of [
+      { header: 'comment', field: 'comment' },
+      { header: 'comments', field: 'comment' },
+      { header: 'note', field: 'comment' },
+      { header: 'notes', field: 'comment' },
+      { header: 'tags', field: 'tags' },
+      { header: 'tag', field: 'tags' },
+      { header: 'labels', field: 'tags' },
+      { header: 'label', field: 'tags' },
+    ]) {
+      const csv = `date,title,amount,${header}\n2026-03-01,Shop,-10.00,x\n`;
+      const structure = detectStructure(csv);
+      expect(structure.suggestedMapping[field], header).toBe(3);
+      expect(structure.suggestedMapping.date).toBe(0);
+      expect(structure.suggestedMapping.title).toBe(1);
+      expect(structure.suggestedMapping.amount).toBe(2);
+    }
+
+    const exportStructure = detectStructure(
+      'date,title,amount,comment,tags\n2026-03-01,Coffee,-4.20,note,Food;Drink\n'
+    );
+    expect(exportStructure.suggestedMapping).toEqual({
+      date: 0,
+      title: 1,
+      amount: 2,
+      sign: null,
+      comment: 3,
+      tags: 4,
+    });
+
+    const headerless = detectStructure('2026-03-01,Coffee,-4.20,extra,Food\n');
+    expect(headerless.suggestedMapping.comment).toBeNull();
+    expect(headerless.suggestedMapping.tags).toBeNull();
+    expect(suggestMapping([['2026-03-01', 'Shop', '-10.00', 'c', 'g']], null, 5)).toEqual({
+      date: 0,
+      title: 1,
+      amount: 2,
+      sign: null,
+      comment: null,
+      tags: null,
+    });
+  });
+});
+
+describe('043 buildRows comment/tags mapping', async () => {
+  const base = {
+    delimiter: ',',
+    headerRow: 1,
+    mapping: { date: 0, title: 1, amount: 2, sign: null, comment: 3, tags: 4 },
+    dateFormat: 'YYYY-MM-DD',
+    decimalFormat: 'dot',
+  };
+
+  test('valid rows carry normalized comments and parsed imported tag names', async () => {
+    const text =
+      'date,title,amount,comment,tags\n' +
+      '2026-03-01,Coffee,-4.20,"  first\r\nsecond  ",Food;Food;Drink\n' +
+      '2026-03-02,Tea,-2.00,,Food\\;Special;Back\\\\slash\n';
+    const { rows } = await buildRows(text, base);
+    expect(rows[0].status).toBe('ok');
+    expect(rows[0].comment).toBe('first\nsecond');
+    expect(rows[0].importedTagNames).toEqual(['Food', 'Drink']);
+    expect(rows[1].comment).toBe('');
+    expect(rows[1].importedTagNames).toEqual(['Food;Special', 'Back\\slash']);
+  });
+
+  test('unmapped comment/tags columns keep empty comment and rule-only tags', async () => {
+    const rules = [{ tagId: 't1', match: 'contains', pattern: 'coffee', caseSensitive: false, priority: 100, enabled: true }];
+    const text = 'date,title,amount\n2026-03-01,Coffee,-4.20\n';
+    const { rows } = await buildRows(
+      text,
+      { ...base, mapping: { date: 0, title: 1, amount: 2, sign: null } },
+      { rules, tagNames: new Map([['t1', 'RuleTag']]) }
+    );
+    expect(rows[0].comment).toBe('');
+    expect(rows[0].importedTagNames).toEqual([]);
+    expect(rows[0].tagIds).toEqual(['t1']);
+    expect(rows[0].tags).toEqual(['RuleTag']);
+  });
+
+  test('comment over 2000 normalized chars and oversize tag names fail the row', async () => {
+    const longComment = 'x'.repeat(MAX_COMMENT_LENGTH + 1);
+    const longTag = 'y'.repeat(MAX_TAG_NAME_LENGTH + 1);
+    const text =
+      'date,title,amount,comment,tags\n' +
+      `2026-03-01,Long,-1.00,${longComment},Food\n` +
+      `2026-03-02,LongTag,-2.00,note,${longTag}\n`;
+    const { rows, summary } = await buildRows(text, base);
+    expect(rows[0].status).toBe('error');
+    expect(rows[0].errors.map((e) => e.code)).toContain('COMMENT_TOO_LONG');
+    expect(rows[0].errors.find((e) => e.code === 'COMMENT_TOO_LONG').field).toBe('comment');
+    expect(rows[1].status).toBe('error');
+    expect(rows[1].errors.map((e) => e.code)).toContain('INVALID_TAGS');
+    expect(rows[1].errors.find((e) => e.code === 'INVALID_TAGS').field).toBe('tags');
+    expect(summary.errors).toBe(2);
+    expect(summary.valid).toBe(0);
+  });
+
+  test('row.tags preview union dedupes rule and imported names, preserving rule names first', async () => {
+    const rules = [
+      { tagId: 't1', match: 'contains', pattern: 'coffee', caseSensitive: false, priority: 100, enabled: true },
+      { tagId: 't2', match: 'contains', pattern: 'coffee', caseSensitive: false, priority: 200, enabled: true },
+    ];
+    const text = 'date,title,amount,comment,tags\n2026-03-01,Coffee,-4.20,,food;DRINK;drink\n';
+    const { rows } = await buildRows(text, base, {
+      rules,
+      tagNames: new Map([
+        ['t1', 'Food'],
+        ['t2', 'RuleTwo'],
+      ]),
+    });
+    expect(rows[0].status).toBe('ok');
+    expect(rows[0].tagIds).toEqual(['t1', 't2']);
+    expect(rows[0].importedTagNames).toEqual(['food', 'DRINK']);
+    expect(rows[0].tags).toEqual(['Food', 'RuleTwo', 'DRINK']);
+  });
+
+  test('NEW_TAGS warning counts distinct new names across insertable rows', async () => {
+    const text =
+      'date,title,amount,comment,tags\n' +
+      '2026-03-01,One,-1.00,,Food;NewOne;newone\n' +
+      '2026-03-02,Two,-2.00,,NewTwo;Existing\n' +
+      'not-a-date,Three,-3.00,,BadRow;NewThree\n';
+    const built = await buildRows(
+      text,
+      base,
+      {
+        existingTagNames: ['FOOD', 'existing'],
+        existingFingerprints: new Set(),
+      }
+    );
+    const warning = built.warnings.find((w) => w.code === 'NEW_TAGS');
+    expect(warning).toBeDefined();
+    expect(warning.count).toBe(2);
+    expect(warning.message).toBe('2 new tag(s) will be created on import');
+    expect(built.rows[2].status).toBe('error');
+  });
+
+  test('NEW_TAGS warning ignores error rows and skipped duplicates, counts when importing duplicates', async () => {
+    const text =
+      'date,title,amount,comment,tags\n' +
+      '2026-03-01,One,-1.00,,Good\n' +
+      '2026-03-01,One,-1.00,,DupNew\n' +
+      'not-a-date,Bad,-2.00,,BadNew\n';
+    const skip = await buildRows(text, base);
+    const skipWarning = skip.warnings.find((w) => w.code === 'NEW_TAGS');
+    expect(skipWarning.count).toBe(1);
+    expect(skipWarning.message).toBe('1 new tag(s) will be created on import');
+
+    const importDupes = await buildRows(text, { ...base, duplicates: 'import' });
+    const dupeWarning = importDupes.warnings.find((w) => w.code === 'NEW_TAGS');
+    expect(dupeWarning.count).toBe(2);
   });
 });

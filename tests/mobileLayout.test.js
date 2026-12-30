@@ -329,6 +329,7 @@ describe('038 modal templates', () => {
     );
     expect(withWide.map((file) => path.basename(file)).sort()).toEqual([
       'about-modal.hbs',
+      'backup-import-modal.hbs',
       'whats-new-modal.hbs',
     ]);
   });

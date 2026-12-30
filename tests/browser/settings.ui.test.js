@@ -48,6 +48,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
       'appearance-card',
       'passkeys-card',
       'password-card',
+      'data-card',
       'danger-zone-card',
       'settings-modals',
     ]);
@@ -256,6 +257,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
       'appearance-card',
       'passkeys-card',
       'password-card',
+      'data-card',
       'danger-zone-card',
       'settings-modals',
     ]);

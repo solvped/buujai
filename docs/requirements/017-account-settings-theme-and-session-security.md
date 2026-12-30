@@ -51,6 +51,11 @@
 > **Revised by `040-transaction-comments.md`** — the `account_settings` record
 > `v` is the current `RECORD_FORMAT_VERSION` (`2`), not a literal `1`.
 >
+> **Revised by `043-data-export-import.md`** — Settings gains `#data-card`
+> between `#password-card` and `#danger-zone-card` for JSON backup
+> export/import; the danger-zone card itself is unchanged. CSV export lives on
+> the Transactions page and CSV import in the existing Import wizard.
+>
 > Decisions confirmed with the user:
 > - Inactivity limit: any click/key/scroll/navigation or API call resets the
 >   timer; a 60-second warning with **Stay signed in** precedes sign-out; the

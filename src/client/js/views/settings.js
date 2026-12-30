@@ -19,6 +19,7 @@ define([
   '../components/step-up',
   '../components/passkey-waiting',
   '../components/recovery-codes-modal',
+  '../components/data-transfer',
   '../components/row-actions',
   '../components/modal-focus',
   '../util/theme',
@@ -34,6 +35,7 @@ define([
   'hbs!templates/passkey-add-modal',
   'hbs!templates/passkey-remove-modal',
   'hbs!templates/recovery-codes-regenerate-modal',
+  'hbs!templates/backup-import-modal',
 ], function (
   api,
   session,
@@ -49,6 +51,7 @@ define([
   stepUp,
   passkeyWaiting,
   recoveryCodesModal,
+  dataTransfer,
   rowActions,
   modalFocus,
   theme,
@@ -173,6 +176,9 @@ define([
 
   function render() {
     if (!el) return;
+    // Keep an open backup import or export confirmation modal alive across re-renders.
+    var openBackupModal = el.querySelector('#settings-modals #backup-import-modal');
+    var openExportModal = el.querySelector('#settings-modals #export-confirm-modal');
     var settings = accountSettings.get();
     var themePref = theme.getPreference();
     var sessions = state.sessions.map(function (item) {
@@ -214,6 +220,13 @@ define([
       idleTimeoutOptions: idleTimeoutOptions(settings.idleTimeoutMinutes),
       themeOptions: themeOptions(themePref),
     });
+    if (openBackupModal || openExportModal) {
+      var modalsContainer = el.querySelector('#settings-modals');
+      if (modalsContainer) {
+        if (openBackupModal) modalsContainer.appendChild(openBackupModal);
+        if (openExportModal) modalsContainer.appendChild(openExportModal);
+      }
+    }
     wire();
   }
 
@@ -1197,6 +1210,22 @@ define([
       passwordSubmit.addEventListener('click', function (event) {
         event.preventDefault();
         submitPasswordChange();
+      });
+    }
+
+    var exportBackupButton = el.querySelector('#export-backup-button');
+    if (exportBackupButton) {
+      exportBackupButton.addEventListener('click', function () {
+        dataTransfer.exportBackup({ container: el.querySelector('#settings-modals') });
+      });
+    }
+    var importBackupButton = el.querySelector('#import-backup-button');
+    if (importBackupButton) {
+      importBackupButton.addEventListener('click', function () {
+        dataTransfer.openBackupImportModal({
+          container: el.querySelector('#settings-modals'),
+          onImported: render,
+        });
       });
     }
 

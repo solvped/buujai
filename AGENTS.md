@@ -83,6 +83,21 @@ Plain prose, then resume:
   matched against the transaction title (regex and/or simpler matching such as
   contains / starts-with / equals / case sensitivity). Rules apply **only
   during CSV import** (`037`); after import every tag is editable by hand.
+- CSV import also maps optional **Comment** and **Tags** columns
+  (`#map-comment`, `#map-tags`, `043`): imported tag names become manual
+  assignments alongside rule tags (manual wins on the same tag) and missing
+  tags are created on commit.
+- The Transactions page `#transactions-tools-card` (`.app-filter-card` above
+  All transactions; title line then toolbar below, no description copy) holds
+  `#export-csv-button`, which confirms with password/passkey (`043`, password
+  form `#export-confirm-form` with hidden `#export-username` +
+  `#export-password`, label `Confirm your password`,
+  `autocomplete="current-password"`) and
+  downloads all transactions as `buujai-transactions-YYYY-MM-DD.csv`
+  (`date,title,amount,comment,tags`); Settings `#data-card` exports and imports
+  a full JSON backup of transactions, tags, tagging rules and redaction rules
+  (`043`), with the same export confirmation and a wide import modal
+  (`app-modal-wide`). Imports keep preview + confirm without re-auth.
 - Summaries (tables/charts) are grouped or filterable by tag.
 
 ## License
@@ -506,7 +521,8 @@ Rules:
   0–2000 characters, CRLF→LF + trimmed, `MAX_COMMENT_LENGTH`); comments are
   shown as a two-line `.app-transaction-comment` excerpt under the title in
   both transaction tables (`data-comment-for`, full plain text in `title`),
-  never affect fingerprints/tags/reports and are never mapped from CSV. Enter
+  never affect fingerprints/tags/reports; CSV import can map an optional
+  Comment column and the JSON backup preserves comments (`043`). Enter
   in a single-line field submits; Enter in `#edit-comment` inserts a newline.
   See `040-transaction-comments.md`. The transaction edit date field
   is the custom `.app-date-field` picker (`js/util/calendar.js` +
@@ -532,8 +548,16 @@ Rules:
   / `Rule disabled` / `Rule deleted`. All tag assignments are editable per
   transaction regardless of `source` (no rule badge/lock in
   `transaction-tags-editor`; `applySetTags` replaces the whole tag set). The
-  transactions list toolbar has `#bulk-tag-button` (`Tag selected`) left of
-  `#bulk-delete-button`; `#bulk-tags-modal` (in `#transactions-modals`,
+  transactions page has `#transactions-tools-card` (`.app-filter-card` above
+  the All transactions card: title context line then `.app-toolbar` below, no
+  description copy) with `#export-csv-button` (`Export CSV`, `043`, exports all
+  transactions after password/passkey confirmation in `#export-confirm-modal`;
+  password form `#export-confirm-form` with hidden `#export-username` and
+  `#export-password`, label `Confirm your password`,
+  `autocomplete="current-password"`) in that toolbar; the All transactions
+  header keeps only `#bulk-tag-button`
+  (`Tag selected`) left of `#bulk-delete-button`; `#bulk-tags-modal` (in
+  `#transactions-modals`,
   `modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down`,
   `036`) lists every tag with a
   tri-state checkbox (`data-state="all|none|mixed"`, `indeterminate` for
@@ -750,7 +774,8 @@ Rules:
   `401 SESSION_FORGOTTEN` / `GET /api/session.forgotten` signal. Settings card
   order is `#sessions-card`, `#trusted-devices-card`, `#account-settings-card`,
   `#appearance-card`, `#passkeys-card` (`023`, immediately before the Password
-  card), `#password-card`, `#danger-zone-card` (no `#recovery-kit-card` since
+  card), `#password-card`, `#data-card` (`043`, backup export/import immediately
+  before Danger zone), `#danger-zone-card` (no `#recovery-kit-card` since
   `022`); `#device-status` for remembered/not-remembered browser). While
   authenticated
   the client refreshes `GET /api/session` on focus/visibility and every 60 s to
@@ -800,8 +825,11 @@ Rules:
   in `users.idle_timeout_minutes`; `GET /api/session` is a non-touching status
   probe, `POST /api/session/activity` and user-driven API calls are activity)
   with a 60-second client warning modal. Settings has `#account-settings-card`,
-  `#appearance-card`, `#password-card`, `#danger-zone-card` (delete data by
-  category / delete account, password-confirmed); password change uses the
+  `#appearance-card`, `#password-card`, `#data-card` (full JSON backup of
+  transactions/tags/tag rules/redaction rules; confirmed export, wide JSON-only
+  import modal, merge-only, always-add transactions and manual restored tags;
+  no server route; `043`), `#danger-zone-card` (delete data by category / delete account,
+  password-confirmed); password change uses the
   in-memory Secret Key when present and otherwise requires
   `#change-password-secret-key` (`022`), validates the 15–200 code-point policy
   (`021`), re-wraps the DEK with the new password + same Secret Key and revokes

@@ -22,6 +22,11 @@
 > `#opt-header-row` (header radio list limited to the first 10 records), rows
 > above the selected header hidden and excluded from counts/errors, Done step
 > without `Transactions`/`Yearly report` links, and wizard reset after Done.
+> Revised by: `043-data-export-import.md` — adds Transactions-page CSV export,
+> optional Comment/Tags column mapping in the `#/import` wizard (creating
+> missing tags and adding manual assignments beside the existing rule tags), and
+> a Settings JSON backup/restore of transactions, tags, tagging rules and
+> redaction rules.
 
 ## Summary & motivation
 

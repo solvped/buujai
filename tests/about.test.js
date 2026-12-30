@@ -130,7 +130,7 @@ describe('035 license manifest and bundled license files', () => {
     expect(icons).not.toContain('M4 10v4a1');
   });
 
-  test('only What\'s new and About modal templates use app-modal-wide and CSS widens them responsively', () => {
+  test('only What\'s new, About and backup import modal templates use app-modal-wide and CSS widens them responsively', () => {
     const templatesDir = join(CLIENT, 'templates');
     const allTemplates = [];
     const walkTemplates = (dir) => {
@@ -146,9 +146,10 @@ describe('035 license manifest and bundled license files', () => {
     );
     expect(withWide.map((file) => file.slice(templatesDir.length + 1)).sort()).toEqual([
       'about-modal.hbs',
+      'backup-import-modal.hbs',
       'whats-new-modal.hbs',
     ]);
-    for (const rel of ['about-modal.hbs', 'whats-new-modal.hbs']) {
+    for (const rel of ['about-modal.hbs', 'backup-import-modal.hbs', 'whats-new-modal.hbs']) {
       const source = readFileSync(join(templatesDir, rel), 'utf8');
       expect(source).toMatch(/class="modal-dialog[^"]*app-modal-wide[^"]*"/);
     }

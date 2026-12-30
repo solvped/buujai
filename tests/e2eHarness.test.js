@@ -34,6 +34,7 @@ const VALID_IDS = [
   'auth-setup-recovery-kit',
   'bulk-tags-mobile',
   'csv-import',
+  'data-export-import',
   'layout-shell',
   'mobile-layout',
   'modal-autofocus',

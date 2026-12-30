@@ -11,6 +11,7 @@ define([
   '../components/account-settings',
   '../components/transaction-actions',
   '../components/bulk-tags-modal',
+  '../components/data-transfer',
   '../components/row-actions',
   '../components/modal-focus',
   'bootstrap',
@@ -18,7 +19,7 @@ define([
   'hbs!templates/transaction-delete-modal',
   'hbs!templates/partials/tag-chip',
   'hbs!templates/partials/pagination',
-], function (format, toast, pagination, transactionsUtil, store, accountSettings, transactionActions, bulkTagsModal, rowActions, modalFocus, bootstrap, listTpl, deleteTpl) {
+], function (format, toast, pagination, transactionsUtil, store, accountSettings, transactionActions, bulkTagsModal, dataTransfer, rowActions, modalFocus, bootstrap, listTpl, deleteTpl) {
   'use strict';
 
   /** @type {HTMLElement|null} */
@@ -197,6 +198,13 @@ define([
           });
         }
         updateSelectionUi();
+      });
+    }
+
+    var exportCsvButton = el.querySelector('#export-csv-button');
+    if (exportCsvButton) {
+      exportCsvButton.addEventListener('click', function () {
+        dataTransfer.exportCsv({ container: el.querySelector('#transactions-modals') });
       });
     }
 

@@ -1076,6 +1076,9 @@ describe('009 import redaction — local browser-memory only', () => {
     env.click(env.$('#back-to-map'));
     await env.waitFor(() => env.$('#map-title'), { label: 'Map after back' });
     env.change(env.$('#map-title'), '2');
+    // The "Note" header also matches the optional comment synonym (043); clear
+    // it so the title cell is not duplicated by a comment excerpt.
+    env.change(env.$('#map-comment'), '');
     env.click(env.$('#to-preview'));
     await env.waitFor(() => env.$('#import-preview-table-card'), { label: 'Preview after mapping change' });
     await env.waitFor(
@@ -1096,5 +1099,243 @@ describe('009 import redaction — local browser-memory only', () => {
     expect(env.$('#import-preview-table-card tbody tr td:nth-child(4)').textContent.trim()).toBe(
       'Payment John Smith'
     );
+  });
+});
+
+describe('043 CSV import comment and tags mapping (local)', () => {
+  const BUUJAI_CSV = [
+    'date,title,amount,comment,tags',
+    '2026-03-01,REWE Einkauf,-42.10,"  weekly\r\nshop  ",groceries;NewTag;newtag',
+    '2026-03-02,Cafe,-3.50,,Extras',
+    '',
+  ].join('\n');
+
+  test('map step shows six mapping fields and preselects comment/tags from header synonyms', async () => {
+    const env = await createEnv({ hash: '#/import' });
+    await uploadCsv(env, BUUJAI_CSV, 'buujai-transactions-2026-03-01.csv');
+    for (const id of ['#map-date', '#map-title', '#map-amount', '#map-sign', '#map-comment', '#map-tags']) {
+      expect(env.$(id), id).toBeTruthy();
+    }
+    expect(selectedOptionValue(env.$('#map-comment'))).toBe('3');
+    expect(selectedOptionValue(env.$('#map-tags'))).toBe('4');
+    expect(env.$('#to-preview').disabled).toBe(false);
+    const labels = env.$$('#import-mapping-card label').map((l) => l.textContent.trim());
+    expect(labels).toEqual([
+      'Date column',
+      'Title column',
+      'Amount column',
+      'Sign column (optional)',
+      'Comment column (optional)',
+      'Tags column (optional)',
+    ]);
+    // Each optional select includes a None choice plus every column.
+    for (const id of ['#map-sign', '#map-comment', '#map-tags']) {
+      const values = env.$$(id + ' option').map((o) => o.getAttribute('value'));
+      expect(values).toEqual(['', '0', '1', '2', '3', '4']);
+      expect(env.$(id + ' option[value=""]').textContent.trim()).toBe('None');
+    }
+
+    // Clearing optional mappings keeps Continue enabled and leaves them unset.
+    env.change(env.$('#map-comment'), '');
+    env.change(env.$('#map-tags'), '');
+    expect(selectedOptionValue(env.$('#map-comment'))).toBe('');
+    expect(selectedOptionValue(env.$('#map-tags'))).toBe('');
+    expect(env.$('#to-preview').disabled).toBe(false);
+    env.click(env.$('#to-preview'));
+    await env.waitFor(() => env.$('#import-preview-table-card'), { label: 'preview without optional mappings' });
+    const rows = env.$$('#import-preview-table-card tbody tr');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].querySelector('.app-transaction-comment')).toBeNull();
+    expect(rows[0].querySelector('td:nth-child(6)').textContent.trim()).toBe('');
+    expect(env.$('#import-preview-summary-card').textContent).not.toContain('new tag(s)');
+  });
+
+  test('preview shows comments, union of rule/imported tags and the NEW_TAGS warning; commit creates tags and manual assignments', async () => {
+    const db = openDatabase(':memory:');
+    const groceries = await seedTag(db, 'groceries', '#198754');
+    await seedRule(db, { tagId: groceries, pattern: 'REWE' });
+    const env = await createEnv({ hash: '#/import', db });
+    await uploadCsv(env, BUUJAI_CSV, 'buujai-transactions.csv');
+    await goToPreview(env);
+
+    const previewRows = env.$$('#import-preview-table-card tbody tr');
+    expect(previewRows).toHaveLength(2);
+    const commentEl = previewRows[0].querySelector('td:nth-child(4) .app-transaction-comment');
+    expect(commentEl).toBeTruthy();
+    expect(commentEl.textContent).toBe('weekly\nshop');
+    const row1Tags = Array.from(previewRows[0].querySelectorAll('td:nth-child(6) .app-tag')).map((el) => el.textContent.trim());
+    expect(row1Tags).toEqual(['groceries', 'NewTag']);
+    const row2Tags = Array.from(previewRows[1].querySelectorAll('td:nth-child(6) .app-tag')).map((el) => el.textContent.trim());
+    expect(row2Tags).toEqual(['Extras']);
+    const warning = env.$('.import-warning[data-code="NEW_TAGS"]');
+    expect(warning).toBeTruthy();
+    expect(warning.textContent.trim()).toBe('2 new tag(s) will be created on import');
+
+    // Store views captured before preview/commit are not mutated.
+    const store = storeFor(env);
+    const existingTagView = store.get(groceries);
+    const tagSnapshot = JSON.stringify(existingTagView);
+
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'commit enabled' });
+    const callsBefore = env.fetchLog.length;
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'Done step', timeout: 4000 });
+
+    expect(JSON.stringify(store.get(groceries))).toBe(tagSnapshot);
+    expect(store.get(groceries)).toBe(existingTagView);
+    const tags = store.getAll('tag');
+    expect(tags.map((t) => t.name).sort()).toEqual(['Extras', 'NewTag', 'groceries']);
+    expect(store.get(groceries).color).toBe('#198754');
+    expect(tags.find((t) => t.name === 'NewTag').color).toBe('#6c757d');
+    expect(tags.find((t) => t.name === 'Extras').color).toBe('#6c757d');
+
+    const transactions = store.getAll('transaction');
+    expect(transactions).toHaveLength(2);
+    const rewe = transactions.find((t) => t.title === 'REWE Einkauf');
+    expect(rewe.comment).toBe('weekly\nshop');
+    expect(rewe.tags).toHaveLength(2);
+    expect(rewe.tags.find((a) => a.tagId === groceries).source).toBe('manual');
+    expect(rewe.tags.find((a) => a.tagId === tags.find((t) => t.name === 'NewTag').id).source).toBe('manual');
+    const cafe = transactions.find((t) => t.title === 'Cafe');
+    expect(cafe.comment).toBe('');
+    expect(cafe.tags).toHaveLength(1);
+    expect(cafe.tags[0].source).toBe('manual');
+
+    const batches = store.getAll('import_batch');
+    expect(batches).toHaveLength(1);
+    expect(batches[0].options.mapping).toEqual({
+      date: 0,
+      title: 1,
+      amount: 2,
+      sign: null,
+      comment: 3,
+      tags: 4,
+    });
+    expect(batches[0].warnings.some((w) => w.code === 'NEW_TAGS')).toBe(true);
+    expect(batches[0].importedCount).toBe(2);
+
+    const resultText = env.$('#import-step').textContent.replace(/\s+/g, ' ');
+    expect(resultText).toContain('groceries × 1');
+    expect(resultText).toContain('NewTag × 1');
+    expect(resultText).toContain('Extras × 1');
+
+    const calls = env.fetchLog.slice(callsBefore);
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) {
+      expect(call.url).toBe('/api/records/batch');
+      for (const text of ['REWE', 'Cafe', 'weekly', 'groceries', 'NewTag', 'Extras', 'buujai-transactions.csv']) {
+        expect(String(call.body)).not.toContain(text);
+      }
+    }
+    const dbDump = JSON.stringify(env.db.query('SELECT * FROM encrypted_records').all());
+    for (const text of ['REWE', 'Cafe', 'weekly', 'groceries', 'NewTag', 'Extras', 'buujai-transactions.csv']) {
+      expect(dbDump).not.toContain(text);
+    }
+  });
+
+  test('unmapped bank CSV behavior and duplicate default stay unchanged; duplicates import with comments and tags when enabled', async () => {
+    const db = openDatabase(':memory:');
+    const groceries = await seedTag(db, 'groceries', '#198754');
+    await seedRule(db, { tagId: groceries, pattern: 'REWE' });
+    const env = await createEnv({ hash: '#/import', db });
+    const csv = [
+      'Date;Description;Amount;Comment;Tags',
+      '2026-03-01;REWE Einkauf;-42.10;bank note;"groceries;NewTag"',
+      '2026-03-02;Cafe;-3.50;cafe note;Extras',
+      '',
+    ].join('\n');
+    await uploadCsv(env, csv);
+    // Semicolon-delimited: the Tags cell "groceries;NewTag" is the 5th column.
+    expect(selectedOptionValue(env.$('#map-comment'))).toBe('3');
+    expect(selectedOptionValue(env.$('#map-tags'))).toBe('4');
+    await goToPreview(env);
+    expect(env.$('#opt-duplicates').checked).toBe(false);
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'first commit enabled' });
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'first Done', timeout: 4000 });
+
+    // Re-importing the same file defaults to skipping duplicates.
+    env.click(env.$('#start-over'));
+    await env.waitFor(() => env.$('#file-input'), { label: 'File step again' });
+    await uploadCsv(env, csv);
+    await goToPreview(env);
+    await env.waitFor(
+      () => env.$('#import-preview-summary-card').textContent.includes('Duplicates 2'),
+      { label: 'duplicate preview' }
+    );
+    expect(env.$('#opt-duplicates').checked).toBe(false);
+    expect(env.$('#commit-button').disabled).toBe(true);
+
+    // Turning on "Import duplicate rows" imports them with comments and tags.
+    env.check(env.$('#opt-duplicates'), true);
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'duplicate commit enabled' });
+    expect(env.$('#commit-button').textContent.replace(/\s+/g, ' ').trim()).toContain('Import 2 transactions');
+    env.click(env.$('#commit-button'));
+    await env.waitFor(
+      () => env.$$('.toast-body').length >= 0 && env.$('#start-over'),
+      { label: 'second Done', timeout: 4000 }
+    );
+    const store = storeFor(env);
+    expect(store.getAll('transaction')).toHaveLength(4);
+    expect(store.getAll('tag').map((t) => t.name).sort()).toEqual(['Extras', 'NewTag', 'groceries']);
+    const cafeDuplicates = store.getAll('transaction').filter((t) => t.title === 'Cafe');
+    expect(cafeDuplicates).toHaveLength(2);
+    for (const tx of cafeDuplicates) {
+      expect(tx.comment).toBe('cafe note');
+      expect(tx.tags).toHaveLength(1);
+      expect(tx.tags[0].source).toBe('manual');
+    }
+    const batches = store.getAll('import_batch');
+    expect(batches).toHaveLength(2);
+    expect(batches[1].options.duplicates).toBe('import');
+  });
+
+  test('invalid comment and tag cells are row errors and create no tags or transactions', async () => {
+    const db = openDatabase(':memory:');
+    const env = await createEnv({ hash: '#/import', db });
+    const longComment = 'c'.repeat(2001);
+    const longTag = 't'.repeat(65);
+    const csv = [
+      'date,title,amount,comment,tags',
+      `2026-03-01,Too Long Comment,-1.00,${longComment},GoodTag`,
+      `2026-03-02,Too Long Tag,-2.00,note,${longTag}`,
+      '2026-03-03,Valid Row,-3.00,ok,ValidTag',
+      '',
+    ].join('\n');
+    await uploadCsv(env, csv);
+    await goToPreview(env);
+    const rows = env.$$('#import-preview-table-card tbody tr');
+    expect(rows).toHaveLength(3);
+    expect(rows[0].querySelector('.badge.bg-danger')).toBeTruthy();
+    expect(rows[0].textContent).toContain('COMMENT_TOO_LONG');
+    expect(rows[0].textContent).toContain('more than 2000 characters long');
+    expect(rows[1].querySelector('.badge.bg-danger')).toBeTruthy();
+    expect(rows[1].textContent).toContain('INVALID_TAGS');
+    expect(rows[2].querySelector('.badge.bg-success')).toBeTruthy();
+    expect(env.$('#import-preview-summary-card').textContent).toContain('Errors 2');
+    await env.waitFor(() => !env.$('#commit-button').disabled, { label: 'valid row commit enabled' });
+    expect(env.$('#commit-button').textContent.replace(/\s+/g, ' ').trim()).toContain('Import 1 transactions');
+    env.click(env.$('#commit-button'));
+    await env.waitFor(() => env.$('#start-over'), { label: 'Done step', timeout: 4000 });
+    const store = storeFor(env);
+    expect(store.getAll('transaction')).toHaveLength(1);
+    expect(store.getAll('transaction')[0].title).toBe('Valid Row');
+    // Only ValidTag from the inserted row is created; GoodTag from the failed row is not.
+    expect(store.getAll('tag').map((t) => t.name)).toEqual(['ValidTag']);
+    expect(env.fetchLog.filter((f) => f.url === '/api/records/batch').length).toBeGreaterThan(0);
+  });
+
+  test('mobile-width mapping and preview cards remain usable with six mapping fields and scrollable tables', async () => {
+    const env = await createEnv({ width: 390, hash: '#/import' });
+    await uploadCsv(env, BUUJAI_CSV);
+    expect(env.$('#map-comment')).toBeTruthy();
+    expect(env.$('#map-tags')).toBeTruthy();
+    expect(env.$('#import-mapping-card .row.g-3').children.length).toBe(6);
+    env.click(env.$('#to-preview'));
+    await env.waitFor(() => env.$('#import-preview-table-card'), { label: 'preview at phone width' });
+    const card = env.$('#import-preview-table-card');
+    expect(card.querySelector('.table-responsive')).toBeTruthy();
+    expect(card.querySelector('table.preview-table').classList.contains('app-stack-table')).toBe(false);
+    expect(card.querySelector('.table-responsive').classList.contains('app-stack-responsive')).toBe(false);
   });
 });

@@ -220,6 +220,8 @@ define([
       { field: 'title', optional: false },
       { field: 'amount', optional: false },
       { field: 'sign', optional: true },
+      { field: 'comment', optional: true },
+      { field: 'tags', optional: true },
     ].forEach(function (def) {
       var select = step.querySelector('#map-' + def.field);
       if (!select) return;
@@ -243,7 +245,7 @@ define([
   }
 
   function defaultOptions(structure) {
-    var mapping = structure.suggestedMapping || { date: 0, title: 1, amount: 2, sign: null };
+    var mapping = structure.suggestedMapping || { date: 0, title: 1, amount: 2, sign: null, comment: null, tags: null };
     return {
       currency: accountSettings.get().currency,
       delimiter: structure.delimiter,
@@ -253,6 +255,8 @@ define([
         title: mapping.title === undefined ? null : mapping.title,
         amount: mapping.amount === undefined ? null : mapping.amount,
         sign: mapping.sign === undefined ? null : mapping.sign,
+        comment: mapping.comment === undefined ? null : mapping.comment,
+        tags: mapping.tags === undefined ? null : mapping.tags,
       },
       dateFormat: structure.detectedDateFormat || 'auto',
       decimalFormat: structure.detectedDecimalFormat || 'auto',
@@ -325,6 +329,8 @@ define([
       { field: 'title', label: 'Title column', optional: false, value: options.mapping.title },
       { field: 'amount', label: 'Amount column', optional: false, value: options.mapping.amount },
       { field: 'sign', label: 'Sign column (optional)', optional: true, value: options.mapping.sign },
+      { field: 'comment', label: 'Comment column (optional)', optional: true, value: options.mapping.comment },
+      { field: 'tags', label: 'Tags column (optional)', optional: true, value: options.mapping.tags },
     ].map(function (field) {
       return {
         field: field.field,
@@ -369,27 +375,34 @@ define([
   function tagLookups() {
     var byId = new Map();
     var byName = new Map();
+    var byNameLower = new Map();
     store.getAll('tag').forEach(function (tag) {
       byId.set(tag.id, tag);
       byName.set(tag.name, tag);
+      byNameLower.set(String(tag.name).trim().toLowerCase(), tag);
     });
-    return { byId: byId, byName: byName };
+    return { byId: byId, byName: byName, byNameLower: byNameLower };
   }
 
   function previewTags(row, lookups) {
-    if (Array.isArray(row.tagIds) && row.tagIds.length > 0) {
-      return row.tagIds.map(function (id) {
-        var tag = lookups.byId.get(id);
-        return {
-          name: tag ? tag.name : String(id),
-          color: tag ? tag.color : DEFAULT_TAG_COLOR,
-        };
-      });
-    }
-    return (row.tags || []).map(function (name) {
-      var tag = lookups.byName.get(name);
-      return { name: String(name), color: tag ? tag.color : DEFAULT_TAG_COLOR };
+    var out = [];
+    var seen = new Set();
+    (row.tagIds || []).forEach(function (id) {
+      var tag = lookups.byId.get(id);
+      var name = tag ? tag.name : String(id);
+      var key = String(name).trim().toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ name: name, color: tag ? tag.color : DEFAULT_TAG_COLOR });
     });
+    (row.tags || []).forEach(function (name) {
+      var key = String(name).trim().toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      var tag = lookups.byNameLower.get(key);
+      out.push({ name: String(name), color: tag ? tag.color : DEFAULT_TAG_COLOR });
+    });
+    return out;
   }
 
   function previewViewModel() {
@@ -412,6 +425,7 @@ define([
         statusClass: row.status === 'ok' ? 'success' : row.status === 'duplicate' ? 'warning' : 'danger',
         occurredOn: row.occurredOn,
         title: row.title,
+        comment: row.comment || '',
         amountDisplay:
           row.amountMinor !== undefined && row.amountMinor !== null
             ? format.formatMinor(row.amountMinor, currency)
@@ -512,7 +526,17 @@ define([
       select.addEventListener('change', function () {
         if (state.busy) return;
         var field = select.getAttribute('data-field');
-        state.options.mapping[field] = select.value === '' ? null : parseInt(select.value, 10);
+        var value = select.value;
+        state.options.mapping[field] = value === '' ? null : parseInt(value, 10);
+        Array.prototype.forEach.call(select.querySelectorAll('option'), function (option) {
+          var selected = option.value === value;
+          option.selected = selected;
+          if (selected) {
+            if (!option.hasAttribute('selected')) option.setAttribute('selected', 'selected');
+          } else if (option.hasAttribute('selected')) {
+            option.removeAttribute('selected');
+          }
+        });
         state.scrubbedContent = null;
         state.error = null;
         renderAlert();
@@ -566,14 +590,21 @@ define([
   function buildContext() {
     var tagRules = store.getAll('tag_rule');
     var tagNames = new Map();
+    var existingTagNames = new Set();
     store.getAll('tag').forEach(function (tag) {
       tagNames.set(tag.id, tag.name);
+      existingTagNames.add(String(tag.name).trim().toLowerCase());
     });
     var existingFingerprints = new Set();
     store.getAll('transaction').forEach(function (tx) {
       if (tx.fingerprint) existingFingerprints.add(tx.fingerprint);
     });
-    return { existingFingerprints: existingFingerprints, rules: tagRules, tagNames: tagNames };
+    return {
+      existingFingerprints: existingFingerprints,
+      rules: tagRules,
+      tagNames: tagNames,
+      existingTagNames: existingTagNames,
+    };
   }
 
   function handleFile(file, refs) {
@@ -672,20 +703,64 @@ define([
         var now = new Date().toISOString();
         var batchId = crypto.generateRecordId();
         var tagMap = {};
+        var nameKeyToId = new Map();
         store.getAll('tag').forEach(function (tag) {
           tagMap[tag.id] = tag;
+          nameKeyToId.set(String(tag.name).trim().toLowerCase(), tag.id);
         });
         var tagCounts = {};
         var untagged = 0;
         var puts = [];
 
+        // Create missing tags from mapped tag names on insertable rows only.
         insertable.forEach(function (row) {
-          var assignments = (row.tagIds || []).map(function (tagId) {
-            return { tagId: tagId, source: 'rule', createdAt: now };
+          (row.importedTagNames || []).forEach(function (rawName) {
+            var name = String(rawName == null ? '' : rawName).trim();
+            if (name === '') return;
+            var key = name.toLowerCase();
+            if (nameKeyToId.has(key)) return;
+            var tagId = crypto.generateRecordId();
+            nameKeyToId.set(key, tagId);
+            tagMap[tagId] = { id: tagId, name: name, color: DEFAULT_TAG_COLOR };
+            puts.push({
+              id: tagId,
+              kind: 'tag',
+              payload: {
+                v: upgrades.CURRENT_RECORD_VERSION,
+                kind: 'tag',
+                name: name,
+                color: DEFAULT_TAG_COLOR,
+                createdAt: now,
+              },
+            });
+          });
+        });
+
+        insertable.forEach(function (row) {
+          var ruleIds = Array.isArray(row.tagIds) ? row.tagIds : [];
+          var mappedIds = [];
+          (row.importedTagNames || []).forEach(function (rawName) {
+            var key = String(rawName == null ? '' : rawName).trim().toLowerCase();
+            var tagId = nameKeyToId.get(key);
+            if (tagId && mappedIds.indexOf(tagId) === -1) mappedIds.push(tagId);
+          });
+          var mappedSet = new Set(mappedIds);
+          var assignments = [];
+          var assignedIds = new Set();
+          ruleIds.forEach(function (tagId) {
+            if (assignedIds.has(tagId) || mappedSet.has(tagId)) return;
+            assignedIds.add(tagId);
+            assignments.push({ tagId: tagId, source: 'rule', createdAt: now });
+          });
+          mappedIds.forEach(function (tagId) {
+            if (assignedIds.has(tagId)) return;
+            assignedIds.add(tagId);
+            assignments.push({ tagId: tagId, source: 'manual', createdAt: now });
           });
           if (assignments.length === 0) untagged++;
-          (row.tagIds || []).forEach(function (tagId) {
-            var name = tagMap[tagId] ? tagMap[tagId].name : String(tagId);
+          assignments.forEach(function (assignment) {
+            var tag = tagMap[assignment.tagId];
+            var name = tag ? tag.name : String(assignment.tagId);
             tagCounts[name] = (tagCounts[name] || 0) + 1;
           });
           puts.push({
@@ -698,7 +773,7 @@ define([
               title: row.title,
               amountMinor: row.amountMinor,
               currency: row.currency || importUtil.DEFAULT_CURRENCY,
-              comment: '',
+              comment: row.comment || '',
               fingerprint: row.fingerprint,
               source: 'csv',
               importBatchId: batchId,

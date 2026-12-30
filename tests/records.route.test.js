@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import path from 'node:path';
 import { openDatabase } from '../src/server/db/index.js';
 import { createFetchHandler } from '../src/server/index.js';
 import {
@@ -6,6 +7,16 @@ import {
   MAX_TOTAL_RECORDS,
 } from '../src/server/routes/records.js';
 import { seedAuth } from './helpers/auth.js';
+import { createAmdLoader } from './browser/amd.js';
+
+const ROOT = path.resolve(import.meta.dir, '..');
+const clientLoader = createAmdLoader({
+  jsDir: path.join(ROOT, 'src/client/js'),
+  templatesDir: path.join(ROOT, 'src/client/templates'),
+  handlebars: null,
+});
+const clientCrypto = clientLoader.load('util/crypto');
+const dataTransfer = clientLoader.load('util/data-transfer');
 
 function setup(options = {}) {
   const db = openDatabase(':memory:');
@@ -253,6 +264,123 @@ describe('encrypted records API', () => {
     ]) {
       const res = await req(call[0], call[1], call[2], { cookie });
       expect(res.status, call[1]).toBe(404);
+    }
+  });
+
+  test('043 imported backup batch stores only encrypted envelopes and decrypts to the original records', async () => {
+    const { db, auth, req } = setup();
+    const cookie = auth.cookie;
+    const plaintext = {
+      title: 'Secret Title 043',
+      comment: 'Secret Comment 043',
+      tag: 'SecretTag043',
+      rulePattern: 'SecretPattern043',
+      redactionPattern: 'SecretRedactionPattern043',
+      replacement: '[SecretReplacement043]',
+      filename: 'secret-backup-file.json',
+    };
+    const backup = {
+      format: 'buujai-backup',
+      version: 1,
+      exportedAt: '2026-12-29T10:00:00.000Z',
+      tags: [{ id: 'backup-tag-1', name: plaintext.tag, color: '#198754' }],
+      tagRules: [
+        {
+          tagId: 'backup-tag-1',
+          match: 'contains',
+          pattern: plaintext.rulePattern,
+          flags: null,
+          caseSensitive: false,
+          priority: 100,
+          enabled: true,
+        },
+      ],
+      redactionRules: [
+        {
+          position: 0,
+          match: 'contains',
+          pattern: plaintext.redactionPattern,
+          caseSensitive: false,
+          flags: null,
+          replacement: plaintext.replacement,
+        },
+      ],
+      transactions: [
+        {
+          occurredOn: '2026-03-01',
+          title: plaintext.title,
+          amountMinor: -4210,
+          comment: plaintext.comment,
+          tags: ['backup-tag-1'],
+        },
+      ],
+    };
+    const plan = await dataTransfer.planBackupImport(backup, {
+      existingTags: [],
+      existingTagRules: [],
+      existingRedactionRules: [],
+      currency: 'CAD',
+      now: '2026-12-29T10:00:00.000Z',
+      filename: plaintext.filename,
+      byteSize: 123,
+      encoding: 'utf-8',
+    });
+    expect(plan.canImport).toBe(true);
+    expect(plan.puts.map((p) => p.kind).sort()).toEqual(
+      ['import_batch', 'redaction_rule', 'tag', 'tag_rule', 'transaction'].sort()
+    );
+
+    const rawKey = new Uint8Array(32).fill(7);
+    const key = await globalThis.crypto.subtle.importKey(
+      'raw',
+      rawKey,
+      { name: 'AES-GCM' },
+      false,
+      ['encrypt', 'decrypt']
+    );
+    const envelopes = [];
+    for (const put of plan.puts) {
+      const env = await clientCrypto.encryptRecord(put.id, put.payload, key);
+      envelopes.push({ id: put.id, iv: env.iv, ciphertext: env.ciphertext });
+    }
+    const batchBody = JSON.stringify({ puts: envelopes, deletes: [] });
+    for (const value of Object.values(plaintext)) {
+      expect(batchBody).not.toContain(value);
+    }
+
+    const logged = [];
+    const originalLog = console.log;
+    const originalError = console.error;
+    console.log = (...args) => logged.push(args.map(String).join(' '));
+    console.error = (...args) => logged.push(args.map(String).join(' '));
+    let res;
+    let responseText;
+    try {
+      res = await req('POST', '/api/records/batch', batchBody, { cookie });
+      responseText = JSON.stringify(await body(res));
+    } finally {
+      console.log = originalLog;
+      console.error = originalError;
+    }
+    expect(res.status).toBe(200);
+    expect(JSON.parse(responseText).data).toEqual({ put: plan.puts.length, deleted: 0 });
+    expect(responseText).not.toContain(plaintext.title);
+    expect(logged.join('\n')).not.toContain(plaintext.title);
+    expect(logged.join('\n')).not.toContain(plaintext.filename);
+
+    const rows = db.query('SELECT * FROM encrypted_records ORDER BY id').all();
+    expect(rows).toHaveLength(plan.puts.length);
+    const dbDump = JSON.stringify(rows);
+    for (const value of Object.values(plaintext)) {
+      expect(dbDump).not.toContain(value);
+    }
+    for (const row of rows) {
+      expect(Object.keys(row).sort()).toEqual(
+        ['ciphertext', 'id', 'iv', 'updated_at', 'user_id'].sort()
+      );
+      const decrypted = await clientCrypto.decryptRecord(row.id, row, key);
+      const original = plan.puts.find((p) => p.id === row.id);
+      expect(decrypted).toEqual(original.payload);
     }
   });
 

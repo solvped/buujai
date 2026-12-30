@@ -230,10 +230,23 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     await waitRow(env, a);
     await waitRow(env, b);
 
+    const exportButton = env.$('#export-csv-button');
     const tagButton = env.$('#bulk-tag-button');
     const deleteButton = env.$('#bulk-delete-button');
     const toolbar = tagButton.closest('.app-toolbar');
     expect(toolbar.contains(deleteButton)).toBe(true);
+    expect(toolbar.contains(exportButton)).toBe(false);
+    const toolsCard = exportButton.closest('#transactions-tools-card');
+    expect(toolsCard).toBeTruthy();
+    expect(toolsCard.classList.contains('app-filter-card')).toBe(true);
+    expect(toolsCard.querySelector('.app-filter-context').textContent.trim()).toBe(
+      'Transactions tools'
+    );
+    expect(toolsCard.querySelector('.app-toolbar')).toBe(exportButton.closest('.app-toolbar'));
+    expect(toolsCard.querySelector('.app-filter-context').compareDocumentPosition(exportButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toolsCard.textContent).not.toContain('Export all transactions as CSV');
+    expect(exportButton.textContent.trim()).toBe('Export CSV');
+    expect(exportButton.className).toBe('btn btn-outline-secondary app-pill');
     expect(tagButton.compareDocumentPosition(deleteButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(tagButton.classList.contains('btn-sm')).toBe(true);
     expect(deleteButton.classList.contains('btn-sm')).toBe(true);

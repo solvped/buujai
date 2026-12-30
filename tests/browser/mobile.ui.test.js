@@ -1523,3 +1523,56 @@ describe('042 phone inner-scroll shell', () => {
     expect(windowCalls).toEqual([]);
   });
 });
+
+describe('043 mobile toolbar, import mapping and backup modal', () => {
+  test('phone transactions toolbar wraps export with bulk actions and backup modal is full-screen scrollable', async () => {
+    const db = openDatabase(':memory:');
+    await seedTransaction(db, { occurredOn: YEAR + '-03-05', title: 'Phone export', amountMinor: -4210 });
+    const env = await createEnv({ width: 390, hash: '#/transactions', db });
+    await env.waitFor(() => env.$('tr[data-transaction-id]'), { label: 'phone transactions row' });
+    const toolsCard = env.$('#transactions-tools-card');
+    expect(toolsCard).toBeTruthy();
+    expect(toolsCard.classList.contains('app-filter-card')).toBe(true);
+    expect(toolsCard.querySelector('.app-filter-context').textContent.trim()).toBe(
+      'Transactions tools'
+    );
+    expect(toolsCard.textContent).not.toContain('Export all transactions as CSV');
+    const toolsToolbar = toolsCard.querySelector('.app-toolbar');
+    expect(toolsToolbar).toBeTruthy();
+    expect(toolsToolbar.querySelector('#export-csv-button')).toBeTruthy();
+    expect(toolsToolbar.querySelector('#export-csv-button').className).toBe(
+      'btn btn-outline-secondary app-pill'
+    );
+    const allToolbar = env.$('#bulk-tag-button').closest('.app-toolbar');
+    expect(allToolbar.querySelector('#bulk-delete-button')).toBeTruthy();
+    expect(allToolbar.querySelector('#export-csv-button')).toBeNull();
+    env.click(toolsToolbar.querySelector('#export-csv-button'));
+    const confirmModal = await env.waitFor(() => env.$('#export-confirm-modal'), {
+      label: 'phone export confirm modal',
+    });
+    const confirmDialog = confirmModal.querySelector('.modal-dialog');
+    expect(confirmDialog.className).toContain('modal-fullscreen-sm-down');
+    expect(confirmDialog.className).toContain('modal-dialog-scrollable');
+    expect(confirmModal.querySelector('.modal-footer #export-confirm-submit')).toBeTruthy();
+    env.click(confirmModal.querySelector('#export-confirm-cancel'));
+    await env.waitFor(() => env.$('#export-confirm-modal') === null, {
+      label: 'phone export confirm closed',
+    });
+
+    await env.goto('#/settings');
+    await env.waitFor(() => env.$('#import-backup-button'), { label: 'phone settings data card' });
+    env.click(env.$('#import-backup-button'));
+    const modalEl = await env.waitFor(() => env.$('#backup-import-modal'), {
+      label: 'phone backup import modal',
+    });
+    const dialog = modalEl.querySelector('.modal-dialog');
+    expect(dialog.className).toContain('modal-fullscreen-sm-down');
+    expect(dialog.className).toContain('modal-dialog-scrollable');
+    expect(dialog.className).toContain('app-modal-wide');
+    expect(modalEl.querySelector('.modal-footer #backup-import-confirm')).toBeTruthy();
+    const preview = modalEl.querySelector('#backup-import-preview-table');
+    expect(preview.classList.contains('table-responsive')).toBe(true);
+    env.click(modalEl.querySelector('#backup-import-cancel'));
+    await env.waitFor(() => env.$('#backup-import-modal') === null, { label: 'phone modal closed' });
+  });
+});

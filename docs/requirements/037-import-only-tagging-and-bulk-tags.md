@@ -14,6 +14,12 @@
 > longer re-evaluates rules; bulk tag modal), `009` (scrub no longer
 > re-evaluates rules), `013` (bench scenario `domain.tagRules.diff` replaced),
 > `020` (reapply dialog removed), `AGENTS.md`, `docs/style-guide.md`.
+> Revised by `043-data-export-import.md` — `#/import` gains optional Comment and
+> Tags column mapping and creates missing tags; enabled tagging rules still
+> always run and mapped tags are added as manual assignments beside rule tags
+> (manual wins when the same tag matches both). Settings JSON backup import
+> restores explicit tags/rules without evaluating rules; rules still run only
+> during `#/import` and never re-apply to existing transactions.
 
 ## Summary & motivation
 

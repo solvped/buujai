@@ -25,6 +25,10 @@
 > - `017` — the `account_settings` record `v` is the current
 >   `RECORD_FORMAT_VERSION` (`2`), not a literal `1`.
 >
+> Revised by `043-data-export-import.md` — transactions CSV export and the
+> `#/import` wizard's optional Comment column carry comments; JSON backup
+> export/import preserves comments. Redaction still processes titles only.
+>
 > Decisions taken for this draft:
 > - One optional free-text comment per transaction (not a threaded list of
 >   comments). The field is stored on the transaction record itself so it is

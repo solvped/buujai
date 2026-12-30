@@ -2,7 +2,7 @@
   <td>{{this.record}}</td>
   <td><span class="badge bg-{{this.statusClass}}">{{this.status}}</span></td>
   <td>{{#if this.occurredOn}}{{this.occurredOn}}{{else}}<span class="text-muted">&mdash;</span>{{/if}}</td>
-  <td>{{#if this.title}}{{this.title}}{{else}}<span class="text-muted">&mdash;</span>{{/if}}</td>
+  <td>{{#if this.title}}{{this.title}}{{else}}<span class="text-muted">&mdash;</span>{{/if}}{{#if this.comment}}<div class="app-transaction-comment">{{this.comment}}</div>{{/if}}</td>
   <td class="text-end">{{#if this.amountDisplay}}{{this.amountDisplay}}{{else}}<span class="text-muted">&mdash;</span>{{/if}}</td>
   <td>
     {{#each this.tags}}{{> tag-chip}}{{/each}}

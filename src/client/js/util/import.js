@@ -31,6 +31,12 @@ const PREVIEW_PAGE_SIZE_MAX = 200;
 const DEFAULT_CURRENCY = 'CAD';
 /** Backwards-compatible alias for the default import currency. */
 const CURRENCY = DEFAULT_CURRENCY;
+/** Separator between tag names in a CSV Tags cell. */
+const TAG_SEPARATOR = ';';
+/** Maximum stored comment length (after normalization). */
+const MAX_COMMENT_LENGTH = 2000;
+/** Maximum imported tag-name length. */
+const MAX_TAG_NAME_LENGTH = 64;
 
 /** Allowed date format identifiers. */
 const DATE_FORMATS = [
@@ -452,6 +458,100 @@ function parseAmount(cell, decimalFormat = 'auto', decimals = 2) {
 }
 
 // ---------------------------------------------------------------------------
+// comments & tag cells (043)
+// ---------------------------------------------------------------------------
+
+/**
+ * Normalise a comment: CRLF/CR line endings become LF, then trim outer
+ * whitespace. Internal whitespace and line breaks are preserved.
+ * @param {unknown} value
+ * @returns {string}
+ */
+function normalizeComment(value) {
+  return String(value == null ? '' : value)
+    .replace(/\r\n?/g, '\n')
+    .trim();
+}
+
+/**
+ * Escape a tag name for a CSV Tags cell: backslash becomes `\\` and semicolon
+ * becomes `\;`.
+ * @param {unknown} name
+ * @returns {string}
+ */
+function escapeTagName(name) {
+  return String(name == null ? '' : name)
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;');
+}
+
+/**
+ * Parse a CSV Tags cell into tag names. Splits on unescaped `;`, unescapes
+ * `\\` and `\;` (other backslashes stay literal), trims, drops empty names and
+ * collapses case-insensitive duplicates (first wins). Names must be at most
+ * `MAX_TAG_NAME_LENGTH` characters.
+ * @param {unknown} cell
+ * @returns {{ names: string[] } | { error: { field: string, code: string, message: string } }}
+ */
+function parseTagsCell(cell) {
+  const raw = String(cell == null ? '' : cell);
+  /** @type {string[]} */
+  const parts = [];
+  let current = '';
+  let i = 0;
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === '\\' && i + 1 < raw.length) {
+      const next = raw[i + 1];
+      if (next === '\\') {
+        current += '\\';
+        i += 2;
+        continue;
+      }
+      if (next === ';') {
+        current += ';';
+        i += 2;
+        continue;
+      }
+      current += '\\';
+      i += 1;
+      continue;
+    }
+    if (ch === TAG_SEPARATOR) {
+      parts.push(current);
+      current = '';
+      i += 1;
+      continue;
+    }
+    current += ch;
+    i += 1;
+  }
+  parts.push(current);
+
+  /** @type {string[]} */
+  const names = [];
+  const seen = new Set();
+  for (const part of parts) {
+    const name = part.trim();
+    if (name === '') continue;
+    if (name.length > MAX_TAG_NAME_LENGTH) {
+      return {
+        error: {
+          field: 'tags',
+          code: 'INVALID_TAGS',
+          message: `tag name is ${name.length} characters long (max ${MAX_TAG_NAME_LENGTH})`,
+        },
+      };
+    }
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+  }
+  return { names };
+}
+
+// ---------------------------------------------------------------------------
 // header & mapping suggestions
 // ---------------------------------------------------------------------------
 
@@ -472,6 +572,8 @@ const FIELD_SYNONYMS = {
   ],
   amount: ['amount', 'betrag', 'value', 'umsatz', 'debit', 'credit', 'summe', 'montant', 'importe', 'total'],
   sign: ['sign', 'soll', 'haben', 'richtung', 'direction', 'typ', 'type'],
+  comment: ['comment', 'comments', 'note', 'notes'],
+  tags: ['tags', 'tag', 'labels', 'label'],
 };
 
 /**
@@ -480,7 +582,14 @@ const FIELD_SYNONYMS = {
  * @returns {number}
  */
 function countSynonymMatches(cells) {
-  const all = [...FIELD_SYNONYMS.date, ...FIELD_SYNONYMS.title, ...FIELD_SYNONYMS.amount, ...FIELD_SYNONYMS.sign];
+  const all = [
+    ...FIELD_SYNONYMS.date,
+    ...FIELD_SYNONYMS.title,
+    ...FIELD_SYNONYMS.amount,
+    ...FIELD_SYNONYMS.sign,
+    ...FIELD_SYNONYMS.comment,
+    ...FIELD_SYNONYMS.tags,
+  ];
   const set = new Set(all);
   let count = 0;
   for (const cell of cells) {
@@ -571,11 +680,11 @@ function inferColumns(records, headerRow, columnCount) {
 }
 
 /**
- * Suggest a column mapping for the required fields.
+ * Suggest a column mapping for the required and optional fields.
  * @param {string[][]} records
  * @param {number|null} headerRow
  * @param {number} columnCount
- * @returns {{ date: number|null, title: number|null, amount: number|null, sign: number|null }}
+ * @returns {{ date: number|null, title: number|null, amount: number|null, sign: number|null, comment: number|null, tags: number|null }}
  */
 function suggestMapping(records, headerRow, columnCount) {
   if (headerRow) {
@@ -584,13 +693,15 @@ function suggestMapping(records, headerRow, columnCount) {
     let title = findColumn(header, FIELD_SYNONYMS.title);
     let amount = findColumn(header, FIELD_SYNONYMS.amount);
     const sign = findColumn(header, FIELD_SYNONYMS.sign);
+    const comment = findColumn(header, FIELD_SYNONYMS.comment);
+    const tags = findColumn(header, FIELD_SYNONYMS.tags);
     if (date === null || title === null || amount === null) {
       const inferred = inferColumns(records, headerRow, columnCount);
       if (date === null && inferred.date !== null) date = inferred.date;
       if (title === null && inferred.title !== null) title = inferred.title;
       if (amount === null && inferred.amount !== null) amount = inferred.amount;
     }
-    return { date, title, amount, sign };
+    return { date, title, amount, sign, comment, tags };
   }
 
   // no header: infer from the first few data records by content type
@@ -600,6 +711,8 @@ function suggestMapping(records, headerRow, columnCount) {
     title: inferred.title ?? 1,
     amount: inferred.amount ?? 2,
     sign: null,
+    comment: null,
+    tags: null,
   };
 }
 
@@ -774,11 +887,11 @@ function resolveColumnCount(text, options = {}) {
  * Parse and validate every data record of a file.
  * @param {string} text
  * @param {object} options - resolved options (see §Shared options)
- * @param {{existingFingerprints?: Set<string>, rules?: Array<object>, tagNames?: Map<number,string>}} [context]
+ * @param {{existingFingerprints?: Set<string>, rules?: Array<object>, tagNames?: Map<number,string>, existingTagNames?: Iterable<string>}} [context]
  * @returns {{ rows: object[], summary: object, warnings: object[], columnCount: number, dateFormat: string, delimiter: string, ignoredBeforeHeader: number }}
  */
 async function buildRows(text, options, context = {}) {
-  const { existingFingerprints = new Set(), rules = [], tagNames = new Map() } = context;
+  const { existingFingerprints = new Set(), rules = [], tagNames = new Map(), existingTagNames = null } = context;
 
   const delimiter = options.delimiter || detectDelimiter(text).delimiter;
   const { records, warnings: parseWarnings } = parse(text, { delimiter });
@@ -792,6 +905,19 @@ async function buildRows(text, options, context = {}) {
   const columnCount = computeColumnCount(records);
   const modalColumnCount = modalValue(records.map((r) => r.length));
   const mapping = options.mapping || {};
+  const commentColumn =
+    Number.isInteger(mapping.comment) && mapping.comment >= 0 && mapping.comment < columnCount
+      ? mapping.comment
+      : null;
+  const tagsColumn =
+    Number.isInteger(mapping.tags) && mapping.tags >= 0 && mapping.tags < columnCount
+      ? mapping.tags
+      : null;
+  const existingNames = new Set();
+  if (existingTagNames) {
+    for (const name of existingTagNames) existingNames.add(String(name == null ? '' : name).trim().toLowerCase());
+  }
+  for (const name of tagNames.values()) existingNames.add(String(name == null ? '' : name).trim().toLowerCase());
   const dateFormatOpt = options.dateFormat || 'auto';
   const decimalFormat = options.decimalFormat || 'auto';
   const amountSign = options.amountSign || 'as-is';
@@ -895,6 +1021,24 @@ async function buildRows(text, options, context = {}) {
       }
     }
 
+    let comment = '';
+    let importedTagNames = [];
+    if (commentColumn !== null) {
+      comment = normalizeComment(cells[commentColumn]);
+      if (comment.length > MAX_COMMENT_LENGTH) {
+        errors.push({
+          field: 'comment',
+          code: 'COMMENT_TOO_LONG',
+          message: `comment is more than ${MAX_COMMENT_LENGTH} characters long`,
+        });
+      }
+    }
+    if (tagsColumn !== null) {
+      const parsedTags = parseTagsCell(cells[tagsColumn]);
+      if (parsedTags.error) errors.push(parsedTags.error);
+      else importedTagNames = parsedTags.names;
+    }
+
     let status = 'error';
     let rowFingerprint = null;
     let tagIds = [];
@@ -923,10 +1067,17 @@ async function buildRows(text, options, context = {}) {
         tagIds = [...ids];
         tags = tagIds.map((id) => tagNames.get(id)).filter((name) => name !== undefined);
       }
+      const seenPreview = new Set(tags.map((name) => String(name).trim().toLowerCase()));
+      for (const name of importedTagNames) {
+        const key = name.trim().toLowerCase();
+        if (seenPreview.has(key)) continue;
+        seenPreview.add(key);
+        tags.push(name);
+      }
     }
 
     /** @type {Record<string, unknown>} */
-    const row = { record, status, raw: cells, tags, errors };
+    const row = { record, status, raw: cells, tags, errors, comment, importedTagNames };
     if (!dateRes.error) row.occurredOn = dateRes.iso;
     if (title !== '') row.title = title;
     if (amountMinor !== null) {
@@ -994,6 +1145,22 @@ async function buildRows(text, options, context = {}) {
       count: raggedCount,
     });
   }
+  const importDuplicates = options.duplicates === 'import';
+  const newTagNames = new Set();
+  for (const row of rows) {
+    if (row.status !== 'ok' && !(importDuplicates && row.status === 'duplicate')) continue;
+    for (const name of row.importedTagNames || []) {
+      const key = name.trim().toLowerCase();
+      if (key !== '' && !existingNames.has(key)) newTagNames.add(key);
+    }
+  }
+  if (newTagNames.size > 0) {
+    warnings.push({
+      code: 'NEW_TAGS',
+      message: `${newTagNames.size} new tag(s) will be created on import`,
+      count: newTagNames.size,
+    });
+  }
 
   return {
     rows,
@@ -1014,6 +1181,9 @@ async function buildRows(text, options, context = {}) {
     PREVIEW_PAGE_SIZE_MAX,
     CURRENCY,
     DEFAULT_CURRENCY,
+    TAG_SEPARATOR,
+    MAX_COMMENT_LENGTH,
+    MAX_TAG_NAME_LENGTH,
     DATE_FORMATS,
     DEFAULT_SIGN_VALUES,
     parseDate,
@@ -1021,7 +1191,11 @@ async function buildRows(text, options, context = {}) {
     toMinorUnits,
     detectDecimalFormat,
     parseAmount,
+    suggestMapping,
     detectStructure,
+    normalizeComment,
+    escapeTagName,
+    parseTagsCell,
     normalizeTitle,
     fingerprint,
     compileRules,

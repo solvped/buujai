@@ -1973,7 +1973,8 @@ describe('016 report live updates — persistent shell & in-place updates', () =
 
     await env.goto('#/transactions');
     await env.waitFor(() => env.$('#bulk-delete-button'), { label: 'transactions view' });
-    expect(env.$('.app-card.app-filter-card')).toBeNull();
+    expect(env.$('#report-context')).toBeNull();
+    expect(env.$('#report-year')).toBeNull();
     expect(env.$('#reports-content')).toBeNull();
     expect(bar.destroyed).toBe(true);
     expect(doughnut.destroyed).toBe(true);
