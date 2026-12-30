@@ -448,7 +448,7 @@ define([
     state.appliedHash = target;
     refreshRangeErrorState();
     syncFilterControls();
-    load();
+    void load();
   }
 
   function listParams() {
@@ -703,7 +703,7 @@ define([
         state.appliedHash = target;
         pushHash(target);
         syncFilterControls();
-        load();
+        void load();
       });
     }
   }
@@ -721,7 +721,7 @@ define([
     state.appliedHash = target;
     pushHash(target);
     syncFilterControls();
-    load();
+    void load();
   }
 
   function parseFilterDate(raw) {
@@ -764,7 +764,7 @@ define([
     var target = canonicalHash(state.filters);
     state.appliedHash = target;
     replaceHash(target);
-    load();
+    void load();
   }
 
   function isModalOpen() {
@@ -838,10 +838,10 @@ define([
               state.selected = new Set();
               state.selectionAnchorId = null;
             }
-            load();
+            void load();
           },
           reload: function () {
-            load();
+            void load();
           },
         });
       });

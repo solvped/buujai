@@ -636,6 +636,9 @@ define([
                 toast.show('This device was forgotten');
               }
               window.location.hash = '#/login';
+            })
+            .catch(function () {
+              /* login redirect handles the completed cleanup */
             });
         }
 
