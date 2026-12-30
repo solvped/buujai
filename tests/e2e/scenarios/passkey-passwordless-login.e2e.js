@@ -79,7 +79,7 @@ export default {
     await ctx.waitFor(page.locator('#report-context'), 'report view after setup', { timeout: 15000 });
 
     await page.evaluate(() => {
-      window.location.hash = '#/settings';
+      window.location.hash = '#/settings/security';
     });
     await ctx.waitFor(page.locator('#passkeys-card'), 'passkeys card', { timeout: 15000 });
     await ctx.waitFor(page.locator('#add-passkey-button'), 'add passkey button', { timeout: 10000 });
@@ -201,7 +201,7 @@ export default {
 
     // Forget device and reload -> passkey login asks for local vault unlock.
     await page.evaluate(() => {
-      window.location.hash = '#/settings';
+      window.location.hash = '#/settings/security';
     });
     await ctx.waitFor(page.locator('#forget-device-button'), 'forget device button', { timeout: 15000 });
     await ctx.waitFor(

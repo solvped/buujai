@@ -177,7 +177,7 @@ export default {
     assert.equal(await page.locator('#login-form').count(), 0, 'remembered password-only login leaves login');
 
     await page.evaluate(() => {
-      window.location.hash = '#/settings';
+      window.location.hash = '#/settings/security';
     });
     await ctx.waitFor(page.locator('#settings-view'), 'settings view', { timeout: 15000 });
     await ctx.waitFor(

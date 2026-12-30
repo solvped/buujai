@@ -57,7 +57,7 @@ export default {
 
     // Opt in to the first passkey from Settings.
     await page.evaluate(() => {
-      window.location.hash = '#/settings';
+      window.location.hash = '#/settings/security';
     });
     await ctx.waitFor(page.locator('#add-passkey-button'), 'add passkey button', { timeout: 15000 });
     await page.click('#add-passkey-button');
@@ -96,7 +96,7 @@ export default {
 
     // Add a second passkey from the fresh recovery session (grant satisfies step-up).
     await page.evaluate(() => {
-      window.location.hash = '#/settings';
+      window.location.hash = '#/settings/security';
     });
     await ctx.waitFor(page.locator('#settings-view'), 'settings after recovery login', { timeout: 15000 });
     await ctx.waitFor(page.locator('#add-passkey-button'), 'add passkey button recovery', { timeout: 10000 });
@@ -158,6 +158,7 @@ export default {
         occurredOn: '2026-03-01',
         title: 'Step Up Data',
         amountMinor: -1000,
+        comment: '',
         currency: 'CAD',
         fingerprint: 'a'.repeat(64),
         source: 'csv',
@@ -168,6 +169,12 @@ export default {
       });
     });
     assert.ok(txId, 'seeded transaction id');
+    await page.evaluate(() => {
+      window.location.hash = '#/settings';
+    });
+    await ctx.waitFor(page.locator('#delete-data-button'), 'delete data button in Account', {
+      timeout: 10000,
+    });
     await page.click('#delete-data-button');
     await ctx.waitFor(page.locator('#delete-data-modal'), 'delete data modal', { timeout: 5000 });
     assert.equal(await page.locator('#delete-data-password').count(), 0, 'no password field in passkey delete-data modal');
@@ -195,6 +202,14 @@ export default {
       { timeout: 10000 }
     );
 
+    await page.evaluate(() => {
+      window.location.hash = '#/settings/security';
+    });
+    await ctx.waitFor(
+      page.locator('#regenerate-recovery-codes-button'),
+      'regenerate recovery codes button in Security',
+      { timeout: 10000 }
+    );
     // Regenerate recovery codes through the confirmation/status popup.
     await page.click('#regenerate-recovery-codes-button');
     await ctx.waitFor(page.locator('#recovery-codes-regenerate-modal'), 'regenerate popup', {

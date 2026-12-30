@@ -78,7 +78,7 @@ describe('010 frontend zero-knowledge network surface — UI acceptance', () => 
       timeout: 4000,
     });
 
-    await env.goto('#/settings');
+    await env.goto('#/settings/security');
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'settings sessions' });
     await env.goto('#/import');
     await uploadCsv(env, 'Date;Description;Amount\n2026-04-01;Hidden CSV Title;-9.99\n');

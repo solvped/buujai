@@ -17,18 +17,17 @@ export default {
     await ctx.waitFor(page.locator('#settings-view'), 'settings view visible', {
       timeout: ctx.timeout,
     });
-    await ctx.waitFor(page.locator('#sessions-card'), 'sessions card visible', {
-      timeout: ctx.timeout,
-    });
     await ctx.waitFor(page.locator('#account-settings-card'), 'account settings card visible', {
       timeout: ctx.timeout,
     });
     await ctx.waitFor(page.locator('#appearance-card'), 'appearance card visible', {
       timeout: ctx.timeout,
     });
-    await ctx.waitFor(page.locator('#sessions-table'), 'sessions table visible', {
-      timeout: ctx.timeout,
-    });
+    await ctx.waitFor(
+      () => !!document.querySelector('#sessions-card #sessions-table'),
+      'sessions table rendered in Security section',
+      { timeout: ctx.timeout }
+    );
     await ctx.waitFor(
       (userAgent) => {
         const row = document.querySelector('#sessions-table tr[data-current="true"]');

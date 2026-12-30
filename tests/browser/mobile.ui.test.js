@@ -479,7 +479,7 @@ describe('036 row action menus', () => {
 
   test('settings sessions and passkeys rows expose their actions, ids, disabled state and icons', async () => {
     const db = openDatabase(':memory:');
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$('#sessions-table tr[data-session-id]'), { label: 'session row' });
     const row = env.$('#sessions-table tr[data-session-id]');
     expect(row.querySelectorAll('.btn-group.btn-group-sm').length).toBe(1);
@@ -505,7 +505,7 @@ describe('036 row action menus', () => {
     const passkeyDb = openDatabase(':memory:');
     await seedPasskeyUser(passkeyDb, { email: 'test@example.com' });
     await ensureFixtureVault(passkeyDb, { email: 'test@example.com' });
-    const passkeyEnv = await createEnv({ hash: '#/settings', db: passkeyDb });
+    const passkeyEnv = await createEnv({ hash: '#/settings/security', db: passkeyDb });
     await passkeyEnv.waitFor(() => passkeyEnv.$('#passkeys-table tr[data-passkey-id]'), {
       label: 'passkey row',
     });
@@ -614,7 +614,7 @@ describe('036 stacked tables on phone', () => {
     const passkeyDb = openDatabase(':memory:');
     await seedPasskeyUser(passkeyDb, { email: 'test@example.com' });
     await ensureFixtureVault(passkeyDb, { email: 'test@example.com' });
-    const settingsEnv = await createEnv({ width: 390, hash: '#/settings', db: passkeyDb });
+    const settingsEnv = await createEnv({ width: 390, hash: '#/settings/security', db: passkeyDb });
     await settingsEnv.waitFor(
       () => settingsEnv.$('#sessions-table tr[data-session-id]') && settingsEnv.$('#passkeys-table tr[data-passkey-id]'),
       { label: 'settings rows' }
@@ -707,7 +707,7 @@ describe('038 compact card details and friendly sessions', () => {
     const db = openDatabase(':memory:');
     const user = seedUser(db, { email: 'sessions@example.com' });
     const other = createSession(db, user.id, otherAgent);
-    const env = await createEnv({ width: 390, hash: '#/settings', db });
+    const env = await createEnv({ width: 390, hash: '#/settings/security', db });
     await env.waitFor(() => env.$$('#sessions-table tr[data-session-id]').length === 2, {
       label: 'two session rows',
     });

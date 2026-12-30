@@ -43,21 +43,35 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     expect(env.$$('#app-nav a.app-nav-link.active').length).toBe(0);
     expect(Array.from(env.$('#settings-view').children).map((el) => el.id)).toEqual([
       'settings-alert',
-      'sessions-card',
-      'account-settings-card',
-      'appearance-card',
-      'passkeys-card',
-      'password-card',
-      'data-card',
-      'danger-zone-card',
+      'settings-layout',
       'settings-modals',
     ]);
+    expect(Array.from(env.$('#settings-layout').children).map((el) => el.id)).toEqual([
+      'settings-subnav',
+      'settings-sections',
+    ]);
+    expect(
+      Array.from(env.$('#settings-section-account').querySelectorAll(':scope > .app-card')).map(
+        (el) => el.id
+      )
+    ).toEqual([
+      'account-details-card',
+      'account-settings-card',
+      'appearance-card',
+      'data-card',
+      'danger-zone-card',
+    ]);
+    expect(
+      Array.from(env.$('#settings-section-security').querySelectorAll(':scope > .app-card')).map(
+        (el) => el.id
+      )
+    ).toEqual(['sessions-card', 'passkeys-card', 'password-card']);
   });
 
   test('renders two active sessions with user agents, current badge, formatted dates and no token hashes', async () => {
     const db = await sessionDb();
     const other = createSession(db, 1, 'Mozilla/5.0 Other Browser');
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$$('#sessions-table tr[data-session-id]').length === 2, {
       label: 'two session rows',
       timeout: 5000,
@@ -111,7 +125,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
   });
 
   test('remembered browser enables Forget device and shows remembered status', async () => {
-    const env = await createEnv({ hash: '#/settings' });
+    const env = await createEnv({ hash: '#/settings/security' });
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'current session row' });
     expect(env.$('#forget-device-button').disabled).toBe(false);
     expect(env.$('#device-status').textContent.trim()).toBe(
@@ -123,7 +137,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
   test('non-current Sign out opens revoke modal, cancel makes no request, confirm deletes session and toasts', async () => {
     const db = await sessionDb();
     const other = createSession(db, 1, 'Mozilla/5.0 To Revoke');
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$$('#sessions-table tr[data-session-id]').length === 2, {
       label: 'session rows',
     });
@@ -161,7 +175,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
 
   test('current row Sign out logs out, clears memory/store and navigates to #/login', async () => {
     const db = await sessionDb();
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'current row' });
     const currentRow = env.$('#sessions-table tr[data-current="true"]');
     env.click(currentRow.querySelector('[data-action="signout"]'));
@@ -184,7 +198,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
 
   test('Forget device requires warning confirmation modal before any storage change', async () => {
     const db = await sessionDb();
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$('#forget-device-button') && !env.$('#forget-device-button').disabled, {
       label: 'forget device enabled',
     });
@@ -238,7 +252,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
 
   test('Settings has no recovery-kit card, download button or prompt modal', async () => {
     const db = await sessionDb();
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'settings loaded' });
     expect(env.$('#recovery-kit-card')).toBeNull();
     expect(env.$('#download-recovery-kit-button')).toBeNull();
@@ -250,22 +264,29 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     expect(env.$('#settings-view').querySelector('#recovery-kit-modal')).toBeNull();
     const order = Array.from(env.$('#settings-view').children).map((el) => el.id);
     expect(order.indexOf('recovery-kit-card')).toBe(-1);
-    expect(order).toEqual([
-      'settings-alert',
-      'sessions-card',
+    expect(order).toEqual(['settings-alert', 'settings-layout', 'settings-modals']);
+    expect(env.$('#settings-view').querySelector('#recovery-kit-card')).toBeNull();
+    expect(
+      Array.from(env.$('#settings-section-account').querySelectorAll(':scope > .app-card')).map(
+        (el) => el.id
+      )
+    ).toEqual([
+      'account-details-card',
       'account-settings-card',
       'appearance-card',
-      'passkeys-card',
-      'password-card',
       'data-card',
       'danger-zone-card',
-      'settings-modals',
     ]);
+    expect(
+      Array.from(env.$('#settings-section-security').querySelectorAll(':scope > .app-card')).map(
+        (el) => el.id
+      )
+    ).toEqual(['sessions-card', 'passkeys-card', 'password-card']);
   }, 20000);
 
   test('Forget device modal stays busy until the async forget resolves', async () => {
     const db = await sessionDb();
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$('#forget-device-button') && !env.$('#forget-device-button').disabled, {
       label: 'forget device enabled',
     });
@@ -304,7 +325,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     const db = await sessionDb();
     const other = createSession(db, 1, 'Mozilla/5.0 Remote Forgettable');
     const otherCookieToken = other.token;
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$$('#sessions-table tr[data-session-id]').length === 2, {
       label: 'two rows',
     });
@@ -368,7 +389,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     const db = await sessionDb();
     const missing = createSession(db, 1, 'Already Gone');
     const failing = createSession(db, 1, 'Server Error Browser');
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$$('#sessions-table tr[data-session-id]').length === 3, {
       label: 'three rows',
     });
@@ -422,7 +443,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     env.click(env.$('#login-submit'));
     await env.waitFor(() => env.$('#nav-user-email'), { label: 'logged in', timeout: 12000 });
     expect(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
-    await env.goto('#/settings');
+    await env.goto('#/settings/security');
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'current row' });
     expect(env.$('#forget-device-button').disabled).toBe(true);
     expect(env.$('#device-status').textContent.trim()).toBe(
@@ -467,7 +488,7 @@ describe('011 Settings view — account menu, sessions & device controls', () =>
     await env.waitFor(() => env.$('#nav-user-email'), { label: 'logged in', timeout: 12000 });
     const loginCall = env.fetchLog.find((f) => f.method === 'POST' && f.url === '/api/session/login');
     expect(JSON.parse(loginCall.body).userAgent).toBe(env.window.navigator.userAgent);
-    await env.goto('#/settings');
+    await env.goto('#/settings/security');
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'settings session row' });
     expect(env.$('tr[data-current="true"] [data-session-user-agent]').textContent).toBe(
       env.loader.load('util/browser-label').browserLabel(env.window.navigator.userAgent)

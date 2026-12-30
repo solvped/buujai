@@ -262,22 +262,43 @@ export default {
 
     await gotoHash('#/settings', '#data-card', 'settings data card');
     const cardPositions = await page.evaluate(() => {
-      const ids = Array.from(document.querySelector('#settings-view').children).map((el) => el.id);
+      const accountIds = Array.from(
+        document.querySelector('#settings-section-account').children
+      )
+        .filter((el) => el.classList.contains('app-card'))
+        .map((el) => el.id);
+      const securityIds = Array.from(
+        document.querySelector('#settings-section-security').children
+      )
+        .filter((el) => el.classList.contains('app-card'))
+        .map((el) => el.id);
       return {
-        password: ids.indexOf('password-card'),
-        data: ids.indexOf('data-card'),
-        danger: ids.indexOf('danger-zone-card'),
+        accountIds: accountIds,
+        securityIds: securityIds,
+        data: accountIds.indexOf('data-card'),
+        danger: accountIds.indexOf('danger-zone-card'),
+        password: securityIds.indexOf('password-card'),
         dataButtons: Array.from(document.querySelectorAll('#data-card button')).map((b) => b.id),
         dangerButtons: Array.from(document.querySelectorAll('#danger-zone-card button')).map(
           (b) => b.id
         ),
       };
     });
+    assert.deepEqual(
+      cardPositions.accountIds,
+      ['account-details-card', 'account-settings-card', 'appearance-card', 'data-card', 'danger-zone-card'],
+      'Account card order ends with data-card and danger-zone-card'
+    );
+    assert.deepEqual(
+      cardPositions.securityIds,
+      ['sessions-card', 'passkeys-card', 'password-card'],
+      'Security card order has password-card in Security'
+    );
     assert.ok(
-      cardPositions.password >= 0 &&
-        cardPositions.data === cardPositions.password + 1 &&
-        cardPositions.danger === cardPositions.data + 1,
-      'data-card sits between password-card and danger-zone-card'
+      cardPositions.data >= 0 &&
+        cardPositions.danger === cardPositions.data + 1 &&
+        cardPositions.password >= 0,
+      'data-card sits before danger-zone-card in Account and password-card lives in Security'
     );
     assert.deepEqual(
       cardPositions.dataButtons,

@@ -56,6 +56,14 @@
 > export/import; the danger-zone card itself is unchanged. CSV export lives on
 > the Transactions page and CSV import in the existing Import wizard.
 >
+> **Revised by `046-settings-sections.md`** — Settings is split into two
+> sections (**Account**: `#account-details-card`, `#account-settings-card`,
+> `#appearance-card`, `#data-card`, `#danger-zone-card`; **Security**:
+> `#sessions-card`, `#passkeys-card`, `#password-card`) with one section shown
+> at a time, a sub-nav, and `#/settings/<section>` hashes. The cards, their
+> ids and their behaviour are unchanged; card order here is superseded by
+> `046`.
+>
 > Decisions confirmed with the user:
 > - Inactivity limit: any click/key/scroll/navigation or API call resets the
 >   timer; a 60-second warning with **Stay signed in** precedes sign-out; the

@@ -23,6 +23,10 @@
 > - `040` — comments are imported via the wizard's optional Comment column and
 >   carried in the JSON backup; the `#/import` bank CSV flow still works with no
 >   Comment column mapped (empty comment).
+> - `046` — Settings is sectioned (Account / Security); `#data-card` stays in
+>   the Account section between `#appearance-card` and `#danger-zone-card` and
+>   is visible on `#/settings` without switching sections. Card order here is
+>   superseded by `046`.
 > - `AGENTS.md` — Settings card order includes `#data-card` before
 >   `#danger-zone-card`; Transactions page has `#transactions-tools-card`
 >   above the All transactions card with `#export-csv-button`; exports require

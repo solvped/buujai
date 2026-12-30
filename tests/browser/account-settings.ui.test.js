@@ -484,7 +484,7 @@ describe('017 currency & account settings — browser acceptance', () => {
 
 describe('017 password change — browser acceptance', () => {
   test('client validation errors make no /api/account/password request', async () => {
-    const env = await createEnv({ hash: '#/settings' });
+    const env = await createEnv({ hash: '#/settings/security' });
     await env.waitFor(() => env.$('#change-password-form'), { label: 'password card' });
     const callsBefore = env.fetchLog.filter((f) => f.url === '/api/account/password').length;
 
@@ -527,7 +527,7 @@ describe('017 password change — browser acceptance', () => {
   });
 
   test('blocklisted new password shows the shared PASSWORD_BLOCKED message without changing the password', async () => {
-    const env = await createEnv({ hash: '#/settings' });
+    const env = await createEnv({ hash: '#/settings/security' });
     await env.waitFor(() => env.$('#change-password-form'), { label: 'password card' });
     expect(env.$('#password-card').textContent).toContain('Passwords must be at least 15 characters.');
     expect(env.$('#new-password').closest('.mb-3').textContent).toContain('Use at least 15 characters.');
@@ -547,11 +547,11 @@ describe('017 password change — browser acceptance', () => {
   });
 
   test('changes password: new vault envelope, toast, sessions refresh, new password unlock and old fails', async () => {
-    const env = await createEnv({ hash: '#/settings' });
+    const env = await createEnv({ hash: '#/settings/security' });
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'sessions' });
     const other = createSession(env.db, env.db.query('SELECT id FROM users LIMIT 1').get().id, 'Other Browser');
     await env.goto('#/transactions');
-    await env.goto('#/settings');
+    await env.goto('#/settings/security');
     await env.waitFor(() => env.$$('#sessions-table tr[data-session-id]').length === 2, {
       label: 'two sessions',
     });
@@ -642,7 +642,7 @@ describe('017 password change — browser acceptance', () => {
   }, 45000);
 
   test('remembered browser trusted record matches new vault, reload stays unlocked, stale trusted browser needs Secret Key', async () => {
-    const env = await createEnv({ hash: '#/settings' });
+    const env = await createEnv({ hash: '#/settings/security' });
     await env.waitFor(() => env.$('#sessions-table tr[data-current="true"]'), { label: 'settings' });
     const oldTrusted = env.localStorage.getItem(TRUSTED);
     expect(oldTrusted).toBeTruthy();
@@ -697,7 +697,7 @@ describe('017 password change — browser acceptance', () => {
   }, 45000);
 
   test('wrong current password shows inline error and changes nothing', async () => {
-    const env = await createEnv({ hash: '#/settings' });
+    const env = await createEnv({ hash: '#/settings/security' });
     await env.waitFor(() => env.$('#change-password-form'), { label: 'password form' });
     const beforeVault = env.db.query('SELECT * FROM data_vault WHERE user_id = ?').get(env.db.query('SELECT id FROM users LIMIT 1').get().id);
     const beforeHash = env.db.query('SELECT password_hash FROM users').get().password_hash;
@@ -779,8 +779,18 @@ describe('017 delete data & delete account — browser acceptance', () => {
     const env = await createEnv({ hash: '#/settings', db });
     await env.waitFor(() => env.$('#danger-zone-card'), { label: 'danger zone' });
     const children = Array.from(env.$('#settings-view').children).map((el) => el.id);
-    expect(children[children.length - 2]).toBe('danger-zone-card');
-    expect(children[children.length - 1]).toBe('settings-modals');
+    expect(children).toEqual(['settings-alert', 'settings-layout', 'settings-modals']);
+    const accountCards = Array.from(
+      env.$('#settings-section-account').querySelectorAll(':scope > .app-card')
+    ).map((el) => el.id);
+    expect(accountCards).toEqual([
+      'account-details-card',
+      'account-settings-card',
+      'appearance-card',
+      'data-card',
+      'danger-zone-card',
+    ]);
+    expect(accountCards[accountCards.length - 1]).toBe('danger-zone-card');
     expect(env.$('#delete-data-button').classList.contains('btn-outline-danger')).toBe(true);
     expect(env.$('#delete-account-button').classList.contains('btn-outline-danger')).toBe(true);
 
@@ -1031,7 +1041,7 @@ describe('017 delete data & delete account — browser acceptance', () => {
   }, 40000);
 
   test('account deleted from another browser clears this browser trusted device and routes to setup', async () => {
-    const env1 = await createEnv({ hash: '#/settings' });
+    const env1 = await createEnv({ hash: '#/settings/security' });
     await env1.waitFor(() => env1.$('#sessions-table tr[data-current="true"]'), { label: 'settings' });
     const trusted = env1.localStorage.getItem(TRUSTED);
     const staleToken = env1.auth.token;
@@ -1085,6 +1095,8 @@ describe('017 delete data & delete account — browser acceptance', () => {
     env.click(env.$('#delete-data-confirm'));
     await env.waitFor(() => env.$('#delete-data-modal') === null, { label: 'delete closed' });
 
+    await env.goto('#/settings/security');
+    await env.waitFor(() => env.$('#change-password-form'), { label: 'password card' });
     fillPasswordForm(env, FIXTURE_PASSWORD, 'new-password-456', 'new-password-456', SECRET_KEY_FORMATTED);
     env.click(env.$('#change-password-submit'));
     await env.waitFor(() => toastTexts(env).includes('Password changed'), { label: 'password toast' });
@@ -1141,7 +1153,7 @@ describe('022 conditional password change — browser acceptance', () => {
     await env.waitFor(() => env.$('#nav-user-email'), { label: 'logged in without remembering', timeout: 12000 });
     expect(env.localStorage.getItem(TRUSTED)).toBeNull();
     expect(env.deviceStore.getRecord()).toBeNull();
-    await env.goto('#/settings');
+    await env.goto('#/settings/security');
     await env.waitFor(() => env.$('#change-password-form'), { label: 'password card' });
     expect(env.loader.load('components/vault').getSecretKey()).toBe(fixture.secretKey);
     expect(env.$('#change-password-secret-group')).toBeNull();
@@ -1172,7 +1184,7 @@ describe('022 conditional password change — browser acceptance', () => {
 
   test('after reload/device unlock Secret Key is required: missing/malformed and wrong show errors without API calls; valid change updates vault+marker and keeps the same key', async () => {
     const db = openDatabase(':memory:');
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$('#change-password-form'), { label: 'password card' });
     expect(env.loader.load('components/vault').getSecretKey()).toBeNull();
     expect(env.$('#change-password-secret-group')).toBeTruthy();

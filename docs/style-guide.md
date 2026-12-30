@@ -85,6 +85,18 @@ JPY `¥1,234`; display and new imports always use it, never a record's stored
 - **Pages are a vertical stack of cards** in `.app-content` (gap `1.25rem`).
   Every top-level page view fills the full content width — never wrap a whole
   page in `col-xl-10` or a narrower centered column (see Import).
+- **Settings sections (`046`):** the Settings page is split into sections
+  (Account, Security) via `.app-settings-layout` — a sticky 200px left
+  `.app-settings-subnav` of pill links (`.app-settings-nav-list`,
+  `.app-settings-nav-link` with `.app-icon` + `.app-settings-nav-label`; active
+  = `--buu-accent-soft` background, `--buu-accent-strong` text,
+  `aria-current="page"`) beside `.app-settings-sections`. Only the active
+  `.app-settings-section` is visible (inactive carries `hidden`); each section
+  starts with an `.app-settings-section-title` `<h2>` and stacks its cards with
+  the same gap as `.app-content`. At `≤ 1000px` the layout becomes one column
+  and the sub-nav becomes horizontal scrollable pill tabs (44px min height)
+  above the section. Read-only values use `.app-readonly-field`
+  (`--buu-surface-subtle` background, `--buu-ink-soft` text).
 - **List-page actions** belong in the table card's `.app-card-head` on the
   right (title left, actions right), never in an orphan toolbar above the card.
 - **Filters** get their own compact card `.app-card.app-filter-card` above the

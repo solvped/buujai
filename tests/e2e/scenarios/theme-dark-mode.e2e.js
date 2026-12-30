@@ -87,7 +87,7 @@ export default {
       { timeout: 10000 }
     );
     const lightColors = await page.evaluate(() => {
-      const card = document.querySelector('#sessions-card');
+      const card = document.querySelector('#appearance-card');
       return {
         bodyBg: getComputedStyle(document.body).backgroundColor,
         bodyColor: getComputedStyle(document.body).color,

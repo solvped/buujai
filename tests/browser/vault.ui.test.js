@@ -825,7 +825,7 @@ describe('022 trusted-device key storage — browser acceptance', () => {
     await loginEnv.waitFor(() => loginEnv.$('#nav-user-email'), { label: 'login works unsupported', timeout: 12000 });
     expect(loginEnv.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY)).toBeNull();
     expect(loginEnv.deviceStore.getRecord()).toBeNull();
-    await loginEnv.goto('#/settings');
+    await loginEnv.goto('#/settings/security');
     await loginEnv.waitFor(() => loginEnv.$('#sessions-table tr[data-current="true"]'), { label: 'settings unsupported' });
     expect(loginEnv.$('#forget-device-button').disabled).toBe(true);
     expect(loginEnv.$('#device-status').textContent).toContain('This browser is not remembered.');

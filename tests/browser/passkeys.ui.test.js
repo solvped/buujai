@@ -636,7 +636,7 @@ describe('023 password account login and Settings passkey opt-in', () => {
     expect(loginEnv.$('#login-secret-key')).toBeTruthy();
     expect(loginEnv.$('#login-secret-key-group').classList.contains('d-none')).toBe(false);
 
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$('#passkeys-card') && env.$('#add-passkey-button'), { label: 'passkeys card' });
     expect(env.$('#add-passkey-button').textContent.trim()).toBe('Add passkey');
     expect(env.$('#add-passkey-button').className).toBe('btn btn-sm btn-primary');
@@ -645,18 +645,27 @@ describe('023 password account login and Settings passkey opt-in', () => {
     expect(env.$('#regenerate-recovery-codes-button')).toBeNull();
     expect(env.$$('#passkeys-table tr[data-passkey-id]').length).toBe(0);
 
-    const order = Array.from(env.$('#settings-view').children).map((el) => el.id);
-    expect(order).toEqual([
+    expect(Array.from(env.$('#settings-view').children).map((el) => el.id)).toEqual([
       'settings-alert',
-      'sessions-card',
-      'account-settings-card',
-      'appearance-card',
-      'passkeys-card',
-      'password-card',
-      'data-card',
-      'danger-zone-card',
+      'settings-layout',
       'settings-modals',
     ]);
+    expect(
+      Array.from(env.$('#settings-section-account').querySelectorAll(':scope > .app-card')).map(
+        (el) => el.id
+      )
+    ).toEqual([
+      'account-details-card',
+      'account-settings-card',
+      'appearance-card',
+      'data-card',
+      'danger-zone-card',
+    ]);
+    expect(
+      Array.from(env.$('#settings-section-security').querySelectorAll(':scope > .app-card')).map(
+        (el) => el.id
+      )
+    ).toEqual(['sessions-card', 'passkeys-card', 'password-card']);
     const headChildren = Array.from(env.$('#passkeys-card .app-card-head').children);
     expect(headChildren.map((el) => el.tagName.toLowerCase())).toEqual(['h2', 'div']);
     expect(headChildren[0].className).toBe('app-card-title');
@@ -669,7 +678,7 @@ describe('023 password account login and Settings passkey opt-in', () => {
   test('opt-in from Settings with current password + authenticator shows recovery codes modal and switches to passkey mode', async () => {
     const { db } = await legacyDb();
     const other = createSession(db, 1, 'Other Browser');
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$$('#sessions-table tr[data-session-id]').length === 2, {
       label: 'two sessions before opt-in',
     });
@@ -741,7 +750,7 @@ describe('023 password account login and Settings passkey opt-in', () => {
   test('cancelled or unsupported WebAuthn add shows inline error and keeps password mode', async () => {
     {
       const { db } = await legacyDb();
-      const env = await createEnv({ hash: '#/settings', db });
+      const env = await createEnv({ hash: '#/settings/security', db });
       await env.waitFor(() => env.$('#add-passkey-button'), { label: 'passkeys card' });
       env.click(env.$('#add-passkey-button'));
       await env.waitFor(() => env.$('#passkey-add-modal'), { label: 'add modal' });
@@ -761,7 +770,7 @@ describe('023 password account login and Settings passkey opt-in', () => {
     }
     {
       const { db } = await legacyDb();
-      const env = await createEnv({ hash: '#/settings', db, webauthn: false });
+      const env = await createEnv({ hash: '#/settings/security', db, webauthn: false });
       await env.waitFor(() => env.$('#add-passkey-button'), { label: 'passkeys card unsupported' });
       env.click(env.$('#add-passkey-button'));
       await env.waitFor(() => env.$('#passkey-add-modal'), { label: 'add modal unsupported' });
@@ -784,7 +793,7 @@ describe('023 password account login and Settings passkey opt-in', () => {
 describe('023 passkey account Settings management', () => {
   test('add second passkey uses step-up without recovery modal, remove stays enabled, regenerate modal confirms then shows new codes', async () => {
     const { db } = await seededPasskeyDb();
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$$('#passkeys-table tr[data-passkey-id]').length === 1, {
       label: 'one passkey row',
     });
@@ -920,7 +929,7 @@ describe('023 passkey account Settings management', () => {
 
   test('regenerate popup uses confirm-button spinner and keeps open with error on cancelled step-up (retry allowed)', async () => {
     const { db } = await seededPasskeyDb();
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$('#regenerate-recovery-codes-button'), {
       label: 'regenerate button',
     });
@@ -996,7 +1005,7 @@ describe('023 passkey account Settings management', () => {
   test('removing the only passkey warns, validates vault password/Secret Key locally, reverts to password mode and login form', async () => {
     const { db, seeded } = await seededPasskeyDb();
     const other = createSession(db, seeded.user.id, 'Other Browser');
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$$('#passkeys-table tr[data-passkey-id]').length === 1, {
       label: 'one passkey row last removal',
     });
@@ -1143,7 +1152,7 @@ describe('023 passkey account Settings management', () => {
     env.click(env.$('#vault-unlock-submit'));
     await env.waitFor(() => env.$('#nav-user-email'), { label: 'unlocked in memory', timeout: 15000 });
     await env.waitFor(() => env.$('#report-year'), { label: 'report after unlock', timeout: 15000 });
-    await env.goto('#/settings');
+    await env.goto('#/settings/security');
     await env.waitFor(() => env.$('#passkeys-table [data-action="remove-passkey"]'), {
       label: 'remove passkey button in-memory',
     });
@@ -1165,7 +1174,7 @@ describe('023 passkey account Settings management', () => {
 
   test('passkey password change validates locally, triggers step-up, sends only vault/stepUpToken and keeps device key', async () => {
     const { db, fixture } = await seededPasskeyDb();
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$('#change-password-form'), { label: 'password form' });
     const oldMarker = JSON.parse(env.window.localStorage.getItem(clientCrypto.TRUSTED_DEVICE_STORAGE_KEY));
     expect(oldMarker.vaultFingerprint).toBe(fixture.fingerprint);
@@ -1235,7 +1244,7 @@ describe('023 passkey account Settings management', () => {
 
   test('legacy password change payload still includes currentPassword/newPassword and works', async () => {
     const { db } = await legacyDb();
-    const env = await createEnv({ hash: '#/settings', db });
+    const env = await createEnv({ hash: '#/settings/security', db });
     await env.waitFor(() => env.$('#change-password-form'), { label: 'password form legacy' });
     fillPasswordForm(env, PASSWORD, 'new-password-456', 'new-password-456', SECRET_FORMATTED);
     assertWaitingHidden(env);
@@ -1505,7 +1514,7 @@ describe('023 recovery-session step-up grant and zero-knowledge network invarian
     env.click(env.$('#login-recovery-submit'));
     await env.waitFor(() => env.$('#nav-user-email'), { label: 'recovery session signed in', timeout: 15000 });
     await env.waitFor(() => env.$('#report-year'), { label: 'report after recovery login', timeout: 15000 });
-    await env.goto('#/settings');
+    await env.goto('#/settings/security');
     await env.waitFor(() => env.$$('#passkeys-table tr[data-passkey-id]').length === 1, {
       label: 'settings passkey row',
     });

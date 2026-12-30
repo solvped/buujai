@@ -28,7 +28,7 @@ function settingsEnv(opts) {
   seen['buujai.seenRelease.v1.' + opts.userId] = CURRENT_VERSION;
   return createEnv({
     width: opts.width,
-    hash: '#/settings',
+    hash: '#/settings/security',
     db: opts.db,
     localStorageData: seen,
   });

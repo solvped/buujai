@@ -1026,7 +1026,7 @@ export default {
       ['#/tags', 'tr[data-tag-id]'],
       ['#/rules', 'tr[data-rule-id]'],
       ['#/redaction', 'tr[data-redaction-rule-id]'],
-      ['#/settings', '#sessions-table tr[data-session-id]'],
+      ['#/settings/security', '#sessions-table tr[data-session-id]'],
     ];
     for (const [hash, selector] of routes) {
       await gotoHash(hash, selector);
@@ -1300,7 +1300,7 @@ export default {
     await measurePhoneGutters('#/import', '#drop-zone', 'phone gutters short import page');
 
     // Session details modal at phone width (039).
-    await gotoHash('#/settings', '#sessions-table tr[data-session-id]');
+    await gotoHash('#/settings/security', '#sessions-table tr[data-session-id]');
     await page.locator('#sessions-table tr[data-current="true"] button[data-action="session-details"]').click();
     await ctx.waitFor(page.locator('#session-details-modal'), 'phone session details modal', {
       timeout: 5000,
@@ -2394,7 +2394,7 @@ export default {
     );
 
     // Session details modal at desktop width (039).
-    await gotoHash('#/settings', '#sessions-table tr[data-session-id]');
+    await gotoHash('#/settings/security', '#sessions-table tr[data-session-id]');
     await page
       .locator('#sessions-table tr[data-current="true"] button[data-action="session-details"]')
       .click();

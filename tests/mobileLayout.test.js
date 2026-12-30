@@ -869,3 +869,95 @@ describe('039 breakpoints, popup mode, hover and compact labels', () => {
     }
   });
 });
+
+describe('046 settings sections layout', () => {
+  test('side sub-nav at wide widths and horizontal pill tabs at <=1000px use tokens only', () => {
+    const css = readFileSync(CSS_PATH, 'utf8');
+    expectRule(
+      css,
+      '\\.app-settings-layout',
+      /display\s*:\s*grid/,
+      'settings layout'
+    );
+    expectRule(
+      css,
+      '\\.app-settings-layout',
+      /grid-template-columns\s*:\s*200px minmax\(0,\s*1fr\)/,
+      'settings layout'
+    );
+    expectRule(css, '\\.app-settings-subnav', /position\s*:\s*sticky/, 'settings subnav');
+    expectRule(css, '\\.app-settings-nav-list', /flex-direction\s*:\s*column/, 'settings nav list');
+    expectRule(
+      css,
+      '\\.app-settings-nav-link',
+      /border-radius\s*:\s*var\(--buu-radius-control\)/,
+      'settings nav link'
+    );
+    expectRule(
+      css,
+      '\\.app-settings-nav-link\\.active',
+      /background\s*:\s*var\(--buu-accent-soft\)/,
+      'settings nav active'
+    );
+    expectRule(
+      css,
+      '\\.app-settings-nav-link\\.active',
+      /color\s*:\s*var\(--buu-accent-strong\)/,
+      'settings nav active'
+    );
+    expectRule(
+      css,
+      '\\.app-settings-section\\[hidden\\]',
+      /display\s*:\s*none\s*!important/,
+      'settings hidden section'
+    );
+    expectRule(
+      css,
+      '\\.app-readonly-field',
+      /background\s*:\s*var\(--buu-surface-subtle\)/,
+      'readonly field'
+    );
+
+    const narrow = mediaBlocks(css)
+      .filter(
+        (block) => /max-width:\s*1000px/.test(block.condition) && !/min-width/.test(block.condition)
+      )
+      .map((block) => block.body)
+      .join('\n');
+    expectRule(
+      narrow,
+      '\\.app-settings-layout',
+      /grid-template-columns\s*:\s*minmax\(0,\s*1fr\)/,
+      'narrow settings layout'
+    );
+    expectRule(narrow, '\\.app-settings-subnav', /position\s*:\s*static/, 'narrow subnav');
+    expectRule(
+      narrow,
+      '\\.app-settings-nav-list',
+      /flex-direction\s*:\s*row/,
+      'narrow settings nav list'
+    );
+    expectRule(
+      narrow,
+      '\\.app-settings-nav-list',
+      /overflow-x\s*:\s*auto/,
+      'narrow settings nav list'
+    );
+    expectRule(
+      narrow,
+      '\\.app-settings-nav-link',
+      /min-height\s*:\s*44px/,
+      'narrow settings nav link'
+    );
+    expectRule(
+      narrow,
+      '\\.app-settings-section',
+      /gap\s*:\s*0\.9rem/,
+      'narrow settings section'
+    );
+
+    const settingsCss = css.slice(css.indexOf('/* Settings sections (046) */'));
+    const layoutPart = settingsCss.slice(0, settingsCss.indexOf('/* Responsive'));
+    expect(layoutPart).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
+});

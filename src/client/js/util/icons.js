@@ -36,6 +36,8 @@ define(function () {
     'more',
     'merge',
     'link-off',
+    'account',
+    'lock',
   ];
 
   var STROKE_ATTRS =
@@ -210,6 +212,21 @@ define(function () {
       '<path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1 1"/>' +
       '<path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1-1"/>' +
       '<path d="M4 4l16 16"/>' +
+      '</symbol>',
+    account:
+      '<symbol id="icon-account" viewBox="0 0 24 24" ' +
+      STROKE_ATTRS +
+      '>' +
+      '<circle cx="12" cy="8" r="4"/>' +
+      '<path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/>' +
+      '</symbol>',
+    lock:
+      '<symbol id="icon-lock" viewBox="0 0 24 24" ' +
+      STROKE_ATTRS +
+      '>' +
+      '<rect x="4" y="10" width="16" height="10" rx="2"/>' +
+      '<path d="M8 10V7a4 4 0 0 1 8 0v3"/>' +
+      '<path d="M12 14v2"/>' +
       '</symbol>',
   };
 

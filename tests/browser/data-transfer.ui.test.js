@@ -298,23 +298,28 @@ describe('043 Transactions CSV export', () => {
 });
 
 describe('043 Settings backup card and export', () => {
-  test('data-card sits between password and danger zone with backup buttons only', async () => {
+  test('data-card sits before danger zone in Account with backup buttons only', async () => {
     const env = await createEnv({ hash: '#/settings' });
     await env.waitFor(() => env.$('#data-card'), { label: 'data card' });
-    const order = Array.from(env.$('#settings-view').children).map((el) => el.id);
-    expect(order.indexOf('data-card')).toBeGreaterThan(order.indexOf('password-card'));
-    expect(order.indexOf('data-card')).toBeLessThan(order.indexOf('danger-zone-card'));
-    expect(order).toEqual([
+    expect(Array.from(env.$('#settings-view').children).map((el) => el.id)).toEqual([
       'settings-alert',
-      'sessions-card',
-      'account-settings-card',
-      'appearance-card',
-      'passkeys-card',
-      'password-card',
-      'data-card',
-      'danger-zone-card',
+      'settings-layout',
       'settings-modals',
     ]);
+    const accountOrder = Array.from(
+      env.$('#settings-section-account').querySelectorAll(':scope > .app-card')
+    ).map((el) => el.id);
+    expect(accountOrder).toEqual([
+      'account-details-card',
+      'account-settings-card',
+      'appearance-card',
+      'data-card',
+      'danger-zone-card',
+    ]);
+    const securityOrder = Array.from(
+      env.$('#settings-section-security').querySelectorAll(':scope > .app-card')
+    ).map((el) => el.id);
+    expect(securityOrder).toEqual(['sessions-card', 'passkeys-card', 'password-card']);
     const card = env.$('#data-card');
     expect(card.querySelector('.app-card-title').textContent.trim()).toBe('Backup');
     expect(card.textContent.replace(/\s+/g, ' ')).toContain(

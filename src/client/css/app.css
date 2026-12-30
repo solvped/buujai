@@ -2085,6 +2085,87 @@ ul.app-stepper .nav-link.done .badge {
   vertical-align: middle;
 }
 
+/* Settings sections (046) */
+.app-settings-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+  min-width: 0;
+}
+
+.app-settings-subnav {
+  position: sticky;
+  top: 16px;
+  min-width: 0;
+}
+
+.app-settings-nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.app-settings-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  min-height: 40px;
+  border-radius: var(--buu-radius-control);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.925rem;
+  color: var(--buu-ink-soft);
+  background: transparent;
+}
+
+.app-settings-nav-link:hover {
+  background: var(--buu-surface-hover);
+  color: var(--buu-ink);
+}
+
+.app-settings-nav-link.active {
+  background: var(--buu-accent-soft);
+  color: var(--buu-accent-strong);
+}
+
+.app-settings-nav-label {
+  white-space: nowrap;
+}
+
+.app-settings-sections {
+  min-width: 0;
+}
+
+.app-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.app-settings-section[hidden] {
+  display: none !important;
+}
+
+.app-settings-section-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--buu-ink);
+  letter-spacing: -0.01em;
+}
+
+.app-readonly-field {
+  background: var(--buu-surface-subtle);
+  color: var(--buu-ink-soft);
+  cursor: default;
+}
+
 /* ------------------------------------------------------------------------- */
 /* Responsive                                                                */
 /* ------------------------------------------------------------------------- */
@@ -2222,6 +2303,35 @@ ul.app-stepper .nav-link.done .badge {
 
   body {
     overflow-x: hidden;
+  }
+
+  .app-settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+  }
+
+  .app-settings-subnav {
+    position: static;
+  }
+
+  .app-settings-nav-list {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 0.35rem;
+  }
+
+  .app-settings-nav-link {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 0.5rem 0.9rem;
+  }
+
+  .app-settings-section {
+    gap: 0.9rem;
+  }
+
+  .app-settings-section-title {
+    font-size: 1.1rem;
   }
 }
 

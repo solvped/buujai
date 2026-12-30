@@ -107,7 +107,7 @@ describe('021 security hardening — browser acceptance', () => {
   }, 20000);
 
   test('settings password change rejects a 14-character new password client-side without an API call', async () => {
-    const env = await createEnv({ hash: '#/settings' });
+    const env = await createEnv({ hash: '#/settings/security' });
     await env.waitFor(() => env.$('#change-password-form'), { label: 'password card' });
     const callsBefore = env.fetchLog.filter((f) => f.url === '/api/account/password').length;
     env.type(env.$('#current-password'), FIXTURE_PASSWORD);

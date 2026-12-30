@@ -791,13 +791,24 @@ Rules:
   All actions use confirmation dialogs. Forgetting this browser immediately
   exits the authenticated UI after confirmed server revocation; remote forget
   uses `DELETE /api/trusted-devices/:id` and the existing
-  `401 SESSION_FORGOTTEN` / `GET /api/session.forgotten` signal. Settings card
-  order is `#sessions-card`, `#trusted-devices-card`, `#account-settings-card`,
-  `#appearance-card`, `#passkeys-card` (`023`, immediately before the Password
-  card), `#password-card`, `#data-card` (`043`, backup export/import immediately
-  before Danger zone), `#danger-zone-card` (no `#recovery-kit-card` since
-  `022`); `#device-status` for remembered/not-remembered browser). While
-  authenticated
+  `401 SESSION_FORGOTTEN` / `GET /api/session.forgotten` signal.
+  **Settings sections (`046`):** Settings is two sections with a sub-nav, one
+  section visible at a time (`#/settings` or `#/settings/account` → Account,
+  `#/settings/security` → Security; unknown section → Account; in-view
+  `update(hash)`, no remount/refetch, scroll reset). `#settings-view` children
+  are `#settings-alert`, `#settings-layout` (`#settings-subnav` with
+  `a.app-settings-nav-link[data-settings-section]` for Account/Security +
+  `#settings-sections` holding `#settings-section-account` and
+  `#settings-section-security`, inactive one `hidden`) and `#settings-modals`
+  last. Account cards in order: `#account-details-card` (`046`, read-only
+  `#account-email` from the session email, `#account-email-help`),
+  `#account-settings-card`, `#appearance-card`, `#data-card` (`043`),
+  `#danger-zone-card` (always last in Account). Security cards in order:
+  `#sessions-card`, `#trusted-devices-card` (`030` when it lands),
+  `#passkeys-card` (`023`), `#password-card`. No `#recovery-kit-card` since
+  `022`; `#device-status` for remembered/not-remembered browser (in
+  `#sessions-card`). At `≤ 1000px` the sub-nav is horizontal pill tabs above
+  the cards. While authenticated
   the client refreshes `GET /api/session` on focus/visibility and every 60 s to
   react to remote revocation/forget; a forgotten session clears the local
   trusted-device record. Auth hero `.auth-hero-zk` is the zero-knowledge
@@ -844,12 +855,14 @@ Rules:
   account's inactivity timeout (server-enforced from `last_seen_at`, mirrored
   in `users.idle_timeout_minutes`; `GET /api/session` is a non-touching status
   probe, `POST /api/session/activity` and user-driven API calls are activity)
-  with a 60-second client warning modal. Settings has `#account-settings-card`,
-  `#appearance-card`, `#password-card`, `#data-card` (full JSON backup of
+  with a 60-second client warning modal. Settings sections (`046`): Account has
+  `#account-details-card`, `#account-settings-card`, `#appearance-card`,
+  `#data-card`, `#danger-zone-card`; Security has `#sessions-card`,
+  `#passkeys-card`, `#password-card`. `#data-card` holds the full JSON backup of
   transactions/tags/tag rules/redaction rules; confirmed export, wide JSON-only
   import modal, merge-only, always-add transactions and manual restored tags;
-  no server route; `043`), `#danger-zone-card` (delete data by category / delete account,
-  password-confirmed); password change uses the
+  no server route; `043`. `#danger-zone-card` deletes data by category or the
+  account (password-confirmed); password change uses the
   in-memory Secret Key when present and otherwise requires
   `#change-password-secret-key` (`022`), validates the 15–200 code-point policy
   (`021`), re-wraps the DEK with the new password + same Secret Key and revokes

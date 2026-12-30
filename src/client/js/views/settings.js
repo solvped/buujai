@@ -24,6 +24,7 @@ define([
   '../components/modal-focus',
   '../util/theme',
   '../util/browser-label',
+  '../util/scroll-container',
   'bootstrap',
   'hbs!templates/settings',
   'hbs!templates/forget-device-modal',
@@ -56,6 +57,7 @@ define([
   modalFocus,
   theme,
   browserLabelUtil,
+  scrollContainer,
   bootstrap,
   settingsTpl,
   forgetDeviceTpl,
@@ -95,7 +97,55 @@ define([
     remembered: false,
     email: '',
     passwordBusy: false,
+    section: 'account',
   };
+
+  /**
+   * Map a settings hash to its section. Bare `#/settings` or any unknown
+   * section falls back to `account`.
+   * @param {string} hash
+   * @returns {'account'|'security'}
+   */
+  function sectionFromHash(hash) {
+    if (typeof hash !== 'string') return 'account';
+    var value = hash;
+    var query = value.indexOf('?');
+    if (query !== -1) value = value.slice(0, query);
+    if (value.length > 1 && value.charAt(value.length - 1) === '/') {
+      value = value.slice(0, -1);
+    }
+    return value === '#/settings/security' ? 'security' : 'account';
+  }
+
+  function applySection() {
+    if (!el) return;
+    var accountSection = el.querySelector('#settings-section-account');
+    var securitySection = el.querySelector('#settings-section-security');
+    var security = state.section === 'security';
+    if (accountSection) {
+      if (security) accountSection.setAttribute('hidden', '');
+      else accountSection.removeAttribute('hidden');
+    }
+    if (securitySection) {
+      if (security) securitySection.removeAttribute('hidden');
+      else securitySection.setAttribute('hidden', '');
+    }
+    Array.prototype.forEach.call(
+      el.querySelectorAll('#settings-subnav .app-settings-nav-link'),
+      function (link) {
+        var active = link.getAttribute('data-settings-section') === state.section;
+        link.classList.toggle('active', active);
+        if (active) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+      }
+    );
+  }
+
+  function currentEmail() {
+    if (state.email) return state.email;
+    var current = session.getState();
+    return current && current.user && current.user.email ? String(current.user.email) : '';
+  }
 
   function normalizeError(err) {
     if (err && err.code) return { code: err.code, message: err.message };
@@ -206,6 +256,9 @@ define([
     el.innerHTML = settingsTpl({
       loading: state.loading,
       error: state.error,
+      accountActive: state.section !== 'security',
+      securityActive: state.section === 'security',
+      email: currentEmail(),
       sessions: sessions,
       passkeys: passkeys,
       passkeyMode: passkeyMode,
@@ -1318,7 +1371,10 @@ define([
       remembered: false,
       email: '',
       passwordBusy: false,
+      section: sectionFromHash(window.location.hash),
     };
+    var current = session.getState();
+    state.email = current && current.user && current.user.email ? String(current.user.email) : '';
     load();
   }
 
@@ -1327,5 +1383,13 @@ define([
     state.passwordBusy = false;
   }
 
-  return { mount: mount, unmount: unmount };
+  function update(hash) {
+    var next = sectionFromHash(hash);
+    if (next === state.section) return;
+    state.section = next;
+    applySection();
+    scrollContainer.reset();
+  }
+
+  return { mount: mount, unmount: unmount, update: update };
 });
