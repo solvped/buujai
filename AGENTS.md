@@ -335,8 +335,8 @@ Rules:
 - Keep modules small and single-purpose. One resource per route file, one
   concern per service file.
 - **JavaScript built-ins.** Use `Number.parseInt`, `Number.parseFloat`,
-  `Number.isNaN`, and `Number.NaN` instead of the global `parseInt`,
-  `parseFloat`, `isNaN`, and `NaN`.
+  `Number.isNaN`, `Number.NaN`, and `Number.isFinit` instead of the global `parseInt`,
+  `parseFloat`, `isNaN`, `NaN`, `isFinite`.
 - **Regex.** Prefer linear string operations (loops, `split`/`join`, `indexOf`,
   `startsWith`/`endsWith`) over regular expressions. If a regex is needed, keep
   it simple and linear-time: avoid nested/overlapping quantifiers and unanchored

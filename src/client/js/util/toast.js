@@ -14,7 +14,7 @@ define(['bootstrap'], function (bootstrap) {
   function show(message, options) {
     var opts = options || {};
     var duration =
-      typeof opts.duration === 'number' && isFinite(opts.duration) && opts.duration > 0
+      typeof opts.duration === 'number' && Number.isFinite(opts.duration) && opts.duration > 0
         ? opts.duration
         : DEFAULT_DURATION;
     var container = document.getElementById('toast-container');

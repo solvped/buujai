@@ -115,7 +115,7 @@ define(['./toast'], function (toast) {
     if (typeof options.message !== 'string' || options.message === '') return null;
     if (typeof options.run !== 'function') return null;
     var ttlMs =
-      typeof options.ttlMs === 'number' && isFinite(options.ttlMs) && options.ttlMs > 0
+      typeof options.ttlMs === 'number' && Number.isFinite(options.ttlMs) && options.ttlMs > 0
         ? options.ttlMs
         : DEFAULT_TTL_MS;
     clear();
