@@ -150,9 +150,12 @@ function createBootstrapStub(win) {
     this.el.dispatchEvent(new win.Event('hidden.bs.modal'));
   };
 
-  function Toast(el) {
+  function Toast(el, options) {
     this.el = el;
+    this.options = options || {};
+    Toast.instances.push(this);
   }
+  Toast.instances = [];
   Toast.prototype.show = function () {
     this.shown = true;
     this.el.classList.add('show');

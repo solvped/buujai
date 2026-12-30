@@ -1452,7 +1452,7 @@ describe('008 monthly report — transaction row actions', () => {
     env.click(env.$('tr[data-transaction-id="' + id + '"] [data-action="delete-transaction"]'));
     await env.waitFor(() => env.$('#transaction-delete-modal'), { label: 'delete modal' });
     expect(env.$('#delete-confirm-text').textContent.trim()).toBe(
-      'Delete this transaction? This cannot be undone.'
+      'Delete this transaction? You can undo for 10 seconds.'
     );
     env.click(env.$('#delete-confirm-button'));
 

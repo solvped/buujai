@@ -4,6 +4,7 @@
  */
 define([
   '../util/toast',
+  '../util/undo',
   '../util/pagination',
   '../util/crypto',
   '../util/tag-rules',
@@ -16,8 +17,19 @@ define([
   'hbs!templates/tag-delete-modal',
   'hbs!templates/tag-merge-modal',
   'hbs!templates/partials/pagination',
-], function (toast, pagination, crypto, tagRules, store, rowActions, modalFocus, bootstrap, listTpl, formTpl, deleteTpl, mergeTpl) {
+], function (toast, undo, pagination, crypto, tagRules, store, rowActions, modalFocus, bootstrap, listTpl, formTpl, deleteTpl, mergeTpl) {
   'use strict';
+
+  /**
+   * Deep-clone a cached view into an undo record snapshot.
+   * @param {string} kind
+   * @param {object|null} view
+   * @returns {{kind: string, id: string, payload: object}|null}
+   */
+  function snapshot(kind, view) {
+    if (!view) return null;
+    return { kind: kind, id: view.id, payload: JSON.parse(JSON.stringify(view)) };
+  }
 
   var MAX_NAME_LENGTH = 64;
   var DEFAULT_COLOR = '#6c757d';
@@ -247,6 +259,7 @@ define([
           var payload = tag
             ? { id: tag.id, name: name, color: color, createdAt: tag.createdAt }
             : { id: crypto.generateRecordId(), name: name, color: color, createdAt: now };
+          var beforeSnapshot = tag ? snapshot('tag', store.get(tag.id)) : null;
           saving = true;
           setBusy(true);
           var result;
@@ -261,6 +274,27 @@ define([
           result
             .then(function () {
               modal.hide();
+              if (tag) {
+                if (beforeSnapshot) {
+                  undo.offer({
+                    message: 'Tag updated',
+                    run: function () {
+                      return store.applyBatch({ puts: [beforeSnapshot], deletes: [] });
+                    },
+                    refresh: refresh,
+                  });
+                } else {
+                  toast.show('Tag updated');
+                }
+              } else {
+                undo.offer({
+                  message: 'Tag created',
+                  run: function () {
+                    return store.applyBatch({ puts: [], deletes: [payload.id] });
+                  },
+                  refresh: refresh,
+                });
+              }
               refresh();
             })
             .catch(function (err) {
@@ -303,12 +337,21 @@ define([
         })
       );
     }
+    var snapshots = [];
+    var tagSnapshot = snapshot('tag', store.get(tag.id));
+    if (tagSnapshot) snapshots.push(tagSnapshot);
+    rules.forEach(function (rule) {
+      var ruleSnapshot = snapshot('tag_rule', store.get(rule.id) || rule);
+      if (ruleSnapshot) snapshots.push(ruleSnapshot);
+    });
     var puts = [];
     store.getAll('transaction').forEach(function (tx) {
       var had = (tx.tags || []).some(function (assignment) {
         return (assignment.tagId !== undefined ? assignment.tagId : assignment.id) === tag.id;
       });
       if (!had) return;
+      var txSnapshot = snapshot('transaction', tx);
+      if (txSnapshot) snapshots.push(txSnapshot);
       var next = Object.assign({}, tx, {
         tags: (tx.tags || []).filter(function (assignment) {
           return (assignment.tagId !== undefined ? assignment.tagId : assignment.id) !== tag.id;
@@ -319,6 +362,13 @@ define([
     var deletes = rules.map(function (rule) { return rule.id; });
     deletes.push(tag.id);
     return store.applyBatch({ puts: puts, deletes: deletes }).then(function () {
+      undo.offer({
+        message: 'Tag deleted',
+        run: function () {
+          return store.applyBatch({ puts: snapshots, deletes: [] });
+        },
+        refresh: refresh,
+      });
       refresh();
     });
   }
@@ -416,10 +466,13 @@ define([
         if (!currentTarget) return;
         try {
           var now = new Date().toISOString();
+          var beforeTransactions = store.getAll('transaction');
+          var beforeTags = store.getAll('tag');
+          var beforeRules = store.getAll('tag_rule');
           var result = tagRules.mergeTagState({
-            transactions: store.getAll('transaction'),
-            tags: store.getAll('tag'),
-            rules: store.getAll('tag_rule'),
+            transactions: beforeTransactions,
+            tags: beforeTags,
+            rules: beforeRules,
             sourceId: source.id,
             targetId: currentTarget,
             dryRun: false,
@@ -438,13 +491,46 @@ define([
             });
           var deletes = result.deletedRuleIds.slice();
           deletes.push(result.deletedTagId);
+          var snapshots = [];
+          var seenSnapshots = {};
+          function addSnapshot(kind, view) {
+            if (!view) return;
+            var key = kind + ':' + String(view.id);
+            if (seenSnapshots[key]) return;
+            var item = snapshot(kind, view);
+            if (!item) return;
+            seenSnapshots[key] = true;
+            snapshots.push(item);
+          }
+          var txById = {};
+          beforeTransactions.forEach(function (tx) { txById[String(tx.id)] = tx; });
+          var tagById = {};
+          beforeTags.forEach(function (tag) { tagById[String(tag.id)] = tag; });
+          var ruleById = {};
+          beforeRules.forEach(function (rule) { ruleById[String(rule.id)] = rule; });
+          addSnapshot('tag', tagById[String(source.id)]);
+          result.changedTransactionIds.forEach(function (id) {
+            addSnapshot('transaction', txById[String(id)]);
+          });
+          result.changedRuleIds.forEach(function (id) {
+            addSnapshot('tag_rule', ruleById[String(id)]);
+          });
+          result.deletedRuleIds.forEach(function (id) {
+            addSnapshot('tag_rule', ruleById[String(id)]);
+          });
+          var mergeMessage =
+            'Merged — ' + result.assignmentsMoved + ' assignment(s) moved, ' + result.rulesMoved + ' rule(s) moved.';
           store
             .applyBatch({ puts: puts, deletes: deletes })
             .then(function () {
               modal.hide();
-              toast.show(
-                'Merged — ' + result.assignmentsMoved + ' assignment(s) moved, ' + result.rulesMoved + ' rule(s) moved.'
-              );
+              undo.offer({
+                message: mergeMessage,
+                run: function () {
+                  return store.applyBatch({ puts: snapshots, deletes: [] });
+                },
+                refresh: refresh,
+              });
               refresh();
             })
             .catch(function (err) {

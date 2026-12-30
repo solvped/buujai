@@ -7,6 +7,7 @@ define([
   '../util/data-transfer',
   '../util/format',
   '../util/toast',
+  '../util/undo',
   '../components/encrypted-store',
   '../components/account-settings',
   '../components/export-confirm',
@@ -14,7 +15,7 @@ define([
   '../components/modal-focus',
   'bootstrap',
   'hbs!templates/backup-import-modal',
-], function (dataTransferUtil, format, toast, store, accountSettings, exportConfirm, fileDrop, modalFocus, bootstrap, backupImportTpl) {
+], function (dataTransferUtil, format, toast, undo, store, accountSettings, exportConfirm, fileDrop, modalFocus, bootstrap, backupImportTpl) {
   'use strict';
 
   function escapeHtml(value) {
@@ -406,6 +407,7 @@ define([
       setStatus('');
       setCloseDisabled(true);
       renderConfirm();
+      undo.clear();
       store
         .applyBatch({ puts: currentPlan.puts, deletes: [] })
         .then(function () {

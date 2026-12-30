@@ -7,6 +7,7 @@ define([
   '../util/toast',
   '../util/pagination',
   '../util/transactions',
+  '../util/undo',
   '../components/encrypted-store',
   '../components/account-settings',
   '../components/transaction-actions',
@@ -19,8 +20,17 @@ define([
   'hbs!templates/transaction-delete-modal',
   'hbs!templates/partials/tag-chip',
   'hbs!templates/partials/pagination',
-], function (format, toast, pagination, transactionsUtil, store, accountSettings, transactionActions, bulkTagsModal, dataTransfer, rowActions, modalFocus, bootstrap, listTpl, deleteTpl) {
+], function (format, toast, pagination, transactionsUtil, undo, store, accountSettings, transactionActions, bulkTagsModal, dataTransfer, rowActions, modalFocus, bootstrap, listTpl, deleteTpl) {
   'use strict';
+
+  /**
+   * @param {object|null} view
+   * @returns {{kind: string, id: string, payload: object}|null}
+   */
+  function snapshot(view) {
+    if (!view) return null;
+    return { kind: 'transaction', id: view.id, payload: JSON.parse(JSON.stringify(view)) };
+  }
 
   /** @type {HTMLElement|null} */
   var el = null;
@@ -304,7 +314,7 @@ define([
   function openDeleteModal(pending) {
     state.pendingDelete = pending;
     state.busy = false;
-    var text = 'Delete ' + pending.ids.length + ' transactions? This cannot be undone.';
+    var text = 'Delete ' + pending.ids.length + ' transactions? You can undo for 10 seconds.';
     var container = el.querySelector('#transactions-modals');
     container.innerHTML = deleteTpl({ text: text });
     var modalEl = container.firstElementChild;
@@ -342,8 +352,9 @@ define([
       }
     }
     var result;
+    var beforeTransactions = store.getAll('transaction');
     try {
-      result = transactionsUtil.deleteTransactions(store.getAll('transaction'), pending.ids);
+      result = transactionsUtil.deleteTransactions(beforeTransactions, pending.ids);
     } catch (err) {
       state.busy = false;
       state.pendingDelete = null;
@@ -351,6 +362,15 @@ define([
       showListAlert(err && err.message ? err.message : 'Could not delete transaction');
       return;
     }
+    var beforeById = {};
+    beforeTransactions.forEach(function (tx) {
+      beforeById[String(tx.id)] = tx;
+    });
+    var snapshots = result.deletedIds
+      .map(function (id) {
+        return snapshot(beforeById[String(id)]);
+      })
+      .filter(Boolean);
     store
       .removeMany(result.deletedIds)
       .then(function () {
@@ -358,7 +378,15 @@ define([
         state.pendingDelete = null;
         state.selected = new Set();
         modal.hide();
-        toast.show((result.deleted || 0) + ' transactions deleted');
+        undo.offer({
+          message: (result.deleted || 0) + ' transactions deleted',
+          run: function () {
+            return store.applyBatch({ puts: snapshots, deletes: [] });
+          },
+          refresh: function () {
+            return load();
+          },
+        });
         return load();
       })
       .catch(function (err) {

@@ -4,6 +4,7 @@
  */
 define([
   '../util/toast',
+  '../util/undo',
   '../util/redaction',
   '../util/pagination',
   '../util/crypto',
@@ -20,6 +21,7 @@ define([
   'hbs!templates/partials/pagination',
 ], function (
   toast,
+  undo,
   redaction,
   pagination,
   crypto,
@@ -35,6 +37,17 @@ define([
   scrubPreviewTpl
 ) {
   'use strict';
+
+  /**
+   * Deep-clone a cached view into an undo record snapshot.
+   * @param {string} kind
+   * @param {object|null} view
+   * @returns {{kind: string, id: string, payload: object}|null}
+   */
+  function snapshot(kind, view) {
+    if (!view) return null;
+    return { kind: kind, id: view.id, payload: JSON.parse(JSON.stringify(view)) };
+  }
 
   var MATCH_OPTIONS = [
     { value: 'word', label: 'Word / phrase' },
@@ -72,6 +85,18 @@ define([
       return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0;
     });
     return rules;
+  }
+
+  function reloadRulesView() {
+    if (!el) return;
+    state.rules = loadRulesFromStore();
+    state.pageOffset = pagination.clampOffset(
+      state.rules.length,
+      pagination.PAGE_SIZE,
+      state.pageOffset
+    );
+    state.error = null;
+    render();
   }
 
   function findRule(id) {
@@ -291,6 +316,7 @@ define([
           createdAt: isEdit ? rule.createdAt : now,
           updatedAt: now,
         };
+        var beforeSnapshot = isEdit ? snapshot('redaction_rule', store.get(rule.id)) : null;
         store
           .save('redaction_rule', payload)
           .then(function () {
@@ -298,7 +324,28 @@ define([
             state.error = null;
             state.editing = null;
             modal.hide();
-            toast.show(isEdit ? 'Redaction rule updated' : 'Redaction rule saved');
+            var message = isEdit ? 'Redaction rule updated' : 'Redaction rule saved';
+            if (isEdit) {
+              if (beforeSnapshot) {
+                undo.offer({
+                  message: message,
+                  run: function () {
+                    return store.applyBatch({ puts: [beforeSnapshot], deletes: [] });
+                  },
+                  refresh: reloadRulesView,
+                });
+              } else {
+                toast.show(message);
+              }
+            } else {
+              undo.offer({
+                message: message,
+                run: function () {
+                  return store.applyBatch({ puts: [], deletes: [recordId] });
+                },
+                refresh: reloadRulesView,
+              });
+            }
             render();
           })
           .catch(function (err) {
@@ -331,6 +378,13 @@ define([
       if (rule.position === index) return rule;
       return Object.assign({}, rule, { position: index, updatedAt: now });
     });
+    var snapshots = [];
+    updates.forEach(function (updatedRule, index) {
+      if (updatedRule === nextRules[index]) return;
+      var original = store.get(updatedRule.id) || nextRules[index];
+      var item = snapshot('redaction_rule', original);
+      if (item) snapshots.push(item);
+    });
     state.busy = true;
     state.error = null;
     store
@@ -338,6 +392,13 @@ define([
       .then(function () {
         state.busy = false;
         state.rules = loadRulesFromStore();
+        undo.offer({
+          message: 'Redaction rules reordered',
+          run: function () {
+            return store.applyBatch({ puts: snapshots, deletes: [] });
+          },
+          refresh: reloadRulesView,
+        });
         render();
       })
       .catch(function (err) {
@@ -351,6 +412,7 @@ define([
     showModal(deleteModalTpl, { pattern: rule.pattern }, function (modalEl, modal) {
       modalEl.querySelector('#redaction-delete-cancel').addEventListener('click', function () { modal.hide(); });
       modalEl.querySelector('#redaction-delete-confirm').addEventListener('click', function () {
+        var beforeSnapshot = snapshot('redaction_rule', store.get(rule.id));
         store
           .remove(rule.id)
           .then(function () {
@@ -362,7 +424,17 @@ define([
             );
             state.error = null;
             modal.hide();
-            toast.show('Redaction rule deleted');
+            if (beforeSnapshot) {
+              undo.offer({
+                message: 'Redaction rule deleted',
+                run: function () {
+                  return store.applyBatch({ puts: [beforeSnapshot], deletes: [] });
+                },
+                refresh: reloadRulesView,
+              });
+            } else {
+              toast.show('Redaction rule deleted');
+            }
             render();
           })
           .catch(function (err) {
@@ -455,6 +527,10 @@ define([
       '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Confirm';
 
     var allTransactions = store.getAll('transaction');
+    var beforeById = {};
+    allTransactions.forEach(function (tx) {
+      beforeById[String(tx.id)] = tx;
+    });
     var updates = changes.map(function (change) {
       return { id: change.id, title: change.title };
     });
@@ -467,10 +543,24 @@ define([
       )
       .then(function (result) {
         var updated = result.updatedTransactions || [];
+        var snapshots = (result.updatedIds || [])
+          .map(function (id) {
+            return snapshot('transaction', beforeById[String(id)]);
+          })
+          .filter(Boolean);
         return store.saveMany('transaction', updated).then(function () {
           state.scrub = { busy: false, changes: [] };
           modal.hide();
-          toast.show((result.updated || 0) + ' transaction title(s) redacted');
+          undo.offer({
+            message: (result.updated || 0) + ' transaction title(s) redacted',
+            run: function () {
+              return store.applyBatch({ puts: snapshots, deletes: [] });
+            },
+            refresh: function () {
+              if (!el) return;
+              render();
+            },
+          });
           render();
         });
       })

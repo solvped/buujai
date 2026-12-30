@@ -4,12 +4,22 @@
 define([
   '../components/encrypted-store',
   '../util/transactions',
+  '../util/undo',
   './modal-focus',
   'bootstrap',
   'hbs!templates/transaction-tags-editor',
   'hbs!templates/partials/tag-chip',
-], function (store, transactionsUtil, modalFocus, bootstrap, editorTpl) {
+], function (store, transactionsUtil, undo, modalFocus, bootstrap, editorTpl) {
   'use strict';
+
+  /**
+   * @param {object|null} view
+   * @returns {{kind: string, id: string, payload: object}|null}
+   */
+  function snapshot(view) {
+    if (!view) return null;
+    return { kind: 'transaction', id: view.id, payload: JSON.parse(JSON.stringify(view)) };
+  }
 
   /** @param {unknown} value @returns {string} */
   function escapeHtml(value) {
@@ -79,6 +89,7 @@ define([
         tagIds.push(input.getAttribute('data-tag-id'));
       });
       var current = store.get(transaction.id);
+      var beforeSnapshot = snapshot(current);
       var allTags = store.getAll('tag');
       var updated;
       try {
@@ -102,6 +113,17 @@ define([
         .then(function (data) {
           saving = false;
           modal.hide();
+          if (beforeSnapshot) {
+            undo.offer({
+              message: 'Transaction tags updated',
+              run: function () {
+                return store.applyBatch({ puts: [beforeSnapshot], deletes: [] });
+              },
+              refresh: function () {
+                if (opts.onSaved) opts.onSaved();
+              },
+            });
+          }
           if (opts.onSaved) opts.onSaved(data);
         })
         .catch(function (err) {

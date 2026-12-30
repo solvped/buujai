@@ -11,8 +11,9 @@ define([
   '../util/idle',
   '../util/theme',
   '../util/upgrades',
+  '../util/undo',
   './encrypted-store',
-], function (api, crypto, format, session, idleUtil, theme, upgrades, store) {
+], function (api, crypto, format, session, idleUtil, theme, upgrades, undo, store) {
   'use strict';
 
   var SUPPORTED_CURRENCIES = format.SUPPORTED_CURRENCIES;
@@ -96,6 +97,7 @@ define([
       idleTimeoutMinutes: settings.idleTimeoutMinutes,
       updatedAt: new Date().toISOString(),
     };
+    undo.clear();
     return store
       .applyBatch({ puts: [{ id: id, kind: 'account_settings', payload: payload }], deletes: [] })
       .then(function () {

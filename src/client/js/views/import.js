@@ -12,6 +12,7 @@ define([
   '../util/import',
   '../util/crypto',
   '../util/upgrades',
+  '../util/undo',
   '../components/encrypted-store',
   '../components/account-settings',
   '../components/modal-focus',
@@ -35,6 +36,7 @@ define([
   importUtil,
   crypto,
   upgrades,
+  undo,
   store,
   accountSettings,
   modalFocus,
@@ -805,6 +807,7 @@ define([
           },
         });
 
+        undo.clear();
         return store.applyBatch({ puts: puts, deletes: [] }).then(function () {
           var result = {
             importId: batchId,

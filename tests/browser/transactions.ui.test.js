@@ -191,7 +191,7 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     env.click(deleteButton(env, id));
     await env.waitFor(() => env.$('#transaction-delete-modal'), { label: 'delete modal' });
     expect(env.$('#delete-confirm-text').textContent.trim()).toBe(
-      'Delete this transaction? This cannot be undone.'
+      'Delete this transaction? You can undo for 10 seconds.'
     );
     expect(env.fetchLog.filter((f) => f.method === 'DELETE').length).toBe(0);
 
@@ -276,7 +276,7 @@ describe('005 transaction editing & deletion — UI acceptance', () => {
     env.click(env.$('#bulk-delete-button'));
     await env.waitFor(() => env.$('#transaction-delete-modal'), { label: 'bulk delete modal' });
     expect(env.$('#delete-confirm-text').textContent.trim()).toBe(
-      'Delete 2 transactions? This cannot be undone.'
+      'Delete 2 transactions? You can undo for 10 seconds.'
     );
     expect(
       env.fetchLog.filter((f) => f.method === 'POST' && f.url === '/api/records/batch').length

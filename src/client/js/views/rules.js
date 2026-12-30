@@ -4,6 +4,7 @@
  */
 define([
   '../util/toast',
+  '../util/undo',
   '../util/pagination',
   '../util/tag-rules',
   '../components/encrypted-store',
@@ -18,6 +19,7 @@ define([
   'hbs!templates/rule-delete-modal',
 ], function (
   toast,
+  undo,
   pagination,
   tagRules,
   store,
@@ -32,6 +34,15 @@ define([
   ruleDeleteTpl
 ) {
   'use strict';
+
+  /**
+   * @param {object|null} view
+   * @returns {{kind: string, id: string, payload: object}|null}
+   */
+  function snapshot(view) {
+    if (!view) return null;
+    return { kind: 'tag_rule', id: view.id, payload: JSON.parse(JSON.stringify(view)) };
+  }
 
   /** @type {HTMLElement|null} */
   var el = null;
@@ -164,15 +175,26 @@ define([
   }
 
   function onSaved() {
-    toast.show('Rule saved');
     load();
   }
 
   function toggle(rule, enabled) {
+    var beforeSnapshot = snapshot(store.get(rule.id));
     ruleActions
       .setRuleEnabled(rule.id, enabled)
       .then(function () {
-        toast.show(enabled ? 'Rule enabled' : 'Rule disabled');
+        var message = enabled ? 'Rule enabled' : 'Rule disabled';
+        if (beforeSnapshot) {
+          undo.offer({
+            message: message,
+            run: function () {
+              return store.applyBatch({ puts: [beforeSnapshot], deletes: [] });
+            },
+            refresh: load,
+          });
+        } else {
+          toast.show(message);
+        }
         load();
       })
       .catch(showError);
@@ -187,11 +209,27 @@ define([
     var ids = state.rules.map(function (rule) { return rule.id; });
     var moved = ids.splice(from, 1)[0];
     ids.splice(to, 0, moved);
+    var snapshots = [];
+    ids.forEach(function (ruleId, index) {
+      var raw = store.get(ruleId);
+      if (!raw) return;
+      var priority = (index + 1) * 100;
+      if (raw.priority === priority) return;
+      var item = snapshot(raw);
+      if (item) snapshots.push(item);
+    });
     state.busy = true;
     ruleActions
       .reorderRules(ids)
       .then(function () {
         state.busy = false;
+        undo.offer({
+          message: 'Rules reordered',
+          run: function () {
+            return store.applyBatch({ puts: snapshots, deletes: [] });
+          },
+          refresh: load,
+        });
         load();
       })
       .catch(function (err) {
@@ -248,12 +286,23 @@ define([
         confirm.disabled = true;
         confirm.innerHTML =
           '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Delete';
+        var beforeSnapshot = snapshot(store.get(rule.id));
         ruleActions
           .deleteRule(rule.id)
           .then(function () {
             busy = false;
             modal.hide();
-            toast.show('Rule deleted');
+            if (beforeSnapshot) {
+              undo.offer({
+                message: 'Rule deleted',
+                run: function () {
+                  return store.applyBatch({ puts: [beforeSnapshot], deletes: [] });
+                },
+                refresh: load,
+              });
+            } else {
+              toast.show('Rule deleted');
+            }
             load();
           })
           .catch(function (err) {

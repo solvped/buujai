@@ -9,6 +9,7 @@ define([
   '../util/money',
   '../util/calendar',
   '../util/toast',
+  '../util/undo',
   './tag-chips',
   './date-picker',
   './row-actions',
@@ -16,8 +17,19 @@ define([
   'bootstrap',
   'hbs!templates/transaction-edit-modal',
   'hbs!templates/transaction-delete-modal',
-], function (store, accountSettings, transactionsUtil, money, calendar, toast, tagChips, datePicker, rowActions, modalFocus, bootstrap, editTpl, deleteTpl) {
+], function (store, accountSettings, transactionsUtil, money, calendar, toast, undo, tagChips, datePicker, rowActions, modalFocus, bootstrap, editTpl, deleteTpl) {
   'use strict';
+
+  /**
+   * Deep-clone a cached view into an undo record snapshot.
+   * @param {string} kind
+   * @param {object|null} view
+   * @returns {{kind: string, id: string, payload: object}|null}
+   */
+  function snapshot(kind, view) {
+    if (!view) return null;
+    return { kind: kind, id: view.id, payload: JSON.parse(JSON.stringify(view)) };
+  }
 
   /** @param {unknown} value @returns {string} */
   function escapeHtml(value) {
@@ -99,6 +111,7 @@ define([
         showEditError(errorEl, 'Transaction not found');
         return;
       }
+      var beforeSnapshot = snapshot('transaction', current);
       function resetEditBusy() {
         editBusy = false;
         if (submit) submit.disabled = false;
@@ -130,7 +143,19 @@ define([
         .then(function () {
           editBusy = false;
           modal.hide();
-          toast.show('Transaction updated');
+          if (beforeSnapshot) {
+            undo.offer({
+              message: 'Transaction updated',
+              run: function () {
+                return store.applyBatch({ puts: [beforeSnapshot], deletes: [] });
+              },
+              refresh: function () {
+                notifyChanged({ kind: 'updated', id: transaction.id });
+              },
+            });
+          } else {
+            toast.show('Transaction updated');
+          }
           notifyChanged({ kind: 'updated', id: transaction.id });
         })
         .catch(function (err) {
@@ -206,12 +231,25 @@ define([
       deleteBusy = true;
       var confirmButton = modalEl.querySelector('#delete-confirm-button');
       addSpinner(confirmButton);
+      var beforeSnapshot = snapshot('transaction', store.get(id));
       store
         .remove(id)
         .then(function () {
           deleteBusy = false;
           modal.hide();
-          toast.show('Transaction deleted');
+          if (beforeSnapshot) {
+            undo.offer({
+              message: 'Transaction deleted',
+              run: function () {
+                return store.applyBatch({ puts: [beforeSnapshot], deletes: [] });
+              },
+              refresh: function () {
+                notifyChanged({ kind: 'deleted', id: id });
+              },
+            });
+          } else {
+            toast.show('Transaction deleted');
+          }
           notifyChanged({ kind: 'deleted', id: id });
         })
         .catch(function (err) {
@@ -223,7 +261,7 @@ define([
 
     function openDeleteModal(transaction) {
       deleteBusy = false;
-      container.innerHTML = deleteTpl({ text: 'Delete this transaction? This cannot be undone.' });
+      container.innerHTML = deleteTpl({ text: 'Delete this transaction? You can undo for 10 seconds.' });
       var modalEl = container.firstElementChild;
       var modal = new bootstrap.Modal(modalEl);
       modalEl.addEventListener('hidden.bs.modal', function () {

@@ -3,13 +3,24 @@
  */
 define([
   '../util/debounce',
+  '../util/undo',
+  './encrypted-store',
   './rule-actions',
   './modal-focus',
   'bootstrap',
   'hbs!templates/rule-form',
   'hbs!templates/rule-simulate-panel',
-], function (debounce, ruleActions, modalFocus, bootstrap, formTpl, simulateTpl) {
+], function (debounce, undo, store, ruleActions, modalFocus, bootstrap, formTpl, simulateTpl) {
   'use strict';
+
+  /**
+   * @param {object|null} view
+   * @returns {{kind: string, id: string, payload: object}|null}
+   */
+  function snapshot(view) {
+    if (!view) return null;
+    return { kind: 'tag_rule', id: view.id, payload: JSON.parse(JSON.stringify(view)) };
+  }
 
   var MATCHES = ['contains', 'starts_with', 'ends_with', 'equals', 'regex'];
 
@@ -107,12 +118,36 @@ define([
       var payload = readForm();
       var alert = modalEl.querySelector('#rule-form-alert');
       alert.innerHTML = '';
+      var beforeSnapshot = isEdit ? snapshot(store.get(rule.id)) : null;
       var promise = isEdit
         ? ruleActions.updateRule(rule.id, payload)
         : ruleActions.createRule(payload);
       promise
         .then(function (result) {
           modal.hide();
+          var refresh = function () {
+            if (typeof opts.onSaved === 'function') opts.onSaved();
+          };
+          if (isEdit) {
+            if (beforeSnapshot) {
+              undo.offer({
+                message: 'Rule saved',
+                run: function () {
+                  return store.applyBatch({ puts: [beforeSnapshot], deletes: [] });
+                },
+                refresh: refresh,
+              });
+            }
+          } else if (result && result.rule && result.rule.id) {
+            var createdId = result.rule.id;
+            undo.offer({
+              message: 'Rule saved',
+              run: function () {
+                return store.applyBatch({ puts: [], deletes: [createdId] });
+              },
+              refresh: refresh,
+            });
+          }
           if (opts.onSaved) opts.onSaved(result);
         })
         .catch(function (err) {

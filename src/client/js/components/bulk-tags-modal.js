@@ -3,14 +3,23 @@
  */
 define([
   '../util/transactions',
-  '../util/toast',
+  '../util/undo',
   './encrypted-store',
   './modal-focus',
   'bootstrap',
   'hbs!templates/bulk-tags-modal',
   'hbs!templates/partials/tag-chip',
-], function (transactionsUtil, toast, store, modalFocus, bootstrap, modalTpl) {
+], function (transactionsUtil, undo, store, modalFocus, bootstrap, modalTpl) {
   'use strict';
+
+  /**
+   * @param {object|null} view
+   * @returns {{kind: string, id: string, payload: object}|null}
+   */
+  function snapshot(view) {
+    if (!view) return null;
+    return { kind: 'transaction', id: view.id, payload: JSON.parse(JSON.stringify(view)) };
+  }
 
   /** @param {unknown} value @returns {string} */
   function escapeHtml(value) {
@@ -172,17 +181,33 @@ define([
           updateSaveState();
           return;
         }
+        var beforeById = {};
+        transactionsNow.forEach(function (tx) {
+          beforeById[String(tx.id)] = tx;
+        });
+        var beforeSnapshots = result.updatedIds
+          .map(function (id) {
+            return snapshot(beforeById[String(id)]);
+          })
+          .filter(Boolean);
         setBusy(true);
         store
           .saveMany('transaction', result.updatedTransactions)
           .then(function () {
             saving = false;
             modal.hide();
-            toast.show(
-              result.updated === 1
-                ? '1 transaction updated'
-                : result.updated + ' transactions updated'
-            );
+            undo.offer({
+              message:
+                result.updated === 1
+                  ? '1 transaction updated'
+                  : result.updated + ' transactions updated',
+              run: function () {
+                return store.applyBatch({ puts: beforeSnapshots, deletes: [] });
+              },
+              refresh: function () {
+                if (opts.onApplied) opts.onApplied(result);
+              },
+            });
             if (opts.onApplied) opts.onApplied(result);
           })
           .catch(function (err) {

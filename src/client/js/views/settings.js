@@ -8,6 +8,7 @@ define([
   '../api',
   '../util/session',
   '../util/toast',
+  '../util/undo',
   '../util/format',
   '../util/delete-data',
   '../util/crypto',
@@ -41,6 +42,7 @@ define([
   api,
   session,
   toast,
+  undo,
   format,
   deleteDataUtil,
   crypto,
@@ -1150,6 +1152,7 @@ define([
         verifyPromise
           .then(function () {
             var batch = deleteDataUtil.buildBatch(records, selected);
+            undo.clear();
             return store.applyBatch(batch);
           })
           .then(function () {

@@ -775,6 +775,13 @@ define([
     resetCacheStorage();
     lastLoadStats = null;
     lastWriteStats = null;
+    if (typeof document !== 'undefined' && typeof document.dispatchEvent === 'function') {
+      try {
+        document.dispatchEvent(new Event('buujai:store-cleared'));
+      } catch (err) {
+        /* ignore */
+      }
+    }
   }
 
   function count() {

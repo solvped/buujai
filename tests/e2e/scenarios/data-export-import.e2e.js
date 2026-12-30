@@ -286,8 +286,15 @@ export default {
     });
     assert.deepEqual(
       cardPositions.accountIds,
-      ['account-details-card', 'account-settings-card', 'appearance-card', 'data-card', 'danger-zone-card'],
-      'Account card order ends with data-card and danger-zone-card'
+      [
+        'account-details-card',
+        'account-settings-card',
+        'appearance-card',
+        'storage-card',
+        'data-card',
+        'danger-zone-card',
+      ],
+      'Account card order includes storage-card and ends with data-card and danger-zone-card'
     );
     assert.deepEqual(
       cardPositions.securityIds,

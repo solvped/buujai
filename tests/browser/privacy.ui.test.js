@@ -241,7 +241,7 @@ describe('011 Redaction view — rules CRUD, scrub & redirect', () => {
     const writesBeforeDelete = recordWrites(env).length;
     env.click(env.$('tr[data-redaction-rule-id="' + rule2 + '"] [data-action="delete"]'));
     await env.waitFor(() => env.$('#redaction-delete-modal'), { label: 'delete modal' });
-    expect(env.$('#redaction-delete-text').textContent).toBe('Delete this redaction rule? This cannot be undone.');
+    expect(env.$('#redaction-delete-text').textContent).toBe('Delete this redaction rule? You can undo for 10 seconds.');
     expect(env.$('#redaction-delete-modal').textContent).toContain('Beta');
     expect(recordWrites(env).length).toBe(writesBeforeDelete);
     env.click(env.$('#redaction-delete-confirm'));

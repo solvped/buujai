@@ -408,7 +408,7 @@ describe('002 tagging rules — UI acceptance', () => {
     await env.waitFor(() => env.$('#tag-delete-confirm'), { label: 'tag delete modal' });
     const modal = env.$('#tag-delete-confirm').closest('.modal');
     expect(modal.querySelector('.alert-warning')).toBeNull();
-    expect(modal.textContent.replace(/\s+/g, ' ')).toContain('This cannot be undone.');
+    expect(modal.textContent.replace(/\s+/g, ' ')).toContain('Delete unused? You can undo for 10 seconds.');
     expect(modal.textContent).toContain('Any transactions tagged with it will lose this tag.');
     expect(env.$('#tag-delete-confirm').textContent.trim()).toBe('Delete');
     expect(recordWrites(env).length).toBe(writesBefore);
@@ -631,7 +631,7 @@ describe('002 tagging rules — UI acceptance', () => {
     );
     env.click(env.$('#rule-save'));
     await env.waitFor(() => env.$('#rule-save') === null, { label: 'edit rule modal closed' });
-    await env.waitFor(() => toastTexts(env).filter((t) => t === 'Rule saved').length >= 2, {
+    await env.waitFor(() => toastTexts(env).filter((t) => t === 'Rule saved').length === 1, {
       label: 'edit saved toast',
     });
     const updated = storeFor(env).get(existing);
@@ -655,7 +655,7 @@ describe('002 tagging rules — UI acceptance', () => {
     await env.waitFor(() => env.$('#rule-delete-modal'), { label: 'rule delete modal' });
     const modal = env.$('#rule-delete-modal');
     expect(modal.querySelector('.modal-title').textContent.trim()).toBe('Delete rule');
-    expect(modal.textContent.replace(/\s+/g, ' ')).toContain('Delete this rule? This cannot be undone.');
+    expect(modal.textContent.replace(/\s+/g, ' ')).toContain('Delete this rule? You can undo for 10 seconds.');
     expect(modal.querySelector('.app-tag').textContent).toContain('groceries');
     expect(modal.querySelectorAll('code')[0].textContent).toBe('contains');
     expect(modal.querySelectorAll('code')[1].textContent).toBe('REWE');
