@@ -108,7 +108,10 @@ define(function () {
           ) {
             unauthenticatedHandler(error.code);
           }
-          return Promise.reject({ code: error.code, message: error.message, details: error.details });
+          var rejection = new Error(error.message);
+          rejection.code = error.code;
+          rejection.details = error.details;
+          return Promise.reject(rejection);
         }
         notifyActivity(method, path);
         return payload ? payload.data : null;

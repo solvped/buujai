@@ -639,7 +639,7 @@ define([
 
   function refreshAfterPasskeyChange() {
     if (!el) return;
-    load();
+    void load();
   }
 
   function openAddPasskeyModal() {
@@ -1463,7 +1463,7 @@ define([
     };
     var current = session.getState();
     state.email = current && current.user && current.user.email ? String(current.user.email) : '';
-    load();
+    void load();
   }
 
   function unmount() {

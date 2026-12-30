@@ -43,7 +43,16 @@ define(['../components/passkey-waiting'], function (passkeyWaiting) {
     var binary = '';
     for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
     var base64 = typeof btoa === 'function' ? btoa(binary) : '';
-    return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    var end = base64.length;
+    while (end > 0 && base64.charAt(end - 1) === '=') end--;
+    var out = '';
+    for (var j = 0; j < end; j++) {
+      var ch = base64.charAt(j);
+      if (ch === '+') out += '-';
+      else if (ch === '/') out += '_';
+      else out += ch;
+    }
+    return out;
   }
 
   function decodeBase64Url(value) {

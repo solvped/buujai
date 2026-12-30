@@ -189,7 +189,7 @@ function resolveBaseUrl(explicit, env) {
  * @returns {number}
  */
 function parseIntOption(raw, option, min, max) {
-  if (raw === undefined) return max === Infinity ? NaN : NaN;
+  if (raw === undefined) return Number.NaN;
   if (typeof raw !== 'string' || !/^[0-9]+$/.test(raw)) {
     throw usageError(`--${option} must be an integer between ${min} and ${max}`);
   }

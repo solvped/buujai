@@ -119,7 +119,9 @@ define(['./format'], function (format) {
         if (ids.indexOf(rawId) === -1) ids.push(rawId);
       }
     }
-    ids.sort();
+    ids.sort(function (a, b) {
+      return a.localeCompare(b);
+    });
 
     if (ids.length && tagsList.length) {
       var known = {};

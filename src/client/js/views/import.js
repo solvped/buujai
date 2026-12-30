@@ -230,7 +230,7 @@ define([
       );
     });
     Array.prototype.forEach.call(step.querySelectorAll('input[name=headerRow]'), function (radio) {
-      var value = radio.value === '' ? null : parseInt(radio.value, 10);
+      var value = radio.value === '' ? null : Number.parseInt(radio.value, 10);
       var current = options.headerRow === undefined ? null : options.headerRow;
       radio.checked = value === current;
     });
@@ -514,7 +514,7 @@ define([
     Array.prototype.forEach.call(step.querySelectorAll('input[name=headerRow]'), function (radio) {
       radio.addEventListener('change', function () {
         if (state.busy) return;
-        state.options.headerRow = radio.value === '' ? null : parseInt(radio.value, 10);
+        state.options.headerRow = radio.value === '' ? null : Number.parseInt(radio.value, 10);
         state.scrubbedContent = null;
         state.error = null;
         renderAlert();
@@ -527,7 +527,7 @@ define([
         if (state.busy) return;
         var field = select.getAttribute('data-field');
         var value = select.value;
-        state.options.mapping[field] = value === '' ? null : parseInt(value, 10);
+        state.options.mapping[field] = value === '' ? null : Number.parseInt(value, 10);
         Array.prototype.forEach.call(select.querySelectorAll('option'), function (option) {
           var selected = option.value === value;
           option.selected = selected;

@@ -155,7 +155,7 @@ define(['../util/crypto'], function (crypto) {
     var hint = readStoredHint(storage);
     if (!hint) return null;
     if (hint.vaultFingerprint !== marker.vaultFingerprint) {
-      clear();
+      void clear();
       return null;
     }
     return { email: hint.email, vaultFingerprint: hint.vaultFingerprint };

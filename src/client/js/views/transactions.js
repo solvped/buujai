@@ -49,7 +49,7 @@ define([
     state.busy = false;
     state.total = 0;
     state.page = { limit: pagination.PAGE_SIZE, offset: 0 };
-    load();
+    void load();
   }
 
   function unmount() {
@@ -106,7 +106,7 @@ define([
   function gotoPage(offset) {
     state.page.offset = Math.max(0, offset);
     state.selected = new Set();
-    load();
+    void load();
   }
 
   function pruneSelection() {
@@ -146,7 +146,7 @@ define([
       findTransaction: findTransaction,
       tags: state.tags,
       onChanged: function () {
-        load();
+        void load();
       },
       onError: function (err) {
         showListAlert(err && err.message ? err.message : 'Could not delete transaction');

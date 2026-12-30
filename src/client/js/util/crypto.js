@@ -38,7 +38,6 @@ define(function () {
   var SECRET_KEY_RE = /^[0-9a-f]{32}$/;
   var RECORD_ID_RE = /^[0-9a-f]{32}$/;
   var FINGERPRINT_RE = /^[0-9a-f]{64}$/;
-  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   var MAX_EMAIL_LENGTH = 254;
 
   /** @returns {Crypto|null} */
@@ -92,7 +91,9 @@ define(function () {
     var value = String(hex);
     if (value.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(value)) throw new Error('Invalid hex string');
     var out = new Uint8Array(value.length / 2);
-    for (var i = 0; i < out.length; i++) out[i] = parseInt(value.slice(i * 2, i * 2 + 2), 16);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = Number.parseInt(value.slice(i * 2, i * 2 + 2), 16);
+    }
     return out;
   }
 
@@ -171,6 +172,16 @@ define(function () {
     return String(email === null || email === undefined ? '' : email)
       .trim()
       .toLowerCase();
+  }
+
+  /** @param {unknown} email @returns {boolean} */
+  function isValidEmail(email) {
+    var value = String(email);
+    if (/\s/.test(value)) return false;
+    var parts = value.split('@');
+    if (parts.length !== 2 || parts[0].length === 0) return false;
+    var dot = parts[1].indexOf('.');
+    return dot > 0 && dot < parts[1].length - 1;
   }
 
   /**
@@ -715,7 +726,7 @@ define(function () {
     if (typeof hint.email !== 'string') return false;
     if (hint.email.length === 0 || hint.email.length > MAX_EMAIL_LENGTH) return false;
     if (hint.email !== normalizeAccountEmail(hint.email)) return false;
-    if (!EMAIL_RE.test(hint.email)) return false;
+    if (!isValidEmail(hint.email)) return false;
     if (typeof hint.vaultFingerprint !== 'string' || !FINGERPRINT_RE.test(hint.vaultFingerprint)) {
       return false;
     }

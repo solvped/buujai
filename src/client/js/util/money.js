@@ -83,8 +83,8 @@ define(['./format'], function (format) {
     var fracPart = parts[1] || '';
     var scale = decimals > 0 ? Math.pow(10, decimals) : 1;
     var minor =
-      parseInt(intPart, 10) * scale +
-      (decimals > 0 ? parseInt(fracPart.padEnd(decimals, '0') || '0', 10) : 0);
+      Number.parseInt(intPart, 10) * scale +
+      (decimals > 0 ? Number.parseInt(fracPart.padEnd(decimals, '0') || '0', 10) : 0);
     if (!Number.isSafeInteger(minor)) return { error: errorText };
     return { minor: negative && minor !== 0 ? -minor : minor };
   }

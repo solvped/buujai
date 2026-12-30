@@ -109,7 +109,11 @@ function modalValue(values) {
  */
 function cleanDateCell(cell) {
   let s = String(cell ?? '').trim();
-  s = s.replace(/^['"]+/, '').replace(/['"]+$/, '').trim();
+  let start = 0;
+  let end = s.length;
+  while (start < end && (s.charAt(start) === "'" || s.charAt(start) === '"')) start++;
+  while (end > start && (s.charAt(end - 1) === "'" || s.charAt(end - 1) === '"')) end--;
+  s = s.slice(start, end).trim();
   s = s.replace(/[T ]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\s*$/, '').trim();
   return s;
 }
@@ -320,8 +324,8 @@ function toMinorUnits(numeric, decimalSeparator = '.', decimals = 2) {
   }
   if (fracPart.length < places) fracPart = fracPart.padEnd(places, '0');
 
-  const intVal = parseInt(intPart, 10);
-  const frac = fracPart === '' ? 0 : parseInt(fracPart, 10);
+  const intVal = Number.parseInt(intPart, 10);
+  const frac = fracPart === '' ? 0 : Number.parseInt(fracPart, 10);
   const scale = Math.pow(10, places);
   const minor = intVal * scale + frac;
   return Number.isSafeInteger(minor) ? minor : null;

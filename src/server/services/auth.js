@@ -72,7 +72,6 @@ export function validateIdleTimeout(raw, code = 'INVALID_IDLE_TIMEOUT') {
   return raw;
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SESSION_TTL_MS = SESSION_TTL_DAYS * 86_400_000;
 
 /**
@@ -87,6 +86,19 @@ export function normalizeEmail(email) {
 }
 
 /**
+ * Check the basic email shape without a backtracking regex.
+ * @param {string} email
+ * @returns {boolean}
+ */
+function isValidEmail(email) {
+  if (/\s/.test(email)) return false;
+  const parts = email.split('@');
+  if (parts.length !== 2 || parts[0].length === 0) return false;
+  const dot = parts[1].indexOf('.');
+  return dot > 0 && dot < parts[1].length - 1;
+}
+
+/**
  * Validate and normalise an email (setup flow).
  * @param {unknown} raw
  * @returns {string}
@@ -95,7 +107,7 @@ export function normalizeEmail(email) {
 export function validateEmail(raw) {
   if (typeof raw !== 'string') throw new ApiError('INVALID_EMAIL', 'Email is required', 422);
   const email = normalizeEmail(raw);
-  if (email.length === 0 || email.length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(email)) {
+  if (email.length === 0 || email.length > MAX_EMAIL_LENGTH || !isValidEmail(email)) {
     throw new ApiError('INVALID_EMAIL', 'Email is invalid', 422);
   }
   return email;

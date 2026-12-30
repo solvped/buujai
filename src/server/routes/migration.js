@@ -45,7 +45,7 @@ export async function exportSnapshot(req, { db, session, user }) {
       403
     );
   }
-  const createdAtMs = session && session.createdAt ? Date.parse(session.createdAt) : NaN;
+  const createdAtMs = session && session.createdAt ? Date.parse(session.createdAt) : Number.NaN;
   if (!Number.isFinite(createdAtMs) || Date.now() - createdAtMs > MIGRATION_EXPORT_WINDOW_MS) {
     throw new ApiError(
       'MIGRATION_EXPORT_EXPIRED',

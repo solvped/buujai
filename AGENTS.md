@@ -334,6 +334,9 @@ Rules:
   same-view hash changes instead of remounting (see `016`).
 - Keep modules small and single-purpose. One resource per route file, one
   concern per service file.
+- **JavaScript built-ins.** Use `Number.parseInt`, `Number.parseFloat`,
+  `Number.isNaN`, and `Number.NaN` instead of the global `parseInt`,
+  `parseFloat`, `isNaN`, and `NaN`.
 - Validate all input at the API boundary; never trust client payloads. Return
   `422` for invalid payloads and `400` for malformed requests. JSON bodies are
   streamed with a per-route byte cap (16 KiB default, 1.5 MiB for record PUT,

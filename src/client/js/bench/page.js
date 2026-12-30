@@ -319,6 +319,12 @@ define([
     }
   }
 
+  function benchError(code, message) {
+    var err = new Error(message);
+    err.code = code;
+    return err;
+  }
+
   function isSignInError(err) {
     var code = err && err.code;
     return (
@@ -420,11 +426,11 @@ define([
 
   function unlockDek() {
     if (!hasTrustedDevice()) {
-      return Promise.reject({ code: 'TRUSTED_DEVICE_INVALID', message: SIGN_IN_INSTRUCTION });
+      return Promise.reject(benchError('TRUSTED_DEVICE_INVALID', SIGN_IN_INSTRUCTION));
     }
     return api.vault.get().then(function (envelope) {
       if (!envelope || envelope.exists === false) {
-        return Promise.reject({ code: 'VAULT_LOCKED', message: SIGN_IN_INSTRUCTION });
+        return Promise.reject(benchError('VAULT_LOCKED', SIGN_IN_INSTRUCTION));
       }
       return crypto.vaultFingerprint(envelope).then(function (fingerprint) {
         if (deviceStore.hasMarker()) {
@@ -442,20 +448,20 @@ define([
     var legacy = null;
     try {
       var raw = localStorage.getItem(crypto.LEGACY_TRUSTED_DEVICE_STORAGE_KEY);
-      if (!raw) return Promise.reject({ code: 'TRUSTED_DEVICE_INVALID', message: SIGN_IN_INSTRUCTION });
+      if (!raw) return Promise.reject(benchError('TRUSTED_DEVICE_INVALID', SIGN_IN_INSTRUCTION));
       legacy = JSON.parse(raw);
     } catch (err) {
       legacy = null;
     }
     if (!crypto.isValidLegacyTrustedDeviceRecord(legacy) || legacy.vaultFingerprint !== fingerprint) {
       clearLegacyTrustedDevice();
-      return Promise.reject({ code: 'TRUSTED_DEVICE_INVALID', message: SIGN_IN_INSTRUCTION });
+      return Promise.reject(benchError('TRUSTED_DEVICE_INVALID', SIGN_IN_INSTRUCTION));
     }
     return crypto.unwrapLegacyTrustedDek(legacy, envelope).then(function (dekKey) {
       return deviceStore.save(dekKey, fingerprint).then(function (saved) {
         clearLegacyTrustedDevice();
         if (!saved) {
-          return Promise.reject({ code: 'TRUSTED_DEVICE_INVALID', message: SIGN_IN_INSTRUCTION });
+          return Promise.reject(benchError('TRUSTED_DEVICE_INVALID', SIGN_IN_INSTRUCTION));
         }
         return dekKey;
       });

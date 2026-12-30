@@ -342,9 +342,9 @@ define(['chart', '../util/money', '../util/theme'], function (Chart, money, them
     var match = /^#([0-9a-f]{6})$/i.exec(String(color || ''));
     if (!match) return color;
     var hex = match[1];
-    var r = parseInt(hex.slice(0, 2), 16);
-    var g = parseInt(hex.slice(2, 4), 16);
-    var b = parseInt(hex.slice(4, 6), 16);
+    var r = Number.parseInt(hex.slice(0, 2), 16);
+    var g = Number.parseInt(hex.slice(2, 4), 16);
+    var b = Number.parseInt(hex.slice(4, 6), 16);
     return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + alpha + ')';
   }
 

@@ -67,7 +67,7 @@ define(function () {
         } else {
           entries.push({
             id: keyOf(item.id),
-            kind: item.kind || item.kind,
+            kind: item.kind,
             payload: item,
           });
         }

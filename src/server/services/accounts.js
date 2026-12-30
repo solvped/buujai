@@ -68,6 +68,17 @@ function emailArg(raw, opts = {}) {
 }
 
 /**
+ * Remove trailing `/` characters without a backtracking regex.
+ * @param {string} value
+ * @returns {string}
+ */
+function stripTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value.charAt(end - 1) === '/') end--;
+  return value.slice(0, end);
+}
+
+/**
  * Validate a base URL option.
  * @param {unknown} raw
  * @returns {string|null}
@@ -88,7 +99,7 @@ export function validateBaseUrl(raw) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new AccountsError('Base URL must use http or https', { code: 'INVALID_BASE_URL', exitCode: 2 });
   }
-  return trimmed.replace(/\/+$/, '');
+  return stripTrailingSlashes(trimmed);
 }
 
 /**
@@ -142,7 +153,7 @@ export function findInviteByCode(db, rawToken) {
  * @returns {string}
  */
 export function buildInviteLink(baseUrl, token, email) {
-  const base = String(baseUrl).replace(/\/+$/, '');
+  const base = stripTrailingSlashes(String(baseUrl));
   return `${base}/#/join?code=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
 }
 

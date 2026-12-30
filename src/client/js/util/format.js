@@ -40,6 +40,21 @@ define(function () {
   }
 
   /**
+   * Insert thousands separators into a non-negative integer string.
+   * @param {number|string} value
+   * @returns {string}
+   */
+  function groupThousands(value) {
+    var text = String(value);
+    var first = text.length % 3 || 3;
+    var out = text.slice(0, first);
+    for (var i = first; i < text.length; i += 3) {
+      out += ',' + text.slice(i, i + 3);
+    }
+    return out;
+  }
+
+  /**
    * Format integer minor units for display, e.g. `123456, 'CAD'` -> `$1,234.56`,
    * `1234, 'JPY'` -> `¥1,234`, `-123456, 'EUR'` -> `−€1,234.56`.
    * Unsupported/missing currency falls back to CAD formatting.
@@ -61,7 +76,7 @@ define(function () {
     } else {
       whole = abs;
     }
-    var grouped = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    var grouped = groupThousands(whole);
     return (
       (negative ? '\u2212' : '') +
       meta.symbol +
