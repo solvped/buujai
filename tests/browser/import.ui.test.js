@@ -13,6 +13,9 @@ import {
   storeFor,
   uploadCsv,
 } from './fixtures.js';
+import { useTestClock } from '../helpers/clock.js';
+
+useTestClock();
 
 const SIMPLE_CSV = 'Date;Description;Amount\n2026-03-01;REWE Einkauf;-42.10\n2026-03-02;Cafe;-3.50\n';
 

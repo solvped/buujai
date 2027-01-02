@@ -18,6 +18,9 @@ import {
   vaultFor,
 } from './fixtures.js';
 import { ensureFixtureVault } from './crypto-fixtures.js';
+import { useTestClock } from '../helpers/clock.js';
+
+useTestClock();
 
 const EMAIL = 'test@example.com';
 const PASSWORD = FIXTURE_PASSWORD;
