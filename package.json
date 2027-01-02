@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "bootstrap": "5.3.9",
-    "chart.js": "4.6.3",
+    "chart.js": "4.6.4",
     "handlebars": "4.7.10",
     "requirejs": "2.3.8",
     "requirejs-text": "2.0.16"
