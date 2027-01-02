@@ -15,6 +15,7 @@ const ROOT = new URL('../../', import.meta.url);
 const ROOT_PATH = fileURLToPath(ROOT);
 const pkg = JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8'));
 const manifest = JSON.parse(readFileSync(new URL('src/client/licenses/manifest.json', ROOT), 'utf8'));
+const DEPENDENCIES = JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8')).dependencies;
 const CURRENT_VERSION = pkg.version;
 const loader = createAmdLoader({
   jsDir: path.join(ROOT_PATH, 'src/client/js'),
@@ -179,8 +180,8 @@ describe('035 About panel and footer links — browser acceptance', () => {
       const versionEl = row.querySelector('.app-about-software-version');
       if (entry.appVersion) {
         expect(versionEl.textContent.trim()).toBe('v' + CURRENT_VERSION);
-      } else if (entry.version) {
-        expect(versionEl.textContent.trim()).toBe(entry.version);
+      } else if (entry.package) {
+        expect(versionEl.textContent.trim()).toBe(DEPENDENCIES[entry.package]);
       } else {
         expect(versionEl).toBeNull();
       }

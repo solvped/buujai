@@ -33,11 +33,26 @@ define(
     }
 
     /**
+     * Parse the generated `{ package: version }` map.
+     * @param {unknown} raw
+     * @returns {object}
+     */
+    function parseVersions(raw) {
+      try {
+        var parsed = JSON.parse(String(raw));
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch (err) {
+        return {};
+      }
+    }
+
+    /**
      * Parse and sanitize the license manifest document.
      * @param {unknown} raw
+     * @param {object} versions package name to version
      * @returns {Array<object>}
      */
-    function parseManifest(raw) {
+    function parseManifest(raw, versions) {
       var parsed = raw;
       if (typeof raw === 'string') {
         try {
@@ -65,7 +80,8 @@ define(
           continue;
         }
         var appVersion = entry.appVersion === true;
-        var version = typeof entry.version === 'string' && entry.version.trim() ? entry.version.trim() : '';
+        var pinned = typeof entry.package === 'string' ? versions[entry.package] : null;
+        var version = typeof pinned === 'string' ? pinned.trim() : '';
         rows.push({
           name: entry.name.trim(),
           role: entry.role.trim(),
@@ -81,16 +97,28 @@ define(
     function loadManifest() {
       if (state.loading || state.loaded) return;
       state.loading = true;
-      var settle = function (text) {
+      var settle = function (text, versionsText) {
         state.loading = false;
         state.loaded = true;
-        state.software = text ? parseManifest(text) : [];
+        state.software = text ? parseManifest(text, parseVersions(versionsText)) : [];
+      };
+      var loadVersions = function (text) {
+        require(
+          ['text!../../vendor/versions.json'],
+          function (versionsText) {
+            settle(text, versionsText);
+          },
+          function () {
+            // Missing versions: list the software without version numbers.
+            settle(text, null);
+          }
+        );
       };
       try {
         require(
           ['text!../../licenses/manifest.json'],
           function (text) {
-            settle(text);
+            loadVersions(text);
           },
           function () {
             // Missing/unreadable manifest: About still opens with app info.

@@ -107,8 +107,9 @@ server dependency changes. The app keeps working offline with the same local
   `package.json` `dependencies` entry to the exact upstream files and copies
   them verbatim into `src/client/vendor/`. Fail loudly (exit `1`) on a missing
   package, missing file, empty file, or unmapped dependency. Idempotent and
-  deterministic; creates directories; removes unexpected files from
-  `src/client/vendor/`; exposes helpers for offline unit tests.
+  deterministic; creates directories; writes `versions.json` (`{ package:
+  version }` from `dependencies`, read by the About panel, `035`); removes
+  other unexpected files from `src/client/vendor/`; exposes helpers for offline unit tests.
 - Wire generation:
   - `package.json` scripts: **only** `"postinstall": "bun scripts/sync-vendor.js"`
     (automatic: every `bun install` regenerates vendor files locally, in the
