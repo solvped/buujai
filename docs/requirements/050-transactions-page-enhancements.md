@@ -296,7 +296,9 @@ runtime dependency changes.
    changes re-parse the hash (current-year default supplied), update control
    values (without remounting), reset pagination/selection/anchor and reload.
    Invalid hash values are tolerated: invalid year/month/from/to are dropped,
-   month without year is dropped, unknown keys ignored; a parsed `from > to`
+   month without a
+   year means the current year (month with `year=all` or an invalid year is
+   dropped), unknown keys ignored; a parsed `from > to`
    shows the range error and applies no range while keeping other valid
    filters.
 8. With active filters (any filter differing from the default state) and zero
@@ -627,8 +629,11 @@ acceptance testing, §Real-browser e2e (015) and §Performance benchmarks (013))
       when `parse` runs, then `year` is `2026`; given `year=all` then `year` is
       `null`; given invalid year `abc` then it falls back to `defaultYear`; given
       valid `year=2025` then `year` is `2025`.
-- [ ] `[unit]` Given invalid hash values (year `abc`, month `13`, month without
-      year, invalid `from` date, empty tag parts), when `parse` runs, then it
+- [ ] `[unit]` Given `month=4` and no `year` key, when `parse` runs, then
+      `month` is `4` in the default year; with `year=all` or `year=abc` the
+      month is dropped.
+- [ ] `[unit]` Given invalid hash values (year `abc`, month `13`, invalid
+      `from` date, empty tag parts), when `parse` runs, then it
       drops the invalid values without throwing, applies default year, and
       deduplicates `tagIds`.
 - [ ] `[unit]` Given an active filter object, when `serialize` then `parse`

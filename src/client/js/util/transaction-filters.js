@@ -94,21 +94,20 @@ define(['./calendar'], function (calendar) {
     }
 
     var rawYear = params.get('year');
-    var explicitValidYear = false;
     if (rawYear === 'all') {
       filters.year = null;
     } else if (rawYear !== null) {
       var parsedYear = validYear(rawYear);
       if (parsedYear !== null) {
         filters.year = parsedYear;
-        explicitValidYear = true;
       }
     }
 
     var rawMonth = params.get('month');
+    // `serialize` omits the default year, so a month alone belongs to it. A year
+    // that is present but invalid, or `all`, still drops the month.
     if (
-      explicitValidYear &&
-      filters.year !== null &&
+      (rawYear === null || validYear(rawYear) !== null) &&
       rawMonth !== null &&
       /^\d{1,2}$/.test(rawMonth)
     ) {

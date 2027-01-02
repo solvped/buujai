@@ -60,8 +60,11 @@ describe('transaction filters', () => {
     expect(parsed.untagged).toBe(false);
     expect(parsed.q).toBe('keep');
     expect(filterUtil.parse('#/transactions?month=4&year=2026', { defaultYear: 2026 }).month).toBe(4);
-    expect(filterUtil.parse('#/transactions?month=4', { defaultYear: 2026 }).month).toBeNull();
+    const monthOnly = filterUtil.parse('#/transactions?month=4', { defaultYear: 2026 });
+    expect(monthOnly).toMatchObject({ year: 2026, month: 4 });
+    expect(filterUtil.serialize(monthOnly, { defaultYear: 2026 })).toBe('?month=4');
     expect(filterUtil.parse('#/transactions?month=4&year=all', { defaultYear: 2026 }).month).toBeNull();
+    expect(filterUtil.parse('#/transactions?month=4&year=abc', { defaultYear: 2026 }).month).toBeNull();
     expect(filterUtil.parse('#/transactions?q=a+b').q).toBe('a b');
   });
 
