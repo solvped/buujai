@@ -656,14 +656,16 @@ describe('050 search, filters and hash state', () => {
     expect(hashParams(env).get('month')).toBe('3');
 
     env.change(yearSelect, String(currentYear));
-    await env.waitFor(() => env.$$('tr[data-transaction-id]').length === 2, {
+    // The month filter carries over to the newly selected year.
+    await env.waitFor(() => rowEl(env, y2026m3) && !rowEl(env, y2025m3), {
       label: 'current year selected again',
     });
+    expect(selectedOptionValue(monthSelect)).toBe('3');
     expect(hashParams(env).has('year')).toBe(false);
-    expect(env.$('#transactions-count-pill').textContent.trim()).toBe('2 transaction(s)');
+    expect(env.$('#transactions-count-pill').textContent.trim()).toBe('1 transaction(s)');
 
     env.change(monthSelect, '1');
-    await env.waitFor(() => env.$$('tr[data-transaction-id]').length === 1, {
+    await env.waitFor(() => rowEl(env, y2026m1) && !rowEl(env, y2026m3), {
       label: 'current year month filter',
     });
     expect(rowEl(env, y2026m1)).toBeTruthy();
