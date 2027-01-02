@@ -4,9 +4,6 @@ import { hashPassword } from '../../src/server/services/auth.js';
 import { seedUser } from '../helpers/auth.js';
 import { createEnv } from './env.js';
 import { assignTag, seedRule, seedTag, seedTransaction, uploadCsv } from './fixtures.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 const YEAR = 2026;
 const EMAIL = 'me@example.com';

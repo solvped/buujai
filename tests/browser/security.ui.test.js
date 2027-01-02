@@ -4,9 +4,6 @@ import { hashPassword } from '../../src/server/services/auth.js';
 import { seedUser } from '../helpers/auth.js';
 import { createEnv, sleep } from './env.js';
 import { FIXTURE_PASSWORD } from './fixtures.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 const EMAIL = 'me@example.com';
 

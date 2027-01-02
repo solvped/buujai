@@ -15,9 +15,6 @@ import {
   writeLegacyTrustedDevice,
 } from './fixtures.js';
 import { ensureFixtureVault, fixtureForDb, getFixtureVault } from './crypto-fixtures.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 const EMAIL = 'me@example.com';
 const PASSWORD = FIXTURE_PASSWORD;

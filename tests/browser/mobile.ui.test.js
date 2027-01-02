@@ -15,9 +15,6 @@ import {
 import { ensureFixtureVault } from './crypto-fixtures.js';
 import { createSession } from '../../src/server/services/auth.js';
 import { seedUser } from '../helpers/auth.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 const YEAR = new Date().getFullYear();
 const MONTH_NAMES = [
@@ -840,12 +837,14 @@ describe('036 chart wrappers', () => {
   test('phone yearly report uses height classes with no inline height and keeps wrapper identity across updates', async () => {
     const db = openDatabase(':memory:');
     const tag = await seedTag(db, 'groceries');
-    // The chart defaults to the year's last six months, so seed inside them.
-    const occurredOn = YEAR + '-09-05';
+    const now = new Date();
+    const occurredOn =
+      now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-05';
     const tx = await seedTransaction(db, { occurredOn: occurredOn, title: 'Groceries', amountMinor: -4210 });
     await seedTransaction(db, { occurredOn: occurredOn, title: 'Income', amountMinor: 2000 });
     await assignTag(db, tx, tag, 'manual');
-    const env = await createEnv({ width: 390, hash: '#/reports/' + YEAR, db });
+    const numericYear = now.getFullYear();
+    const env = await createEnv({ width: 390, hash: '#/reports/' + numericYear, db });
     await env.waitFor(() => env.$('#monthly-bar') && env.$('#tag-doughnut'), { label: 'yearly charts' });
 
     const barWrapper = env.$('#monthly-spending-card .report-chart');

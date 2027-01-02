@@ -2,9 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createEnv, sleep } from './env.js';
 import { seedTag, seedTransaction } from './fixtures.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 function cardIds(section) {
   return Array.from(section.querySelectorAll(':scope > .app-card')).map((el) => el.id);

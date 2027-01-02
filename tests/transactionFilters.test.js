@@ -90,18 +90,18 @@ describe('transaction filters', () => {
 
   test('isEmpty, hasNonDefaultFilters and toListParams match the default current-year state', () => {
     const defaults = filterUtil.parse('#/transactions', { defaultYear: 2026 });
-    expect(filterUtil.isEmpty(defaults, { defaultYear: 2026 })).toBe(true);
+    expect(filterUtil.isEmpty(defaults)).toBe(true);
     expect(filterUtil.hasNonDefaultFilters(defaults, 2026)).toBe(false);
     expect(filterUtil.serialize(defaults, { defaultYear: 2026 })).toBe('');
     expect(filterUtil.toListParams(defaults)).toEqual({ year: 2026 });
 
     const allYears = { ...defaults, year: null };
-    expect(filterUtil.isEmpty(allYears, { defaultYear: 2026 })).toBe(false);
+    expect(filterUtil.isEmpty(allYears)).toBe(false);
     expect(filterUtil.hasNonDefaultFilters(allYears, 2026)).toBe(true);
     expect(filterUtil.toListParams(allYears)).toEqual({});
 
     const otherYear = { ...defaults, year: 2025 };
-    expect(filterUtil.isEmpty(otherYear, { defaultYear: 2026 })).toBe(false);
+    expect(filterUtil.isEmpty(otherYear)).toBe(false);
     expect(filterUtil.hasNonDefaultFilters(otherYear, 2026)).toBe(true);
 
     expect(filterUtil.hasNonDefaultFilters({ ...defaults, month: 2 }, 2026)).toBe(true);

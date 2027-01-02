@@ -2,9 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { openDatabase } from '../../src/server/db/index.js';
 import { createEnv, sleep } from './env.js';
 import { seedRule, seedTag, seedTransaction, storeFor } from './fixtures.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 const YEAR = new Date().getFullYear();
 

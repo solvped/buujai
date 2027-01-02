@@ -10,9 +10,6 @@ import {
   seedLegacyV2Vault,
   storeFor,
 } from './fixtures.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 const EMAIL = 'me@example.com';
 const PASSWORD = FIXTURE_PASSWORD;

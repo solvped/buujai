@@ -8,9 +8,6 @@ import {
   setUserIdleTimeout,
   storeFor,
 } from './fixtures.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 const TRUSTED = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;
 const REMEMBERED = clientCrypto.REMEMBERED_ACCOUNT_STORAGE_KEY;

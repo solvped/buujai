@@ -3,9 +3,6 @@ import { readFileSync } from 'node:fs';
 import { openDatabase } from '../../src/server/db/index.js';
 import { seedUser } from '../helpers/auth.js';
 import { createEnv } from './env.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 const APP_VERSION = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 const SEEN_PREFIX = 'buujai.seenRelease.v1.';

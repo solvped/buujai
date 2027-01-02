@@ -19,9 +19,6 @@ import {
   storeFor,
   uploadCsv,
 } from './fixtures.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 const YEAR = new Date().getFullYear();
 const TRUSTED = clientCrypto.TRUSTED_DEVICE_STORAGE_KEY;

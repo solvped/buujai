@@ -14,9 +14,6 @@ import {
   storeFor,
 } from './fixtures.js';
 import { readEncryptedRecord } from './crypto-fixtures.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 const ROOT = path.resolve(import.meta.dir, '../..');
 

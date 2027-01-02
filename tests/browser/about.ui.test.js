@@ -7,9 +7,6 @@ import { hashPassword } from '../../src/server/services/auth.js';
 import { seedUser } from '../helpers/auth.js';
 import { createAmdLoader } from './amd.js';
 import { createEnv, sleep } from './env.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 const ROOT = new URL('../../', import.meta.url);
 const ROOT_PATH = fileURLToPath(ROOT);

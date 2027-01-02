@@ -7,9 +7,6 @@ import { openDatabase } from '../../src/server/db/index.js';
 import { createSession } from '../../src/server/services/auth.js';
 import { seedUser } from '../helpers/auth.js';
 import { createEnv } from './env.js';
-import { useTestClock } from '../helpers/clock.js';
-
-useTestClock();
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
