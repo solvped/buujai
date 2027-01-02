@@ -596,6 +596,32 @@ function disposeEnv(env) {
 }
 
 /**
+ * Real browsers never fire `hashchange` for `history.pushState` or
+ * `replaceState`, but happy-dom does, from a timer. That late event can cancel
+ * work started in the meantime (e.g. a running Undo), so swallow it. Call this
+ * before the app adds its own listeners.
+ * @param {Window} win
+ */
+function matchBrowserHistoryEvents(win) {
+  const silent = new Set();
+  const key = (oldURL, newURL) => oldURL + ' ' + newURL;
+
+  win.addEventListener('hashchange', (event) => {
+    if (silent.delete(key(event.oldURL, event.newURL))) event.stopImmediatePropagation();
+  });
+
+  for (const method of ['pushState', 'replaceState']) {
+    const original = win.history[method].bind(win.history);
+    win.history[method] = (...args) => {
+      const oldURL = win.location.href;
+      const oldHash = win.location.hash;
+      original(...args);
+      if (win.location.hash !== oldHash) silent.add(key(oldURL, win.location.href));
+    };
+  }
+}
+
+/**
  * Create a fresh app environment (one per test).
  * @param {{hash?: string, db?: object, templatesDir?: string, auth?: boolean, requestLimits?: object, width?: number, matchMediaDark?: boolean}} [opts]
  *   `hash` starts the router at a route (avoids the reports default redirect),
@@ -612,6 +638,7 @@ export async function createEnv(opts) {
   activeEnv = null;
   const startHash = opts && opts.hash ? opts.hash : '';
   const win = new Window({ url: 'http://localhost/' + startHash });
+  matchBrowserHistoryEvents(win);
   const parsedWidth = opts && opts.width !== undefined ? Number(opts.width) : 1024;
   let viewportWidth = Number.isFinite(parsedWidth) && parsedWidth > 0 ? parsedWidth : 1024;
   const prefersDark = !!(opts && opts.matchMediaDark);
