@@ -604,6 +604,18 @@ describe('050 search, filters and hash state', () => {
     expect(env.document.activeElement).not.toBe(search);
   });
 
+  test('a current-year month filter survives loading its own URL', async () => {
+    const year = new Date().getFullYear();
+    const db = openDatabase(':memory:');
+    const march = await seedTransaction(db, { occurredOn: year + '-03-05', title: 'March', amountMinor: -1000 });
+    const january = await seedTransaction(db, { occurredOn: year + '-01-05', title: 'January', amountMinor: -1000 });
+    const env = await createEnv({ hash: '#/transactions?month=3', db });
+    await env.waitFor(() => rowEl(env, march), { label: 'march row' });
+    expect(rowEl(env, january)).toBeNull();
+    expect(selectedOptionValue(env.$('#transactions-filter-month'))).toBe('3');
+    expect(selectedOptionValue(env.$('#transactions-filter-year'))).toBe(String(year));
+  });
+
   test('year defaults to current year, All years uses year=all and Month syncs with year', async () => {
     const currentYear = new Date().getFullYear();
     const previousYear = currentYear - 1;
