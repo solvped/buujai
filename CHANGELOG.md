@@ -2,6 +2,13 @@
 
 All notable user-visible changes to Buujai are recorded here, newest first.
 
+## [0.6.1] - 2027-01-02
+
+### Fixed
+
+- Reloading the Transactions page now keeps a selected month when the default current year is omitted from the address.
+- The About panel now shows dependency versions from the installed packages, so displayed versions stay accurate after updates.
+
 ## [0.6.0] - 2026-12-30
 
 ### Added
