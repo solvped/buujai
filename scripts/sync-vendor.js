@@ -48,6 +48,12 @@ export const VENDOR_FILES = [
   },
 ];
 
+/**
+ * Generated `{ package: version }` map that the About panel reads, so license
+ * entries never need a hand-maintained version number.
+ */
+export const VERSIONS_FILE = 'src/client/vendor/versions.json';
+
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function isInside(root, target) {
@@ -136,6 +142,9 @@ export function syncVendor({ root = REPO_ROOT, log = console.log } = {}) {
     plan.push({ ...entry, version, sourcePath, destPath, bytes });
   }
 
+  const versions = Object.fromEntries(plan.map((item) => [item.package, item.version]));
+  const versionsPath = join(rootDir, VERSIONS_FILE);
+
   const destDirs = new Set(plan.map((item) => dirname(item.destPath)));
   for (const dir of destDirs) mkdirSync(dir, { recursive: true });
 
@@ -149,7 +158,9 @@ export function syncVendor({ root = REPO_ROOT, log = console.log } = {}) {
     }
   }
 
-  const expected = new Set(plan.map((item) => item.destPath));
+  writeFileSync(versionsPath, `${JSON.stringify(versions, null, 2)}\n`);
+
+  const expected = new Set([...plan.map((item) => item.destPath), versionsPath]);
   for (const dir of destDirs) {
     for (const name of readdirSync(dir)) {
       const full = join(dir, name);

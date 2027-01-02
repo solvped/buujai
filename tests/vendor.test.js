@@ -276,6 +276,9 @@ describe('vendor sync fixture behaviour', () => {
     const result = syncVendor({ root, log: (line) => output.push(line) });
     expect(result.synced.length).toBe(6);
     expect(existsSync(join(root, 'src/client/vendor/unexpected.txt'))).toBe(false);
+    expect(
+      JSON.parse(readFileSync(join(root, 'src/client/vendor/versions.json'), 'utf8')),
+    ).toEqual(FIXTURE_DEPENDENCIES);
     expect(output).toContain(
       `bootstrap ${FIXTURE_DEPENDENCIES.bootstrap} -> src/client/vendor/bootstrap.bundle.min.js`,
     );

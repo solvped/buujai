@@ -64,15 +64,15 @@ component; not a human changelog):
   "software": [
     { "name": "Buujai", "role": "Application", "appVersion": true,
       "license": "AGPL-3.0-or-later", "licenseFile": "agpl-3.0-or-later.txt" },
-    { "name": "Bootstrap", "role": "Frontend", "version": "5.3.9",
+    { "name": "Bootstrap", "role": "Frontend", "package": "bootstrap",
       "license": "MIT", "licenseFile": "bootstrap.txt" },
-    { "name": "Chart.js", "role": "Frontend", "version": "4.6.3",
+    { "name": "Chart.js", "role": "Frontend", "package": "chart.js",
       "license": "MIT", "licenseFile": "chart.js.txt" },
-    { "name": "Handlebars", "role": "Frontend", "version": "4.7.10",
+    { "name": "Handlebars", "role": "Frontend", "package": "handlebars",
       "license": "MIT", "licenseFile": "handlebars.txt" },
-    { "name": "RequireJS", "role": "Frontend", "version": "2.3.8",
+    { "name": "RequireJS", "role": "Frontend", "package": "requirejs",
       "license": "MIT", "licenseFile": "requirejs.txt" },
-    { "name": "RequireJS text plugin", "role": "Frontend", "version": "2.0.16",
+    { "name": "RequireJS text plugin", "role": "Frontend", "package": "requirejs-text",
       "license": "MIT", "licenseFile": "requirejs-text.txt" },
     { "name": "Bun", "role": "Runtime",
       "license": "MIT", "licenseFile": "bun.txt" },
@@ -86,8 +86,8 @@ component; not a human changelog):
 | ----- | ---- | -------- | ----- |
 | `name` | string | yes | display name |
 | `role` | string | yes | `Application` / `Frontend` / `Runtime` / `Storage` |
-| `version` | string | one of `version`/`appVersion` | exact version; must equal the matching `package.json` dependency version |
-| `appVersion` | `true` | one of `version`/`appVersion` | app entry only; UI resolves it from the current session version (fallback: loaded changelog latest version), guard test requires entry count = 1 and `package.json.version` non-empty |
+| `package` | string | one of `package`/`appVersion` | `package.json` dependency name; the version comes from the generated `/vendor/versions.json` (`027`), never from the manifest |
+| `appVersion` | `true` | one of `package`/`appVersion` | app entry only; UI resolves it from the current session version (fallback: loaded changelog latest version), guard test requires entry count = 1 and `package.json.version` non-empty |
 | `license` | string | yes | SPDX id or `Public domain`, displayed as link text |
 | `licenseFile` | string | yes | basename under `src/client/licenses/`; must exist, be non-empty and contain the upstream license text |
 
@@ -99,13 +99,13 @@ not git-ignored; served at `/licenses/<file>` by the existing static server):
 | File | Content | Guard |
 | ---- | ------- | ----- |
 | `agpl-3.0-or-later.txt` | GNU AGPL v3 full text | byte-identical to root `LICENSE` (and `docs/licenses/AGPL-3.0-or-later.txt`) |
-| `bootstrap.txt`, `chart.js.txt`, `handlebars.txt`, `requirejs.txt`, `requirejs-text.txt` | full upstream license text from the matching `node_modules/<package>/` license file | byte-identical to the installed package's license file (bytes copied verbatim); version in manifest equals `package.json` `dependencies` |
+| `bootstrap.txt`, `chart.js.txt`, `handlebars.txt`, `requirejs.txt`, `requirejs-text.txt` | full upstream license text from the matching `node_modules/<package>/` license file | byte-identical to the installed package's license file (bytes copied verbatim); generated version equals `package.json` `dependencies` |
 | `bun.txt` | Bun MIT license text | non-empty, contains MIT permission text / copyright |
 | `sqlite.txt` | SQLite public-domain notice ("The author disclaims copyright…") | non-empty, contains the public-domain dedication |
 
 No `node_modules` in the Docker image: these files must be in the repo so
 `/licenses/*` works in production. Updating a pinned browser library version
-is not complete until its manifest `version` and license file are refreshed in
+needs no manifest edit; its license file is refreshed, only if the upstream text changed, in
 the same change (the guard test fails otherwise).
 
 ## API contract
@@ -230,7 +230,7 @@ Content (all text escaped with `{{ }}`; no raw HTML from manifest):
   entry in manifest order (`.app-about-software-row`):
   - `.app-about-software-name` — `name`; role shown as muted secondary text
     (`.app-about-software-role`);
-  - `.app-about-software-version` — `version` (for the app entry the resolved
+  - `.app-about-software-version` — the generated package version (for the app entry the resolved
     current version prefixed `v`); omitted for entries without a version;
   - `.app-about-software-license` — an anchor whose text is `license` and
     `href="/licenses/<licenseFile>"`, `target="_blank"`,
@@ -288,10 +288,11 @@ Content (all text escaped with `{{ }}`; no raw HTML from manifest):
 ## Acceptance criteria
 
 - [ ] `[unit]` `src/client/licenses/manifest.json` parses; every entry has
-  name/role/license/licenseFile and either `version` or `appVersion: true`;
+  name/role/license/licenseFile and either `package` or `appVersion: true`;
   exactly one entry has `appVersion: true`; every dependency in
-  `package.json.dependencies` has an entry whose `version` equals the pinned
-  dependency version (and no extra package version entries).
+  `package.json.dependencies` has exactly one entry naming it in `package`, no
+  entry hard-codes `version`, and `vendor/versions.json` equals the pinned
+  dependencies.
 - [ ] `[unit]` Every manifest `licenseFile` exists under
   `src/client/licenses/` and is non-empty; `agpl-3.0-or-later.txt` is
   byte-identical to root `LICENSE`; each browser library's license file is

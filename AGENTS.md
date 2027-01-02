@@ -1056,13 +1056,14 @@ Rules:
   The modal shows app name, `v<version>` from `session.version`
   (fallback: changelog latest), description, zero-knowledge/offline note, and
   a **Software used** list (Buujai AGPL-3.0-or-later, the five vendored frontend
-  libraries MIT with their pinned package.json versions, Bun MIT, SQLite
+  libraries MIT with versions from the generated `vendor/versions.json`, Bun MIT, SQLite
   public domain) where each license label links to the bundled full text at
   `/licenses/<file>` (`target="_blank" rel="noopener noreferrer"`). License
   files are committed under `src/client/licenses/` (root `LICENSE` byte-copy,
   upstream package license files verbatim, Bun/SQLite texts) and guarded
-  against `package.json`/`node_modules`; updating a pinned browser library
-  requires refreshing its manifest version + license file. About and What's
+  against `package.json`/`node_modules`; never hard-code library versions in
+  the manifest; a library bump only needs a license file refresh if the
+  upstream text changed. About and What's
   new are separate modals, never stacked; both are no-ops while any other
   modal is open. No repository URL in About; no new API endpoint or storage
   key. `033` adds `#about-legal-links` (Privacy/Terms) when it lands. See

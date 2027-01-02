@@ -35,17 +35,16 @@ describe('035 license manifest and bundled license files', () => {
       expect(entry.license.trim().length).toBeGreaterThan(0);
       expect(typeof entry.licenseFile).toBe('string');
       expect(entry.licenseFile.trim().length).toBeGreaterThan(0);
-      const hasVersion = typeof entry.version === 'string' && entry.version.trim().length > 0;
+      const hasPackage = typeof entry.package === 'string' && entry.package.trim().length > 0;
+      expect(entry.version, entry.name + ' must not hard-code a version').toBeUndefined();
       const hasAppVersion = entry.appVersion === true;
-      expect(hasVersion && hasAppVersion).toBe(false);
+      expect(hasPackage && hasAppVersion).toBe(false);
       if (hasAppVersion) {
         appVersionCount++;
         expect(entry.role).toBe('Application');
         expect(entry.license).toBe('AGPL-3.0-or-later');
         expect(entry.licenseFile).toBe('agpl-3.0-or-later.txt');
-      } else if (hasVersion) {
-        expect(entry.version).toMatch(/^\d+\.\d+\.\d+$/);
-      } else {
+      } else if (!hasPackage) {
         expect(['Runtime', 'Storage']).toContain(entry.role);
       }
     }
@@ -53,21 +52,15 @@ describe('035 license manifest and bundled license files', () => {
     expect(pkg.version).toBeTruthy();
   });
 
-  test('every package.json dependency has an entry with the pinned version and no extra package versions exist', () => {
-    const dependencyNames = Object.keys(pkg.dependencies);
-    const versionEntries = manifest.software.filter((entry) => entry.version !== undefined);
-    expect(versionEntries.length).toBe(dependencyNames.length);
-    for (const name of dependencyNames) {
-      const entry = manifest.software.find((item) => item.licenseFile === name + '.txt');
-      expect(entry, name + ' manifest entry').toBeTruthy();
-      expect(entry.version, name + ' version').toBe(pkg.dependencies[name]);
+  test('every package.json dependency has one entry and a generated version', () => {
+    const dependencyNames = Object.keys(pkg.dependencies).sort();
+    const packageEntries = manifest.software.filter((entry) => entry.package !== undefined);
+    expect(packageEntries.map((entry) => entry.package).sort()).toEqual(dependencyNames);
+    for (const entry of packageEntries) {
+      expect(entry.licenseFile, entry.name).toBe(entry.package + '.txt');
     }
-    for (const entry of versionEntries) {
-      expect(
-        dependencyNames.some((name) => entry.licenseFile === name + '.txt'),
-        entry.licenseFile
-      ).toBe(true);
-    }
+    const versions = JSON.parse(readFileSync(join(CLIENT, 'vendor/versions.json'), 'utf8'));
+    expect(versions).toEqual(pkg.dependencies);
   });
 
   test('every manifest licenseFile exists, is non-empty and is the complete bundled license set', () => {
