@@ -10,6 +10,9 @@ import {
   seedTransaction,
   storeFor,
 } from './fixtures.js';
+import { useTestClock } from '../helpers/clock.js';
+
+useTestClock();
 
 const YEAR = new Date().getFullYear();
 const ALLOWED_API = /^\/api\/(session|sessions|trusted-devices|passkeys|account|vault|records|migration)(\/|\?|$)/;

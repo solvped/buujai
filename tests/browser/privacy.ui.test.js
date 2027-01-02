@@ -12,6 +12,9 @@ import {
   storeFor,
   writeFixtureDeviceKey,
 } from './fixtures.js';
+import { useTestClock } from '../helpers/clock.js';
+
+useTestClock();
 
 const PASSWORD = FIXTURE_PASSWORD;
 

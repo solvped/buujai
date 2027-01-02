@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createEnv, sleep } from './env.js';
+import { useTestClock } from '../helpers/clock.js';
+
+useTestClock();
 
 function isHidden(el) {
   return !!el && el.hasAttribute('hidden');

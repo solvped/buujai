@@ -10,6 +10,9 @@ import {
   storeFor,
   uploadCsv,
 } from './fixtures.js';
+import { useTestClock } from '../helpers/clock.js';
+
+useTestClock();
 
 function toastTexts(env) {
   return env.$$('.toast-body').map((el) => el.textContent.trim());
